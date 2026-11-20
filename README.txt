@@ -105,7 +105,7 @@ cannot reconstruct its results.
 
 Gear Deals uses an opaque, textured background for readability.
 
-Search by name, item-level range, gear type, and maximum loss in gold
+Search by name, required character level, gear type, and maximum loss in gold
 (0.25 = 25s). Check multiple options under Weapon types, Gear slots and
 groups, or Other gear types. For example, check Axes and Swords to see
 either type. Gear matches any checked option across the three menus, then
@@ -116,14 +116,19 @@ The available gear options and stats come from the scan. Select multiple
 stats and choose whether gear must have any or all of them. Stats that the
 client does not expose as item stats (such as some tooltip effects) cannot
 be filtered.
-The level fields filter the gear's item level, not the character level needed
-to equip it. Missing item data is requested; click Search again once it loads.
+The level fields filter the character level needed to equip the gear, not its
+item level. For gear you can equip at level 30, leave the minimum blank and
+set the maximum to 30. A minimum and maximum of 0 finds gear with no level
+requirement. Missing item data is requested; click Search again once it loads.
 Results are ordered by auction price minus vendor sell value, lowest first.
 Listing scans show total buyouts and vendor values for the whole listing,
 keeping the cheapest buyout for each exact item link and quantity.
 Summary scans show a minimum per-item price, not a specific listing. If a
-variant cannot be resolved, its vendor estimate is labeled "Base vendor";
-base stats are not used to filter an unresolved suffix or item-level variant.
+variant cannot be resolved, its required level comes from the base item and
+its vendor estimate is labeled "Base vendor"; base stats are not used to
+filter an unresolved suffix or item-level variant.
+Repeated summary rows for the same resolved variant show only the lowest
+matching price. Unresolved rows are grouped separately by item and item level.
 
 Use Add to list to save leads and Shopping list to review or remove them.
 The list persists per character across reloads and scans. A saved lead keeps

@@ -51,7 +51,7 @@ try {
       local item = getItem(link)
       if not item.pending then
         return item.name, type(link) == "number" and "item:" .. link or link,
-          nil, nil, nil, nil, item.subtype, nil, nil, nil, item.vendor
+          nil, item.level, item.requiredLevel, nil, item.subtype, nil, nil, nil, item.vendor
       end
     end
     function C_Item.GetDetailedItemLevelInfo(link) return getItem(link).level end
@@ -113,6 +113,7 @@ try {
     function item(id, name, class, slot, level, vendor, agility, strength)
       local link = "item:" .. id
       catalog[link] = {id = id, name = name, class = class, slot = slot, level = level, vendor = vendor,
+        requiredLevel = level - 10,
         subtype = class == 2 and "Swords" or "Plate",
         stats = {ITEM_MOD_AGILITY_SHORT = agility, ITEM_MOD_STRENGTH_SHORT = strength}}
       return link
@@ -150,6 +151,7 @@ try {
     local tool = item(6, "Artisan Needle", 20, "INVTYPE_PROFESSION_TOOL", 35, 1000)
     local dagger = item(7, "Dagger", 2, "INVTYPE_WEAPONMAINHAND", 30, 100)
     catalog[dagger].subtype = "Daggers"
+    catalog[dagger].requiredLevel = 0
     catalog[tool].subtype = "Tailoring"
     catalog[tool].stats = {ITEM_MOD_CRAFTING_SPEED_SHORT = 2, ITEM_MOD_MULTICRAFT_SHORT = 4}
     catalog[armor].stats.ITEM_MOD_MULTICRAFT_SHORT = 1
@@ -165,12 +167,14 @@ try {
     local primaryStats = {ITEM_MOD_AGILITY_SHORT = true, ITEM_MOD_STRENGTH_SHORT = true}
     local deals, _, missing, gear, stats = Module:FindDeals({
       gear = gearFilter(nil, {weapon = true}), stats = primaryStats, statMode = "any",
-      minLevel = "30", maxLevel = "35", maxLoss = "0.20", query = "sword",
+      minRequiredLevel = "20", maxRequiredLevel = "25", maxLoss = "0.20", query = "sword",
     })
     assert(missing == 1 and requested[5])
     assert(#deals == 2 and deals[1].link == greatsword and deals[1].quantity == 2)
     assert(deals[1].buyout == 199500 and deals[1].vendor == 200000 and deals[1].loss == -500)
     assert(deals[2].buyout == 120000 and deals[2].loss == 2000, "Use captured cheapest exact buyout")
+    assert(deals[1].requiredLevel == 25 and deals[2].requiredLevel == 20,
+      "Use the required character level, not the item's level")
     assert(gear.slots.INVTYPE_PROFESSION_TOOL and gear.types.Tailoring and gear.weapons.Swords)
     assert(stats.ITEM_MOD_MULTICRAFT_SHORT == "Multicraft" and stats.ITEM_MOD_CRAFTING_SPEED_SHORT,
       "Discover stats across the full snapshot, not only the current results")
@@ -179,7 +183,7 @@ try {
     }))
     assert(#filtered == 1 and filtered[1].link == greatsword)
     local strength = {ITEM_MOD_STRENGTH_SHORT = true}
-    filtered = assert(Module:FindDeals({gear = gearFilter(), stats = strength, maxLevel = "32", maxLoss = "0"}))
+    filtered = assert(Module:FindDeals({gear = gearFilter(), stats = strength, maxRequiredLevel = "22", maxLoss = "0"}))
     assert(#filtered == 1 and filtered[1].link == armor)
     local craftingStats = {ITEM_MOD_CRAFTING_SPEED_SHORT = true, ITEM_MOD_MULTICRAFT_SHORT = true}
     filtered = assert(Module:FindDeals({gear = gearFilter(), stats = craftingStats, statMode = "any"}))
@@ -188,7 +192,10 @@ try {
     assert(#filtered == 1 and filtered[1].link == tool)
     filtered = assert(Module:FindDeals({gear = gearFilter(nil, nil, {Tailoring = true}), stats = {}}))
     assert(#filtered == 1 and filtered[1].link == tool, "Include equipment outside weapon and armor classes")
-    assert(not Module:FindDeals({gear = gearFilter(), stats = {}, minLevel = "35", maxLevel = "30"}))
+    filtered = assert(Module:FindDeals({gear = gearFilter(), stats = {}, maxRequiredLevel = "0"}))
+    assert(#filtered == 1 and filtered[1].link == dagger and filtered[1].requiredLevel == 0)
+    assert(not Module:FindDeals({gear = gearFilter(), stats = {}, minRequiredLevel = "25", maxRequiredLevel = "20"}))
+    assert(not Module:FindDeals({gear = gearFilter(), stats = {}, minRequiredLevel = "20.5"}))
     assert(not Module:FindDeals({gear = gearFilter(), stats = {}, maxLoss = "-1"}))
     catalog[delayed].pending = false
     filtered = assert(Module:FindDeals({gear = gearFilter(nil, {weapon = true}), stats = strength, query = "uncached"}))
@@ -233,9 +240,11 @@ try {
     Module.filters.query = "Quickblade"
     click(Module.window, "Search")
     local deal = Module.results[1]
+    assert(Module.list.children[2].text:find("Requires level 20", 1, true))
     click(Module.list, "Add to list")
     Module:AddToCart(deal)
     assert(saved.char.cart[deal.key] == deal and next(saved.char.cart, deal.key) == nil)
+    deal.level, deal.requiredLevel = 30, nil -- Mimic an entry saved before required-level filtering.
     click(Module.window, "Shopping list")
     bus:Fire(source, "complete", {row(sword, 1, 200000)})
     assert(saved.char.cart[deal.key].buyout == 120000 and Module.results == nil)
@@ -255,6 +264,7 @@ try {
     assert(#background == 2 and background[1].shown and background[2].shown)
     click(Module.window, "Shopping list")
     assert(next(saved.char.cart), "Saved shopping list should be available on a fresh module instance")
+    assert(Module.list.children[1].text:find("Requires level 20", 1, true))
     click(Module.list, "Remove")
     assert(next(saved.char.cart) == nil)
   `, "saved list reopening and removal");
@@ -274,11 +284,12 @@ try {
     end
     bus:Fire(source, "full_incremental_scan_complete", {
       summary(1, 30, 0, 120000), summary(1, 35, 41, 118500),
-      summary(1, 35, 52, 118600), summary(4, 0, 0, 1),
+      summary(1, 35, 52, 118600), summary(1, 35, 70, 118700), summary(4, 0, 0, 1),
     })
-    assert(saved.char.snapshot.summary and #Module.results == 3, "The default scan should populate the open window")
+    assert(saved.char.snapshot.summary and #Module.results == 2,
+      "Repeated unresolved results collapse to one estimate per item and item level")
     local row = Module.results[1]
-    assert(row.summary and row.baseItem and row.level == 35)
+    assert(row.summary and row.baseItem and row.requiredLevel == 20)
     assert(row.quantity == 1 and row.vendor == 118000 and row.loss == 500,
       "Use the per-item quote, not the total available quantity")
     local function findText(fragment)
@@ -288,20 +299,38 @@ try {
     end
     assert(findText("Summary scan: minimum price per item") and findText("Base vendor:"))
     assert(findText("Quickblade") and not findText("item:1"))
-    local filters = {gear = gearFilter(), stats = {ITEM_MOD_AGILITY_SHORT = true}, minLevel = "35"}
+    local filters = {gear = gearFilter(), stats = {ITEM_MOD_AGILITY_SHORT = true}, minRequiredLevel = "25"}
     local rows = assert(Module:FindDeals(filters))
     assert(#rows == 0, "Do not use base stats for unresolved suffixes")
 
     catalog["item:1:variant"] = {
-      id = 1, name = "Quickblade of Agility", subtype = "Swords", level = 35, vendor = 117000,
+      id = 1, name = "Quickblade of Agility", subtype = "Swords", level = 35, requiredLevel = 25, vendor = 117000,
       stats = {ITEM_MOD_AGILITY_SHORT = 8},
+    }
+    local wrappedVariant = "|cff00ff00|Hitem:1:variant|h[Quickblade of Agility]|h|r"
+    catalog[wrappedVariant] = catalog["item:1:variant"]
+    catalog["item:1:strength"] = {
+      id = 1, name = "Quickblade of Strength", subtype = "Swords", level = 35, requiredLevel = 25, vendor = 117000,
+      stats = {ITEM_MOD_STRENGTH_SHORT = 8},
     }
     C_TooltipInfo = {GetItemKey = function(id, level, suffix)
       if id == 1 and level == 35 and suffix == 52 then return {hyperlink = "item:1:variant"} end
+      if id == 1 and level == 35 and suffix == 70 then return {hyperlink = wrappedVariant} end
+      if id == 1 and level == 35 and suffix == 80 then return {hyperlink = "item:1:strength"} end
     end}
+    bus:Fire(source, "full_incremental_scan_complete", {
+      summary(1, 30, 0, 120000), summary(1, 35, 41, 118500),
+      summary(1, 35, 52, 118600), summary(1, 35, 70, 118700), summary(1, 35, 80, 119000),
+    })
     rows = assert(Module:FindDeals(filters))
     assert(#rows == 1 and rows[1].link == "item:1:variant" and rows[1].loss == 1600
-      and not rows[1].baseItem, "Use a resolved variant's own stats and vendor value")
+      and not rows[1].baseItem, "Show the cheapest result when multiple keys resolve to the same variant")
+    rows = assert(Module:FindDeals({gear = gearFilter(), stats = {}, minRequiredLevel = "25"}))
+    assert(#rows == 2 and rows[1].link == "item:1:variant" and rows[2].link == "item:1:strength",
+      "Keep distinct resolved variants of the same item")
+    rows = assert(Module:FindDeals({gear = gearFilter(), stats = {}, maxRequiredLevel = "20"}))
+    assert(#rows == 2 and rows[1].requiredLevel == 20 and rows[2].requiredLevel == 20,
+      "An unresolved variant uses its base requirement; a resolved variant uses its own")
     click(Module.list, "Add to list")
     click(Module.window, "Shopping list")
     assert(findText("Min price:") and findText("Base vendor:"), "Saved estimates stay labeled")

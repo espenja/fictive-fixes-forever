@@ -212,9 +212,8 @@ local function ReadItem(listing, getStats)
   end
   local reference = link or listing.itemID
   local info = {C_Item.GetItemInfo(reference)}
-  local baseLevel = info[1] and C_Item.GetDetailedItemLevelInfo(reference)
-  local level = listing.level and listing.level > 0 and listing.level or baseLevel
-  if not info[1] or not level or type(info[11]) ~= "number" then
+  local requiredLevel = info[5]
+  if not info[1] or type(info[11]) ~= "number" or type(requiredLevel) ~= "number" then
     local itemID = listing.itemID or C_Item.GetItemInfoInstant(reference)
     if itemID then C_Item.RequestLoadItemDataByID(itemID) end
     return false
@@ -222,9 +221,10 @@ local function ReadItem(listing, getStats)
 
   local isVendorable = Auctionator and Auctionator.Utilities and Auctionator.Utilities.IsVendorable
   -- A base item's stats may be wrong for an unresolved suffix or item level.
-  local canReadStats = link or (listing.suffix == 0 and level == baseLevel)
+  local baseItemLevel = not link and listing.suffix == 0 and C_Item.GetDetailedItemLevelInfo(reference)
+  local canReadStats = link or (baseItemLevel and (listing.level == 0 or listing.level == baseItemLevel))
   return {
-    name = info[1], link = link or info[2] or ("item:" .. listing.itemID), level = level,
+    name = info[1], link = link or info[2] or ("item:" .. listing.itemID), requiredLevel = requiredLevel,
     subtype = info[7] or "", vendor = (not isVendorable or isVendorable(info)) and info[11] or 0,
     stats = getStats and canReadStats and getStats(link or info[2] or reference),
     baseItem = not link,
@@ -232,13 +232,14 @@ local function ReadItem(listing, getStats)
 end
 
 function Module:FindDeals(filters)
-  local minLevel, badMin = ReadLimit(filters.minLevel)
-  local maxLevel, badMax = ReadLimit(filters.maxLevel)
+  local minRequiredLevel, badMin = ReadLimit(filters.minRequiredLevel)
+  local maxRequiredLevel, badMax = ReadLimit(filters.maxRequiredLevel)
   local maxLoss, badLoss = ReadLimit(filters.maxLoss)
-  if badMin or badMax or (minLevel and minLevel % 1 ~= 0) or (maxLevel and maxLevel % 1 ~= 0) then
-    return nil, "Item levels must be non-negative whole numbers."
-  elseif minLevel and maxLevel and minLevel > maxLevel then
-    return nil, "Minimum item level cannot exceed maximum item level."
+  if badMin or badMax or (minRequiredLevel and minRequiredLevel % 1 ~= 0)
+      or (maxRequiredLevel and maxRequiredLevel % 1 ~= 0) then
+    return nil, "Required levels must be non-negative whole numbers."
+  elseif minRequiredLevel and maxRequiredLevel and minRequiredLevel > maxRequiredLevel then
+    return nil, "Minimum required level cannot exceed maximum required level."
   elseif badLoss then
     return nil, "Maximum loss must be a non-negative gold amount (e.g. 0.25 for 25s)."
   end
@@ -254,7 +255,7 @@ function Module:FindDeals(filters)
   if next(selected) and not getStats then
     return nil, "This client does not expose gear stats to addons."
   end
-  local results, missing, metadata = {}, 0, {}
+  local results, missing, metadata, summaryDeals = {}, 0, {}, {}
   local gearChoices, statChoices = GearSelections(), {}
   local gear = filters.gear
   local hasGearFilter = HasGearFilter(gear)
@@ -288,23 +289,37 @@ function Module:FindDeals(filters)
       if not item or (next(selected) and not item.stats) then
         missing = missing + 1
       elseif item.vendor > 0 and MatchesStats(item.stats, selected, filters.statMode)
-          and (not minLevel or item.level >= minLevel) and (not maxLevel or item.level <= maxLevel)
+          and (not minRequiredLevel or item.requiredLevel >= minRequiredLevel)
+          and (not maxRequiredLevel or item.requiredLevel <= maxRequiredLevel)
           and (query == "" or item.name:lower():find(query, 1, true) or item.subtype:lower():find(query, 1, true)) then
         local vendor = item.vendor * listing.quantity
         local loss = listing.buyout - vendor
         if not lossLimit or loss <= lossLimit then
-          results[#results + 1] = {
-            key = key, link = item.link, name = item.name, level = item.level,
+          local deal = {
+            key = key, link = item.link, name = item.name, requiredLevel = item.requiredLevel,
             subtype = item.subtype, quantity = listing.quantity, buyout = listing.buyout,
             vendor = vendor, loss = loss, time = snapshot.time,
             summary = snapshot.summary, baseItem = item.baseItem,
           }
+          if snapshot.summary then
+            -- Multiple browse keys can resolve to the same tooltip. Keep unresolved
+            -- estimates separate from confirmed variants so they cannot undercut them.
+            local group = item.baseItem and ("base:%d:%d"):format(listing.itemID, listing.level)
+              or (item.link:match("|H(item:[^|]+)|h") or item.link)
+            local best = summaryDeals[group]
+            if not best or deal.buyout < best.buyout or (deal.buyout == best.buyout and key < best.key) then
+              summaryDeals[group] = deal
+            end
+          else
+            results[#results + 1] = deal
+          end
         end
       end
     elseif not item and next(gear[typeMenu]) then
       missing = missing + 1
     end
   end
+  for _, deal in pairs(summaryDeals) do results[#results + 1] = deal end
   table.sort(results, function(a, b)
     if a.loss ~= b.loss then return a.loss < b.loss end
     if a.buyout ~= b.buyout then return a.buyout < b.buyout end
@@ -436,8 +451,8 @@ function Module:BuildWindow()
       return dropdown
     end
     Edit("query", "Item name or type (e.g. sword)", 245)
-    Edit("minLevel", "Min item level", 115)
-    Edit("maxLevel", "Max item level", 115)
+    Edit("minRequiredLevel", "Min required level", 125)
+    Edit("maxRequiredLevel", "Max required level", 125)
     Edit("maxLoss", "Max loss (gold)", 115)
     Label(window, "Blank ranges are unrestricted. Set max loss to 0 for break-even or profit.")
     self.gearDropdowns = {}
@@ -538,8 +553,14 @@ function Module:RenderResults()
     local name = AceGUI:Create("InteractiveLabel")
     name:SetRelativeWidth(0.75)
     local itemText = deal.link:find("|Hitem:", 1, true) and deal.link or deal.name
+    local requiredLevel = deal.requiredLevel
+    if requiredLevel == nil and self.mode == "cart" then
+      requiredLevel = select(5, C_Item.GetItemInfo(deal.link))
+    end
+    local levelText = requiredLevel == 0 and "No level requirement"
+      or (requiredLevel and ("Requires level %d"):format(requiredLevel) or "Required level unknown")
     name:SetText(itemText .. (deal.quantity > 1 and (" x" .. deal.quantity) or "")
-      .. ("  [iLvl %d, %s]"):format(deal.level, deal.subtype))
+      .. ("  [%s, %s]"):format(levelText, deal.subtype))
     name:SetCallback("OnEnter", function(widget)
       self.tooltipOwner = widget.frame
       GameTooltip:SetOwner(widget.frame, "ANCHOR_CURSOR")
