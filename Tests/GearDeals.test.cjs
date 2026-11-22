@@ -42,6 +42,9 @@ try {
     ITEM_QUALITY_COLORS = {[2] = {color = {WrapTextInColorCode = function(_, text)
       return "|cff1eff00" .. text .. "|r"
     end}}}
+    ITEM_QUALITY_COLORS[3] = {color = {WrapTextInColorCode = function(_, text)
+     return "|cff0070dd" .. text .. "|r"
+    end}}
     C_Item = {}
     local function getItem(reference)
       return catalog[type(reference) == "number" and "item:" .. reference or reference]
@@ -108,6 +111,7 @@ try {
       end
       function widget:ReleaseChildren() self.children = {} end
       widget.SetText = widget.SetText or function(self, text) self.text = text end
+      function widget:SetLabel(label) self.label = label end
       widget.SetDisabled = widget.SetDisabled or function(self, disabled) self.disabled = disabled end
       function widget:SetList(values, order) self.values, self.order, self.checked = values, order, {} end
       function widget:SetUserData(key, value) self.userData[key] = value end
@@ -137,7 +141,7 @@ try {
         widget.content = {height = 0, GetHeight = getHeight}
       end
       for _, key in ipairs({"SetTitle", "SetWidth", "SetHeight", "SetLayout", "SetFullWidth",
-          "SetRelativeWidth", "SetLabel", "DisableButton", "SetValue", "Show", "SetFontObject",
+          "SetRelativeWidth", "DisableButton", "SetValue", "Show", "SetFontObject",
           "SetStatusText", "SetScroll", "DoLayout", "SetImageSize", "SetImage"}) do
         widget[key] = widget[key] or noop
       end
@@ -217,6 +221,7 @@ try {
     catalog[delayed].subtype = "Axes"
     local tool = item(6, "Artisan Needle", 20, "INVTYPE_PROFESSION_TOOL", 35, 1000)
     local dagger = item(7, "Dagger", 2, "INVTYPE_WEAPONMAINHAND", 30, 100)
+    catalog[sword].quality, catalog[greatsword].quality, catalog[armor].quality = 3, 2, 4
     catalog[dagger].subtype = "Daggers"
     catalog[dagger].requiredLevel = 0
     catalog[tool].subtype = "Tailoring"
@@ -270,6 +275,25 @@ try {
 
     namespace.Addon.commands.fffgear()
     assert(Module.window.layout == "Fill" and Module.body.kind == "ScrollFrame")
+    local rarity = assert(findWidget(Module.body, function(widget) return widget.label == "Item rarity" end))
+    assert(rarity.multiselect and rarity.values[3] == "|cff0070ddRare|r" and rarity.text == "Any rarity")
+    rarity.callbacks.OnValueChanged(rarity, nil, 3, true)
+    rarity.callbacks.OnClosed(rarity)
+    assert(rarity.text == "|cff0070ddRare|r")
+    click(Module.window, "Search")
+    assert(#Module.results == 1 and Module.results[1].link == sword, "Rare-only filter shows blue gear")
+    rarity.callbacks.OnValueChanged(rarity, nil, 4, true)
+    click(Module.window, "Search")
+    assert(#Module.results == 2, "Two selected rarities match either quality")
+    local filteredRarity = assert(Module:FindDeals({
+      gear = gearFilter(nil, {weapon = true}), stats = {}, qualities = Module.filters.qualities,
+    }))
+    assert(#filteredRarity == 1 and filteredRarity[1].link == sword, "Rarity combines with gear filters")
+    rarity.callbacks.OnValueChanged(rarity, nil, 3, false)
+    rarity.callbacks.OnValueChanged(rarity, nil, 4, false)
+    click(Module.window, "Search")
+    assert(#Module.results > 2, "Clearing rarity selection restores all qualities")
+    catalog[sword].quality = nil
     assert(findText(Module.body, "Find an upgrade") and findText(Module.body, "COST TO USE"))
     assert(findText(Module.body, "Profit") and findText(Module.body, "Break-even") and findText(Module.body, "Net cost"))
     local background = Module.window.frame.textures
@@ -358,9 +382,9 @@ try {
     })
     assert(saved.char.snapshot.summary and #Module.results == 2,
       "Repeated unresolved results collapse to one estimate per item and item level")
-    local row = Module.results[1]
-    assert(row.summary and row.baseItem and row.requiredLevel == 20)
-    assert(row.quantity == 1 and row.vendor == 118000 and row.loss == 500,
+    local summaryDeal = Module.results[1]
+    assert(summaryDeal.summary and summaryDeal.baseItem and summaryDeal.requiredLevel == 20)
+    assert(summaryDeal.quantity == 1 and summaryDeal.vendor == 118000 and summaryDeal.loss == 500,
       "Use the per-item quote, not the total available quantity")
     assert(findText(Module.list, "Summary scan: minimum price per item") and findText(Module.list, "Base vendor"))
     assert(findText(Module.list, "Quickblade") and not findText(Module.list, "item:1"))
@@ -449,8 +473,25 @@ try {
       and Module.results[1].baseItem, "Find the cheapest named variant even with only the base tooltip")
     Module.results[1].link = baseLink
     Module:RenderResults()
-    assert(findText(Module.list, "|cff00ff00Quickblade of the Monkey|r"),
+    local label = assert(findText(Module.list, "|cff00ff00Quickblade of the Monkey|r"),
       "Keep the base link's quality color when displaying the variant name")
+    local tooltipKey, tooltipNotice
+    GameTooltip = {
+      SetOwner = function() end, Show = function() end,
+      SetHyperlink = function() error("Do not use the base hyperlink for an auction variant") end,
+      SetItemKey = function(_, ...) tooltipKey = {...} end,
+      AddLine = function(_, line) tooltipNotice = line end,
+    }
+    C_AuctionHouse.GetItemKeyRequiredLevel = function(key)
+      assert(key.itemID == 1 and key.itemLevel == 35 and key.itemSuffix == 41)
+      return 25
+    end
+    label:Fire("OnEnter")
+    assert(tooltipKey and table.concat(tooltipKey, ":") == "1:35:41:25",
+      "Hover uses the auction key that supplied the winning price, including the suffix")
+    assert(tooltipNotice:find("Exact enchant stats require a listing scan", 1, true))
+    assert(findText(Module.list, "Use alternate slower scan mode by default"))
+    GameTooltip, Module.tooltipOwner = nil, nil
     catalog["item:1"].quality = 2
     Module.results[1].link = "item:1"
     Module:RenderResults()
@@ -462,6 +503,21 @@ try {
     Module.filters.query = ""
     C_Item.GetItemInfo = getItemInfo
     click(Module.window, "Search")
+
+    local exactLink = "|cff00ff00|Hitem:1::::::41:12345|h[Quickblade of the Monkey]|h|r"
+    catalog[exactLink] = catalog[wrappedVariant]
+    catalog[exactLink].class, catalog[exactLink].slot = 2, "INVTYPE_WEAPON"
+    bus:Fire(source, Auctionator.FullScan.Events.ScanComplete, {row(exactLink, 1, 117500)})
+    local listingLabel = assert(findText(Module.list, exactLink))
+    local tooltipLink
+    GameTooltip = {
+      SetOwner = function() end, Show = function() end,
+      SetHyperlink = function(_, link) tooltipLink = link end,
+      SetItemKey = function() error("Exact listing links must not use the summary tooltip") end,
+    }
+    listingLabel:Fire("OnEnter")
+    assert(tooltipLink == exactLink, "Hover keeps the complete listing link, including its roll data")
+    GameTooltip, Module.tooltipOwner = nil, nil
 
     local snapshot = saved.char.snapshot
     bus:Fire(source, "prices_processed", {summary(1, 30, 0, 1)})

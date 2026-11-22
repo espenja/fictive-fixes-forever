@@ -138,9 +138,16 @@ cannot reconstruct its results.
 Gear Deals uses an opaque, textured background and a scrollable layout.
 Use Gear results to compare the auction price, vendor value, and net cost
 side by side, or Shopping list to review saved leads. Hover over an item
-name for its tooltip. A negative cost means the vendor value exceeds the
+name for its tooltip. Auctionator's default full scan groups auctions, so it
+can show the suffix name but not the exact stats rolled on a listing. For
+exact tooltips, enable "Use alternate slower scan mode by default" under
+Auctionator > Advanced and run a new full scan. Re-add any saved items from
+the listing results if you want their exact tooltips in the shopping list.
+A negative cost means the vendor value exceeds the
 captured price; scan prices are not live listings.
 Item names use their WoW quality colors, including named auction variants.
+Use Item rarity to select one or more qualities, such as Rare (blue).
+Leave them all unchecked to show gear of any rarity.
 Resize the window vertically to fit more or fewer results per page. The
 range next to Previous and Next shows which results are visible.
 

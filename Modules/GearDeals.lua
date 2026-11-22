@@ -28,6 +28,16 @@ local function HasGearFilter(gear)
 end
 
 local STAT_MODES = {any = "Any selected", all = "All selected"}
+local QUALITY_NAMES = {
+  [0] = "Poor", "Common", "Uncommon", "Rare", "Epic", "Legendary", "Artifact", "Heirloom",
+}
+local QUALITY_ORDER = {0, 1, 2, 3, 4, 5, 6, 7}
+
+local function ColorQuality(quality, text)
+  local qualityColor = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
+  return qualityColor and qualityColor.color and qualityColor.color:WrapTextInColorCode(text) or text
+end
+
 local function TokenLabel(key)
   local localized = _G[key]
   if type(localized) == "string" and localized ~= "" then
@@ -65,7 +75,7 @@ Module.options = {
 
 function Module:OnInitialize()
   self.db = Addon.db:RegisterNamespace("GearDeals", {char = {cart = {}}})
-  self.filters = {gear = GearSelections(), stats = {}, statMode = "any"}
+  self.filters = {gear = GearSelections(), qualities = {}, stats = {}, statMode = "any"}
 end
 
 function Module:ConnectAuctionator()
@@ -290,6 +300,8 @@ function Module:FindDeals(filters)
   local gearChoices, statChoices = GearSelections(), {}
   local gear = filters.gear
   local hasGearFilter = HasGearFilter(gear)
+  local qualities = filters.qualities
+  local hasQualityFilter = qualities and next(qualities)
   for key, listing in pairs(snapshot.listings) do
     if SLOTS[listing.class] then
       gearChoices.slots[listing.class] = SLOTS[listing.class]
@@ -321,7 +333,8 @@ function Module:FindDeals(filters)
         or (subtype and gear[typeMenu][subtype]) then
       if not item or (next(selected) and not item.stats) then
         missing = missing + 1
-      elseif item.vendor > 0 and MatchesStats(item.stats, selected, filters.statMode)
+      elseif item.vendor > 0 and (not hasQualityFilter or qualities[item.quality])
+          and MatchesStats(item.stats, selected, filters.statMode)
           and (not minRequiredLevel or item.requiredLevel >= minRequiredLevel)
           and (not maxRequiredLevel or item.requiredLevel <= maxRequiredLevel)
           and (query == "" or item.name:lower():find(query, 1, true)
@@ -338,6 +351,10 @@ function Module:FindDeals(filters)
             subtype = item.subtype, quantity = listing.quantity, buyout = listing.buyout,
             vendor = vendor, loss = loss, time = snapshot.time,
             summary = snapshot.summary, baseItem = item.baseItem,
+            itemKey = listing.itemID and {
+              itemID = listing.itemID, itemLevel = listing.level,
+              itemSuffix = listing.suffix, battlePetSpeciesID = 0,
+            },
           }
           if snapshot.summary then
             -- Multiple browse keys can resolve to the same tooltip. Keep unresolved
@@ -383,12 +400,12 @@ function Module:Search()
   self:RenderResults()
 end
 
-local function GearMenuText(dropdown, selection)
+local function SelectionText(dropdown, selection, emptyText)
   local count, first = 0, nil
   for _, label in pairs(selection) do
     count, first = count + 1, label
   end
-  dropdown:SetText(count == 0 and "None selected" or count == 1 and first or ("%d selected"):format(count))
+  dropdown:SetText(count == 0 and emptyText or count == 1 and first or ("%d selected"):format(count))
 end
 
 function Module:UpdateFilterMenus()
@@ -411,7 +428,7 @@ function Module:UpdateFilterMenus()
     dropdown:SetList(choices, order)
     dropdown:SetUserData("staleGear", stale)
     for key in pairs(selected) do dropdown:SetItemValue(key, true) end
-    GearMenuText(dropdown, selected)
+    SelectionText(dropdown, selected, "None selected")
     dropdown:SetDisabled(#order == 0)
   end
   self.clearGearButton:SetDisabled(not HasGearFilter(self.filters.gear))
@@ -452,8 +469,7 @@ local function ItemDisplayName(deal)
   if linkColor then return deal.nameOverride and (linkColor .. name .. "|r") or deal.link end
 
   local quality = deal.quality or select(3, C_Item.GetItemInfo(deal.link))
-  local qualityColor = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
-  return qualityColor and qualityColor.color and qualityColor.color:WrapTextInColorCode(name) or name
+  return ColorQuality(quality, name)
 end
 
 local ACTION_STYLE = {
@@ -603,7 +619,7 @@ function Module:BuildWindow()
         self.clearGearButton:SetDisabled(not HasGearFilter(gear))
       end)
       dropdown:SetCallback("OnClosed", function(widget)
-        GearMenuText(widget, self.filters.gear[key])
+        SelectionText(widget, self.filters.gear[key], "None selected")
       end)
       self.gearDropdowns[key] = dropdown
       gearRow:AddChild(dropdown)
@@ -613,17 +629,36 @@ function Module:BuildWindow()
       self:Search()
     end)
     local statRow = Group(window, "Flow")
+    local quality = AceGUI:Create("Dropdown")
+    quality:SetLabel("Item rarity")
+    quality:SetRelativeWidth(0.23)
+    quality:SetMultiselect(true)
+    local qualityLabels = {}
+    for _, value in ipairs(QUALITY_ORDER) do
+      qualityLabels[value] = ColorQuality(value, _G["ITEM_QUALITY" .. value .. "_DESC"] or QUALITY_NAMES[value])
+    end
+    quality:SetList(qualityLabels, QUALITY_ORDER)
+    local selected = self.filters.qualities
+    for value in pairs(selected) do quality:SetItemValue(value, true) end
+    SelectionText(quality, selected, "Any rarity")
+    quality:SetCallback("OnValueChanged", function(_, _, value, checked)
+      selected[value] = checked and qualityLabels[value] or nil
+    end)
+    quality:SetCallback("OnClosed", function(widget)
+      SelectionText(widget, selected, "Any rarity")
+    end)
+    statRow:AddChild(quality)
     local stats = AceGUI:Create("Dropdown")
     self.statDropdown = stats
     stats:SetLabel("Stats (select any number)")
-    stats:SetRelativeWidth(0.35)
+    stats:SetRelativeWidth(0.29)
     stats:SetMultiselect(true)
     stats:SetCallback("OnValueChanged", function(_, _, key, checked)
       self.filters.stats[key] = checked and true or nil
     end)
     statRow:AddChild(stats)
-    Dropdown(statRow, "statMode", "Match stats", STAT_MODES, 0.24)
-    Label(statRow, " ", 0.04)
+    Dropdown(statRow, "statMode", "Match stats", STAT_MODES, 0.20)
+    Label(statRow, " ", 0.02)
     Button(statRow, "Search", 116, function() self:Search() end, "primary")
   else
     Section(window, "Saved gear", "Saved scan prices are not live. Verify the listing and buy manually in your auction addon.")
@@ -660,6 +695,10 @@ function Module:RenderResults(backward)
       Section(list, "Scan results", date("%Y-%m-%d %H:%M", snapshot.time) .. "  |  "
         .. (snapshot.summary and "Summary scan: minimum price per item, not an individual listing."
           or "Listing scan: totals include the full stack."))
+      if snapshot.summary then
+        Label(list, Tint(MUTED, "For exact stats on random enchants, enable Auctionator > Advanced > "
+          .. "Use alternate slower scan mode by default, then run a full scan."))
+      end
     else
       Section(list, "Scan results")
     end
@@ -717,7 +756,21 @@ function Module:RenderResults(backward)
     name:SetCallback("OnEnter", function(widget)
       self.tooltipOwner = widget.frame
       GameTooltip:SetOwner(widget.frame, "ANCHOR_CURSOR")
-      GameTooltip:SetHyperlink(deal.link)
+      local itemKey = deal.itemKey
+      if itemKey and GameTooltip.SetItemKey then
+        -- Browse results can have a variant tooltip even when their hyperlink is only the base item.
+        local getRequiredLevel = C_AuctionHouse and C_AuctionHouse.GetItemKeyRequiredLevel
+        local requiredLevel = getRequiredLevel and getRequiredLevel(itemKey)
+        GameTooltip:SetItemKey(itemKey.itemID, itemKey.itemLevel, itemKey.itemSuffix, requiredLevel)
+        if itemKey.itemSuffix ~= 0 then
+          GameTooltip:AddLine("Auction group only. Exact enchant stats require a listing scan.", 1, 0.82, 0, true)
+        end
+      elseif deal.summary and deal.baseItem then
+        GameTooltip:SetText(deal.name)
+        GameTooltip:AddLine("Exact item tooltip unavailable.", 1, 0.82, 0, true)
+      else
+        GameTooltip:SetHyperlink(deal.link)
+      end
       GameTooltip:Show()
     end)
     name:SetCallback("OnLeave", function() self:HideItemTooltip() end)
