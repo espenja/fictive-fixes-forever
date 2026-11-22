@@ -6,10 +6,16 @@ Addon:SetDefaultModuleLibraries("AceEvent-3.0", "AceTimer-3.0")
 Addon:SetDefaultModuleState(false)
 
 local defaults = {
+  char = {
+    gatherTracking = "herbs",
+  },
   profile = {
     modules = {
       ["*"] = true,
+      QuestieTrackerHover = false,
+      MBBButtonScale = false,
     },
+    mbbButtonScale = 1,
   },
 }
 
@@ -21,6 +27,7 @@ function Addon:OnInitialize()
 
   self:ApplyModuleStates()
   self:InitializeOptions()
+  self:CreateMinimapButton()
   self:RegisterChatCommand("fff", "OpenSettings")
   self:RegisterChatCommand("fictivefixesforever", "OpenSettings")
 end

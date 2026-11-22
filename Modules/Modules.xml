@@ -3,4 +3,7 @@
   <Script file="CombatNotifications.lua"/>
   <Script file="BagValue.lua"/>
   <Script file="GearDeals.lua"/>
+  <Script file="QuestieTrackerHover.lua"/>
+  <Script file="MBBButtonScale.lua"/>
+  <Script file="GatherTracking.lua"/>
 </Ui>

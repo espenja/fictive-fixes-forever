@@ -5,7 +5,6 @@ Module.displayName = "Gear Deals"
 Module.description = "Browse the latest Auctionator full scan and save gear to a personal shopping list. Never buys or bids."
 
 local AceGUI = LibStub("AceGUI-3.0")
-local PAGE_SIZE = 6
 local SLOTS = {
   weapon = "All weapons", armor = "All armor",
   INVTYPE_HEAD = "Head", INVTYPE_NECK = "Neck", INVTYPE_SHOULDER = "Shoulder",
@@ -165,9 +164,10 @@ function Module:ReceiveEvent(event, scan)
   end
 
   self.db.char.snapshot = {time = time(), listings = listings, summary = summary}
+  self.metadataSnapshot, self.itemMetadata = nil, nil
   self.results, self.searchNote, self.gearChoices, self.statChoices = nil, nil, nil, nil
   if self.mode ~= "cart" then
-    self.page = 1
+    self.firstResult = 1
   end
   if self.list and self.mode == "results" then
     self:Search()
@@ -202,7 +202,27 @@ local function ReadLimit(text)
   return value
 end
 
-local function ReadItem(listing, getStats)
+local function BrowseVariantName(listing)
+  if not listing.itemID or listing.suffix == 0 then return end
+  if not listing.variantName and C_AuctionHouse and C_AuctionHouse.GetItemKeyInfo then
+    local info = C_AuctionHouse.GetItemKeyInfo({
+      itemID = listing.itemID, itemLevel = listing.level,
+      itemSuffix = listing.suffix, battlePetSpeciesID = 0,
+    })
+    if info and type(info.itemName) == "string" and info.itemName ~= "" then
+      listing.variantName = info.itemName
+    end
+  end
+  return listing.variantName
+end
+
+local function ReadItem(listing, getStats, cached)
+  -- Keep resolved metadata for this scan even if the client drops its cached item data.
+  if cached and not cached.baseItem then
+    if not cached.stats and getStats then cached.stats = getStats(cached.link) end
+    return cached
+  end
+
   local link = listing.link
   if listing.itemID and C_TooltipInfo and C_TooltipInfo.GetItemKey then
     local tooltip = C_TooltipInfo.GetItemKey(listing.itemID, listing.level, listing.suffix)
@@ -210,25 +230,33 @@ local function ReadItem(listing, getStats)
       link = tooltip.hyperlink
     end
   end
+  if cached and not link and cached.stats then return cached end
   local reference = link or listing.itemID
   local info = {C_Item.GetItemInfo(reference)}
   local requiredLevel = info[5]
   if not info[1] or type(info[11]) ~= "number" or type(requiredLevel) ~= "number" then
     local itemID = listing.itemID or C_Item.GetItemInfoInstant(reference)
     if itemID then C_Item.RequestLoadItemDataByID(itemID) end
-    return false
+    return cached or false
   end
 
   local isVendorable = Auctionator and Auctionator.Utilities and Auctionator.Utilities.IsVendorable
   -- A base item's stats may be wrong for an unresolved suffix or item level.
   local baseItemLevel = not link and listing.suffix == 0 and C_Item.GetDetailedItemLevelInfo(reference)
   local canReadStats = link or (baseItemLevel and (listing.level == 0 or listing.level == baseItemLevel))
-  return {
+  local item = {
     name = info[1], link = link or info[2] or ("item:" .. listing.itemID), requiredLevel = requiredLevel,
+    linkName = link and link:match("|Hitem:[^|]+|h%[(.-)%]|h"),
+    quality = info[3],
     subtype = info[7] or "", vendor = (not isVendorable or isVendorable(info)) and info[11] or 0,
     stats = getStats and canReadStats and getStats(link or info[2] or reference),
     baseItem = not link,
   }
+  if cached and item.baseItem then
+    cached.stats = item.stats
+    return cached
+  end
+  return item
 end
 
 function Module:FindDeals(filters)
@@ -246,6 +274,9 @@ function Module:FindDeals(filters)
   local snapshot = self.db.char.snapshot
   if not snapshot then
     return nil, "Run an Auctionator full scan while Gear Deals is enabled."
+  end
+  if self.metadataSnapshot ~= snapshot then
+    self.metadataSnapshot, self.itemMetadata = snapshot, {}
   end
 
   local query = (filters.query or ""):match("^%s*(.-)%s*$"):lower()
@@ -269,8 +300,9 @@ function Module:FindDeals(filters)
     local itemKey = listing.link or key
     local item = metadata[itemKey]
     if item == nil then
-      item = ReadItem(listing, getStats)
+      item = ReadItem(listing, getStats, self.itemMetadata[itemKey])
       if item then
+        self.itemMetadata[itemKey] = item
         for stat, value in pairs(item.stats or {}) do
           if type(stat) == "string" and HasStat(value) and not statChoices[stat] then
             statChoices[stat] = TokenLabel(stat)
@@ -281,6 +313,7 @@ function Module:FindDeals(filters)
     end
     local typeMenu = listing.class == "weapon" and "weapons" or "types"
     local subtype = item and item.subtype
+    local variantName = item and BrowseVariantName(listing)
     if subtype and subtype ~= "" then
       gearChoices[typeMenu][subtype] = subtype
     end
@@ -291,12 +324,17 @@ function Module:FindDeals(filters)
       elseif item.vendor > 0 and MatchesStats(item.stats, selected, filters.statMode)
           and (not minRequiredLevel or item.requiredLevel >= minRequiredLevel)
           and (not maxRequiredLevel or item.requiredLevel <= maxRequiredLevel)
-          and (query == "" or item.name:lower():find(query, 1, true) or item.subtype:lower():find(query, 1, true)) then
+          and (query == "" or item.name:lower():find(query, 1, true)
+            or (variantName and variantName:lower():find(query, 1, true))
+            or (item.linkName and item.linkName:lower():find(query, 1, true))
+            or item.subtype:lower():find(query, 1, true)) then
         local vendor = item.vendor * listing.quantity
         local loss = listing.buyout - vendor
         if not lossLimit or loss <= lossLimit then
           local deal = {
-            key = key, link = item.link, name = item.name, requiredLevel = item.requiredLevel,
+            key = key, link = item.link, name = variantName or item.linkName or item.name, requiredLevel = item.requiredLevel,
+            nameOverride = variantName and variantName ~= item.linkName and variantName or nil,
+            quality = item.quality,
             subtype = item.subtype, quantity = listing.quantity, buyout = listing.buyout,
             vendor = vendor, loss = loss, time = snapshot.time,
             summary = snapshot.summary, baseItem = item.baseItem,
@@ -306,6 +344,9 @@ function Module:FindDeals(filters)
             -- estimates separate from confirmed variants so they cannot undercut them.
             local group = item.baseItem and ("base:%d:%d"):format(listing.itemID, listing.level)
               or (item.link:match("|H(item:[^|]+)|h") or item.link)
+            if deal.nameOverride and variantName ~= item.name then
+              group = group .. "\t" .. variantName
+            end
             local best = summaryDeals[group]
             if not best or deal.buyout < best.buyout or (deal.buyout == best.buyout and key < best.key) then
               summaryDeals[group] = deal
@@ -330,13 +371,13 @@ end
 
 function Module:Search()
   local results, message, missing, gearChoices, statChoices = self:FindDeals(self.filters)
-  self.results, self.page = results, 1
+  self.results, self.firstResult = results, 1
   self.searchNote = message
   if results then
     self.gearChoices, self.statChoices = gearChoices, statChoices
   end
   if results and missing > 0 then
-    self.searchNote = ("%d candidates lack item or variant stat data. Search again after it loads."):format(missing)
+    self.searchNote = ("%d candidates lack item or variant stat data. Results may change as data becomes available."):format(missing)
   end
   self:UpdateFilterMenus()
   self:RenderResults()
@@ -397,8 +438,80 @@ function Module:RemoveFromCart(key)
   self:RenderResults()
 end
 
-local function Button(parent, label, width, callback)
-  local button = AceGUI:Create("Button")
+local ACCENT = "ffb463"
+local PROFIT = "a6df9e"
+local MUTED = "aab6c6"
+local function Tint(color, text)
+  return "|cff" .. color .. text .. "|r"
+end
+
+local function ItemDisplayName(deal)
+  local isHyperlink = deal.link:find("|Hitem:", 1, true)
+  local name = deal.nameOverride or (isHyperlink and deal.link or deal.name)
+  local linkColor = deal.link:match("^(|c%x%x%x%x%x%x%x%x)|Hitem:")
+  if linkColor then return deal.nameOverride and (linkColor .. name .. "|r") or deal.link end
+
+  local quality = deal.quality or select(3, C_Item.GetItemInfo(deal.link))
+  local qualityColor = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
+  return qualityColor and qualityColor.color and qualityColor.color:WrapTextInColorCode(name) or name
+end
+
+local ACTION_STYLE = {
+  primary = {0.50, 0.24, 0.08},
+  current = {0.32, 0.16, 0.07},
+  secondary = {0.13, 0.17, 0.22},
+}
+local ACTION_WIDGET = "FictiveFixesForeverGearAction"
+AceGUI:RegisterWidgetType(ACTION_WIDGET, function()
+  local frame = CreateFrame("Button", nil, UIParent)
+  local border = frame:CreateTexture(nil, "BACKGROUND", nil, -2)
+  border:SetAllPoints()
+  local fill = frame:CreateTexture(nil, "BACKGROUND", nil, -1)
+  fill:SetPoint("TOPLEFT", 1, -1)
+  fill:SetPoint("BOTTOMRIGHT", -1, 1)
+  local hover = frame:CreateTexture(nil, "HIGHLIGHT")
+  hover:SetAllPoints()
+  hover:SetColorTexture(1, 0.72, 0.40, 0.18)
+  frame:SetHighlightTexture(hover)
+  local text = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  text:SetAllPoints()
+  text:SetJustifyH("CENTER")
+  text:SetJustifyV("MIDDLE")
+  local widget = {frame = frame, type = ACTION_WIDGET}
+  function widget:SetDisabled(disabled)
+    if disabled then frame:Disable() else frame:Enable() end
+    local style = self.style or "secondary"
+    local color = ACTION_STYLE[style]
+    fill:SetColorTexture(color[1], color[2], color[3], 1)
+    if style == "primary" or style == "current" then
+      border:SetColorTexture(0.85, 0.49, 0.22, 1)
+    else
+      border:SetColorTexture(0.26, 0.32, 0.39, 1)
+    end
+    if disabled and style ~= "current" then
+      text:SetTextColor(0.61, 0.67, 0.74)
+    else
+      text:SetTextColor(0.94, 0.98, 1)
+    end
+  end
+  function widget:OnAcquire()
+    self.style = "secondary"
+    self:SetHeight(26)
+    self:SetWidth(90)
+    self:SetDisabled(false)
+  end
+  function widget:SetText(value) text:SetText(value) end
+  frame:SetScript("OnClick", function()
+    AceGUI:ClearFocus()
+    widget:Fire("OnClick")
+  end)
+  return AceGUI:RegisterAsWidget(widget)
+end, 1)
+
+local function Button(parent, label, width, callback, style)
+  local button = AceGUI:Create(ACTION_WIDGET)
+  button.style = style
+  button:SetDisabled(style == "current")
   button:SetText(label)
   button:SetWidth(width)
   button:SetCallback("OnClick", callback)
@@ -406,61 +519,81 @@ local function Button(parent, label, width, callback)
   return button
 end
 
-local function Label(parent, text)
+local function Label(parent, text, width, font)
   local label = AceGUI:Create("Label")
+  if width then label:SetRelativeWidth(width) else label:SetFullWidth(true) end
+  if font then label:SetFontObject(font) end
   label:SetText(text)
-  label:SetFullWidth(true)
   parent:AddChild(label)
+  return label
+end
+
+local function Group(parent, layout)
+  local group = AceGUI:Create("SimpleGroup")
+  group:SetFullWidth(true)
+  group:SetLayout(layout)
+  parent:AddChild(group)
+  return group
+end
+
+local function Section(parent, title, detail)
+  Label(parent, " ")
+  Label(parent, Tint(ACCENT, title), nil, GameFontHighlight)
+  if detail then Label(parent, Tint(MUTED, detail)) end
 end
 
 function Module:BuildWindow()
-  local window = self.window
+  local window = self.body
   self:HideItemTooltip()
   window:ReleaseChildren()
+  window:SetScroll(0)
   self.gearDropdowns, self.clearGearButton, self.statDropdown = nil, nil, nil
-  Button(window, "Gear results", 145, function()
-    self.mode, self.page = "results", 1
+  local nav = Group(window, "Flow")
+  Button(nav, "Gear results", 116, function()
+    self.mode, self.firstResult = "results", 1
     self:BuildWindow()
-  end):SetDisabled(self.mode == "results")
-  Button(window, "Shopping list", 145, function()
-    self.mode, self.page = "cart", 1
+  end, self.mode == "results" and "current")
+  Label(nav, " ", 0.015)
+  Button(nav, "Shopping list", 126, function()
+    self.mode, self.firstResult = "cart", 1
     self:BuildWindow()
-  end):SetDisabled(self.mode == "cart")
-  Label(window, self.mode == "cart" and "Saved leads only. Buy manually in your auction addon."
-    or "Browse captured auction prices; prices and availability may have changed.")
+  end, self.mode == "cart" and "current")
 
   if self.mode == "results" then
+    Section(window, "Find an upgrade", "Filter by the character level needed to equip the gear. Leave fields blank for no limit.")
+    local basics = Group(window, "Flow")
     local function Edit(key, label, width)
       local input = AceGUI:Create("EditBox")
       input:SetLabel(label)
-      input:SetWidth(width)
+      input:SetRelativeWidth(width)
       input:DisableButton(true)
       input:SetText(self.filters[key] or "")
       input:SetCallback("OnTextChanged", function(_, _, value) self.filters[key] = value end)
       input:SetCallback("OnEnterPressed", function() self:Search() end)
-      window:AddChild(input)
+      basics:AddChild(input)
     end
-    local function Dropdown(key, label, values, width)
+    local function Dropdown(parent, key, label, values, width)
       local dropdown = AceGUI:Create("Dropdown")
       dropdown:SetLabel(label)
-      dropdown:SetWidth(width)
+      dropdown:SetRelativeWidth(width)
       dropdown:SetList(values)
       dropdown:SetValue(self.filters[key])
       dropdown:SetCallback("OnValueChanged", function(_, _, value) self.filters[key] = value end)
-      window:AddChild(dropdown)
+      parent:AddChild(dropdown)
       return dropdown
     end
-    Edit("query", "Item name or type (e.g. sword)", 245)
-    Edit("minRequiredLevel", "Min required level", 125)
-    Edit("maxRequiredLevel", "Max required level", 125)
-    Edit("maxLoss", "Max loss (gold)", 115)
-    Label(window, "Blank ranges are unrestricted. Set max loss to 0 for break-even or profit.")
+    Edit("query", "Item name or type", 0.39)
+    Edit("minRequiredLevel", "Min. required level", 0.20)
+    Edit("maxRequiredLevel", "Max. required level", 0.20)
+    Edit("maxLoss", "Max. loss (gold)", 0.20)
+    Section(window, "Gear and stats", "Gear matches any checked type or slot. Set max. loss to 0 for break-even or better.")
+    local gearRow = Group(window, "Flow")
     self.gearDropdowns = {}
     for _, menu in ipairs(GEAR_MENUS) do
       local key = menu.key
       local dropdown = AceGUI:Create("Dropdown")
       dropdown:SetLabel(menu.label)
-      dropdown:SetWidth(190)
+      dropdown:SetRelativeWidth(0.28)
       dropdown:SetMultiselect(true)
       dropdown:SetCallback("OnValueChanged", function(widget, _, choice, checked)
         local gear = self.filters.gear
@@ -473,31 +606,30 @@ function Module:BuildWindow()
         GearMenuText(widget, self.filters.gear[key])
       end)
       self.gearDropdowns[key] = dropdown
-      window:AddChild(dropdown)
+      gearRow:AddChild(dropdown)
     end
-    self.clearGearButton = Button(window, "Clear gear", 115, function()
+    self.clearGearButton = Button(gearRow, "Clear gear", 82, function()
       self.filters.gear = GearSelections()
       self:Search()
     end)
-    Label(window, "Check any number of gear options. Results can match any checked option; none means all gear.")
+    local statRow = Group(window, "Flow")
     local stats = AceGUI:Create("Dropdown")
     self.statDropdown = stats
     stats:SetLabel("Stats (select any number)")
-    stats:SetWidth(200)
+    stats:SetRelativeWidth(0.35)
     stats:SetMultiselect(true)
     stats:SetCallback("OnValueChanged", function(_, _, key, checked)
       self.filters.stats[key] = checked and true or nil
     end)
-    window:AddChild(stats)
-    Dropdown("statMode", "Match stats", STAT_MODES, 135)
-    Button(window, "Search", 110, function() self:Search() end)
+    statRow:AddChild(stats)
+    Dropdown(statRow, "statMode", "Match stats", STAT_MODES, 0.24)
+    Label(statRow, " ", 0.04)
+    Button(statRow, "Search", 116, function() self:Search() end, "primary")
+  else
+    Section(window, "Saved gear", "Saved scan prices are not live. Verify the listing and buy manually in your auction addon.")
   end
 
-  local list = AceGUI:Create("SimpleGroup")
-  list:SetFullWidth(true)
-  list:SetLayout("Flow")
-  window:AddChild(list)
-  self.list = list
+  self.list = Group(window, "List")
   if self.mode == "results" and self.db.char.snapshot and not self.results then
     self:Search()
   else
@@ -506,7 +638,7 @@ function Module:BuildWindow()
   end
 end
 
-function Module:RenderResults()
+function Module:RenderResults(backward)
   if not self.list then return end
   local list = self.list
   self:HideItemTooltip()
@@ -525,13 +657,14 @@ function Module:RenderResults()
   else
     local snapshot = self.db.char.snapshot
     if snapshot then
-      Label(list, "Latest captured scan: " .. date("%Y-%m-%d %H:%M", snapshot.time))
-      if snapshot.summary then
-        Label(list, "Summary scan: minimum price per item, not an individual listing.")
-      end
+      Section(list, "Scan results", date("%Y-%m-%d %H:%M", snapshot.time) .. "  |  "
+        .. (snapshot.summary and "Summary scan: minimum price per item, not an individual listing."
+          or "Listing scan: totals include the full stack."))
+    else
+      Section(list, "Scan results")
     end
     if self.searchNote then
-      Label(list, self.searchNote)
+      Label(list, Tint(MUTED, self.searchNote))
     elseif not snapshot then
       Label(list, self.scanBus and "No snapshot yet. Run an Auctionator full scan."
         or "Enable a compatible Auctionator version to capture new full scans.")
@@ -540,27 +673,47 @@ function Module:RenderResults()
     end
     entries = self.results or {}
     if self.results and #entries == 0 then
-      Label(list, "No gear matches those filters.")
+      Label(list, "No matching gear. Try widening the level or price range, or clearing gear selections.")
     end
   end
 
-  if #entries == 0 then return end
-  local pages = math.ceil(#entries / PAGE_SIZE)
-  local page = math.min(self.page, pages)
-  self.page = page
-  for i = (page - 1) * PAGE_SIZE + 1, math.min(page * PAGE_SIZE, #entries) do
-    local deal = entries[i]
+  if #entries == 0 then
+    self.body:DoLayout()
+    return
+  end
+  local columns = {0.37, 0.16, 0.16, 0.16, 0.14}
+  local header = Group(list, "Flow")
+  for i, title in ipairs({"ITEM", "AUCTION", "VENDOR", "COST TO USE", "LIST"}) do
+    Label(header, Tint(MUTED, title), columns[i])
+  end
+  local function Price(parent, value, caption, width, color)
+    Label(parent, Tint(color or "eef3fa", FormatMoney(value)) .. "\n" .. Tint(MUTED, caption), width)
+  end
+  local function ResultRow(deal)
+    local row = AceGUI:Create("SimpleGroup")
+    row:SetFullWidth(true)
+    row:SetWidth(list.frame:GetWidth())
+    row:SetLayout("Flow")
     local name = AceGUI:Create("InteractiveLabel")
-    name:SetRelativeWidth(0.75)
-    local itemText = deal.link:find("|Hitem:", 1, true) and deal.link or deal.name
+    name:SetWidth(260)
+    name:SetRelativeWidth(columns[1])
+    local itemText = ItemDisplayName(deal)
     local requiredLevel = deal.requiredLevel
     if requiredLevel == nil and self.mode == "cart" then
       requiredLevel = select(5, C_Item.GetItemInfo(deal.link))
     end
     local levelText = requiredLevel == 0 and "No level requirement"
       or (requiredLevel and ("Requires level %d"):format(requiredLevel) or "Required level unknown")
+    local detail = levelText .. "  |  " .. deal.subtype
+    if self.mode == "cart" then detail = detail .. "  |  " .. date("%m-%d %H:%M", deal.time) end
+    local icon = select(5, C_Item.GetItemInfoInstant(deal.link))
+    if icon then
+      name:SetImageSize(26, 26)
+      name:SetImage(icon, 0.08, 0.92, 0.08, 0.92)
+    end
+    name:SetFontObject(GameFontHighlight)
     name:SetText(itemText .. (deal.quantity > 1 and (" x" .. deal.quantity) or "")
-      .. ("  [%s, %s]"):format(levelText, deal.subtype))
+      .. "\n" .. Tint(MUTED, detail))
     name:SetCallback("OnEnter", function(widget)
       self.tooltipOwner = widget.frame
       GameTooltip:SetOwner(widget.frame, "ANCHOR_CURSOR")
@@ -568,27 +721,66 @@ function Module:RenderResults()
       GameTooltip:Show()
     end)
     name:SetCallback("OnLeave", function() self:HideItemTooltip() end)
-    list:AddChild(name)
+    row:AddChild(name)
+    Price(row, deal.buyout, deal.summary and "Min price" or "Buyout", columns[2])
+    Price(row, deal.vendor, deal.baseItem and "Base vendor" or "Sell value", columns[3])
+    Price(row, deal.loss, deal.loss < 0 and "Profit" or deal.loss == 0 and "Break-even" or "Net cost",
+      columns[4], deal.loss <= 0 and PROFIT or "f6cb90")
+    local button
     if self.mode == "cart" then
-      Button(list, "Remove", 118, function() self:RemoveFromCart(deal.key) end)
+      button = Button(row, "Remove", 88, function() self:RemoveFromCart(deal.key) end)
     else
-      local button = Button(list, cart[deal.key] and "On list" or "Add to list", 118, function() self:AddToCart(deal) end)
+      button = Button(row, cart[deal.key] and "On list" or "Add to list", 88, function() self:AddToCart(deal) end)
       button:SetDisabled(cart[deal.key] ~= nil)
     end
-    local captured = self.mode == "cart" and ("  |  Scan: " .. date("%m-%d %H:%M", deal.time)) or ""
-    Label(list, (deal.summary and "Min price: " or "Buyout: ") .. FormatMoney(deal.buyout)
-      .. (deal.baseItem and "  |  Base vendor: " or "  |  Vendor: ") .. FormatMoney(deal.vendor)
-      .. "  |  Cost to use: " .. FormatMoney(deal.loss) .. captured)
+    button:SetRelativeWidth(columns[5])
+    row:DoLayout()
+    return row
   end
-  Label(list, ("%d items  |  Page %d of %d"):format(#entries, page, pages))
-  Button(list, "Previous", 110, function()
-    self.page = page - 1
+  local footer = Group(list, "Flow")
+  local first = math.min(self.firstResult, #entries)
+  local last = first
+  local count = Label(footer, Tint(MUTED, ("%d-%d of %d items"):format(first, last, #entries)), 0.45)
+  local previous = Button(footer, "Previous", 84, function()
+    self.firstResult = first - 1
+    self:RenderResults(true)
+    self.body:SetScroll(0)
+  end)
+  Label(footer, " ", 0.015)
+  local nextPage = Button(footer, "Next", 84, function()
+    self.firstResult = last + 1
     self:RenderResults()
-  end):SetDisabled(page == 1)
-  Button(list, "Next", 110, function()
-    self.page = page + 1
-    self:RenderResults()
-  end):SetDisabled(page == pages)
+    self.body:SetScroll(0)
+  end)
+  self.body:DoLayout()
+  -- Measure the live layout so wrapped labels, filters and the footer count toward the budget.
+  local room = self.body.scrollframe:GetHeight() - self.body.content:GetHeight() - 2
+  local before = footer
+  local step = backward and -1 or 1
+  local placed = false
+  for index = first, backward and 1 or #entries, step do
+    local row = ResultRow(entries[index])
+    local height = row.frame:GetHeight()
+    if height > room then
+      AceGUI:Release(row)
+      break
+    end
+    list:AddChild(row, before)
+    room = room - height
+    placed = true
+    if backward then
+      first, before = index, row
+    else
+      last = index
+    end
+    if room <= 0 then break end
+  end
+  self.firstResult = first
+  count:SetText(Tint(MUTED, placed and ("%d-%d of %d items"):format(first, last, #entries)
+    or "Make the window taller to see results."))
+  previous:SetDisabled(not placed or first == 1)
+  nextPage:SetDisabled(not placed or last == #entries)
+  self.body:DoLayout()
 end
 
 function Module:HideItemTooltip()
@@ -604,14 +796,14 @@ local function ShowWindowBackground(frame)
     local base = frame:CreateTexture(nil, "BACKGROUND", nil, -2)
     base:SetPoint("TOPLEFT", 8, -8)
     base:SetPoint("BOTTOMRIGHT", -8, 8)
-    base:SetColorTexture(0.055, 0.045, 0.04, 1)
+    base:SetColorTexture(0.055, 0.073, 0.10, 1)
 
     local texture = frame:CreateTexture(nil, "BACKGROUND", nil, -1)
     texture:SetAllPoints(base)
     texture:SetTexture("Interface\\FrameGeneral\\UI-Background-Rock")
     texture:SetHorizTile(true)
     texture:SetVertTile(true)
-    texture:SetAlpha(0.28)
+    texture:SetAlpha(0.12)
     background = {base, texture}
     frame.fffGearDealsBackground = background
   end
@@ -629,18 +821,46 @@ function Module:Open()
   end
   local window = AceGUI:Create("Frame")
   ShowWindowBackground(window.frame)
-  window:SetTitle("FictiveFixesForever - Gear Deals")
-  window:SetLayout("Flow")
-  window:SetWidth(755)
-  window:SetHeight(625)
+  window:SetTitle("Gear Deals")
+  window:SetStatusText("Read-only   |   Auctionator scan data")
+  window:SetLayout("Fill")
+  window:SetWidth(800)
+  window:SetHeight(650)
+  local resizeBounds
+  if window.frame.GetResizeBounds then
+    resizeBounds = {window.frame:GetResizeBounds()}
+    window.frame:SetResizeBounds(690, 360)
+  end
   window:SetCallback("OnClose", function(widget)
     self:HideItemTooltip()
+    widget.frame.fffGearDealsOnResize = nil
+    if resizeBounds then widget.frame:SetResizeBounds(unpack(resizeBounds)) end
     -- AceGUI can reuse this frame for an unrelated window.
     for _, region in ipairs(widget.frame.fffGearDealsBackground) do region:Hide() end
     self.window, self.list, self.gearDropdowns, self.clearGearButton, self.statDropdown = nil, nil, nil, nil, nil
+    self.body = nil
     AceGUI:Release(widget)
   end)
   self.window = window
-  self.mode, self.page = "results", 1
+  self.body = AceGUI:Create("ScrollFrame")
+  self.body:SetLayout("List")
+  window:AddChild(self.body)
+  self.mode, self.firstResult = "results", 1
+  if not window.frame.fffGearDealsResizeHook then
+    window.frame:HookScript("OnSizeChanged", function(frame)
+      if frame.fffGearDealsOnResize then frame.fffGearDealsOnResize() end
+    end)
+    window.frame.fffGearDealsResizeHook = true
+  end
+  local pending, refresh
+  refresh = function()
+    if pending then return end
+    pending = true
+    C_Timer.After(0, function()
+      pending = false
+      if window.frame.fffGearDealsOnResize == refresh then self:RenderResults() end
+    end)
+  end
+  window.frame.fffGearDealsOnResize = refresh
   self:BuildWindow()
 end

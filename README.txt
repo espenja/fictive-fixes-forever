@@ -8,7 +8,10 @@ Usage
 -----
 Enable FictiveFixesForever in the character-selection addon list, then log in
 or reload the UI. Open Settings > AddOns > FictiveFixesForever, or use /fff
-or /fictivefixesforever.
+or /fictivefixesforever. Left-click the FictiveFixesForever gear button on
+the minimap to open the same settings panel. MiniMapButtonBag Reborn can
+collect the button automatically; look for FictiveFixesForeverMinimapButton
+in its button manager if it does not appear in the bar.
 
 General, Modules, and Profiles are provided through AceConfig and AceGUI.
 AceDB stores settings in FictiveFixesForeverDB. The Default profile is shared
@@ -53,6 +56,35 @@ until the next combat transition.
 
 Disable it under /fff > Modules > Combat notifications. Disabling immediately
 hides the text and stops its animation. No other addon is required.
+
+Gather Tracking
+---------------
+Under /fff > Modules > Gather Tracking, choose Find Herbs or Find Minerals
+(Mining). The selection is saved per character and defaults to Find Herbs.
+A large red warning at the top of the screen stays visible while the selected
+tracking option is available but off. It is hidden while dead or a ghost and
+checked again when you revive. The module does not activate tracking for you.
+It's enabled by default and retains the old Find Herbs warning's enable setting.
+
+Questie tracker: show on hover
+-----------------------------
+Off by default. Requires Questie. Enable it under /fff > Modules >
+Questie tracker: show on hover. The entire tracker, including quest text and
+item buttons, is transparent until the cursor enters its normal screen area,
+even if the tracker is locked. The option
+does not change click-through, locking, or when Questie shows the tracker.
+Disabling it restores normal visibility immediately. No Questie files are
+modified.
+
+MiniMapButtonBag Reborn button size
+----------------------------------
+Off by default. Requires MiniMapButtonBag Reborn. Under /fff > Modules >
+MiniMapButtonBag Reborn button size, enable the override and set Button size
+from 10% to 150%. It scales both the launcher and the expanded buttons,
+preserving each button's original scale relative to the others.
+While enabled, use this slider instead of MMBB's own size slider. Disabling
+the override restores MMBB's current size without changing its saved settings.
+Changes that would resize buttons during combat are applied after combat.
 
 Bag + bank value
 ----------------
@@ -103,7 +135,14 @@ default summary scan and listing scans are supported. If a scan completed
 before Gear Deals could capture it, run another one; older price history
 cannot reconstruct its results.
 
-Gear Deals uses an opaque, textured background for readability.
+Gear Deals uses an opaque, textured background and a scrollable layout.
+Use Gear results to compare the auction price, vendor value, and net cost
+side by side, or Shopping list to review saved leads. Hover over an item
+name for its tooltip. A negative cost means the vendor value exceeds the
+captured price; scan prices are not live listings.
+Item names use their WoW quality colors, including named auction variants.
+Resize the window vertically to fit more or fewer results per page. The
+range next to Previous and Next shows which results are visible.
 
 Search by name, required character level, gear type, and maximum loss in gold
 (0.25 = 25s). Check multiple options under Weapon types, Gear slots and
@@ -111,6 +150,10 @@ groups, or Other gear types. For example, check Axes and Swords to see
 either type. Gear matches any checked option across the three menus, then
 must pass the other filters. Clear gear removes these selections without
 resetting the other filters.
+Name search is case-insensitive and accepts partial names, including suffixes
+such as "monkey" from the client's auction item-key metadata or item link.
+If the client hasn't loaded the variant's name yet, retry Search while the
+Auction House is open. Gear Deals doesn't send live auction searches.
 
 The available gear options and stats come from the scan. Select multiple
 stats and choose whether gear must have any or all of them. Stats that the
@@ -119,7 +162,10 @@ be filtered.
 The level fields filter the character level needed to equip the gear, not its
 item level. For gear you can equip at level 30, leave the minimum blank and
 set the maximum to 30. A minimum and maximum of 0 finds gear with no level
-requirement. Missing item data is requested; click Search again once it loads.
+requirement. Gear Deals retains resolved item details for the current scan
+until you reload the UI or capture a new scan. If some details are still
+missing, searching again can pick up items or variants the client has since
+loaded.
 Results are ordered by auction price minus vendor sell value, lowest first.
 Listing scans show total buyouts and vendor values for the whole listing,
 keeping the cheapest buyout for each exact item link and quantity.
