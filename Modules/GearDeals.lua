@@ -5,6 +5,8 @@ Module.displayName = "Gear Deals"
 Module.description = "Browse the latest Auctionator full scan and save gear to a personal shopping list. Never buys or bids."
 
 local AceGUI = LibStub("AceGUI-3.0")
+local ESCAPE_FRAME = "FictiveFixesForeverGearDealsEscapeFrame"
+table.insert(UISpecialFrames, ESCAPE_FRAME)
 local SLOTS = {
   weapon = "All weapons", armor = "All armor",
   INVTYPE_HEAD = "Head", INVTYPE_NECK = "Neck", INVTYPE_SHOULDER = "Shoulder",
@@ -586,6 +588,21 @@ function Module:BuildWindow()
       input:SetText(self.filters[key] or "")
       input:SetCallback("OnTextChanged", function(_, _, value) self.filters[key] = value end)
       input:SetCallback("OnEnterPressed", function() self:Search() end)
+      local editbox = input.editbox
+      if not editbox.fffGearDealsEscapeHook then
+        -- AceGUI consumes Escape in a focused edit box before WoW can close the window.
+        editbox:HookScript("OnEscapePressed", function(frame)
+          local active = self.window
+          while active and frame do
+            if frame == active.frame then
+              active:Hide()
+              return
+            end
+            frame = frame:GetParent()
+          end
+        end)
+        editbox.fffGearDealsEscapeHook = true
+      end
       basics:AddChild(input)
     end
     local function Dropdown(parent, key, label, values, width)
@@ -886,6 +903,7 @@ function Module:Open()
   end
   window:SetCallback("OnClose", function(widget)
     self:HideItemTooltip()
+    _G[ESCAPE_FRAME] = nil
     widget.frame.fffGearDealsOnResize = nil
     if resizeBounds then widget.frame:SetResizeBounds(unpack(resizeBounds)) end
     -- AceGUI can reuse this frame for an unrelated window.
@@ -895,6 +913,7 @@ function Module:Open()
     AceGUI:Release(widget)
   end)
   self.window = window
+  _G[ESCAPE_FRAME] = window.frame
   self.body = AceGUI:Create("ScrollFrame")
   self.body:SetLayout("List")
   window:AddChild(self.body)

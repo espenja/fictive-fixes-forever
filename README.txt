@@ -129,7 +129,8 @@ Disable the panel under /fff > Modules > Bag + bank value.
 Gear Deals
 ----------
 After /reload, run an Auctionator full scan with Gear Deals enabled, then
-type /fffgear or open it under /fff > Modules > Gear Deals. The latest full
+type /fffgear or open it under /fff > Modules > Gear Deals. Press Escape to
+close the window, even while editing a filter. The latest full
 scan is saved per character; opening Gear Deals never runs a scan. Both the
 default summary scan and listing scans are supported. If a scan completed
 before Gear Deals could capture it, run another one; older price history

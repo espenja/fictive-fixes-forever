@@ -100,6 +100,7 @@ try {
       function button:SetScript(_, callback) self.click = callback end
       return button
     end
+    UISpecialFrames = {}
     local function initWidget(widget, kind)
       widget.kind, widget.children, widget.callbacks, widget.userData = kind, {}, {}, {}
       widget.frame = widget.frame or {}
@@ -108,6 +109,14 @@ try {
       function widget:SetCallback(event, fn) self.callbacks[event] = fn end
       function widget:AddChild(child, before)
         table.insert(self.children, before and assert(tIndexOf(self.children, before)) or #self.children + 1, child)
+        child.frame.parent = self.frame
+      end
+      function widget.frame:GetParent() return self.parent end
+      if kind == "Frame" then
+        function widget.frame:Hide() widget:Hide() end
+      elseif kind == "EditBox" then
+        widget.editbox = {GetParent = function() return widget.frame end}
+        function widget.editbox:HookScript(event, fn) self[event] = fn end
       end
       function widget:ReleaseChildren() self.children = {} end
       widget.SetText = widget.SetText or function(self, text) self.text = text end
@@ -557,7 +566,36 @@ try {
     assert(findText(Module.list, "Make the window taller") and not findText(Module.list, "Min price"),
       "Do not draw a row when there is no available space")
   `, "height-aware fills, pagination after resize, and no overflow in a short viewport");
-  console.log("PASS: Gear Deals scan formats, filters and pricing, shopping list, and no auction actions");
+  execute(`
+    local function escape()
+      for _, name in pairs(UISpecialFrames) do
+        local special = _G[name]
+        if special and special:IsShown() then special:Hide() end
+      end
+    end
+    local alias = assert(UISpecialFrames[1])
+    local window = Module.window
+    function window.frame:IsShown() return true end
+    local input = assert(findWidget(window, function(child) return child.kind == "EditBox" end))
+    input.editbox:OnEscapePressed()
+    assert(not Module.window and not _G[alias], "Focused filter Escape closes and releases the window")
+
+    Module:Open()
+    assert(Module.window.frame == window.frame, "Exercise the reused frame")
+    input.frame.parent = {GetParent = function() end}
+    input.editbox:OnEscapePressed()
+    assert(Module.window, "A pooled edit box outside Gear Deals cannot close it")
+    local otherClosed = false
+    OtherSpecialWindow = {
+      IsShown = function() return true end,
+      Hide = function() otherClosed = true end,
+    }
+    table.insert(UISpecialFrames, "OtherSpecialWindow")
+    escape()
+    assert(not Module.window and not _G[alias], "Normal Escape closes the reopened window")
+    assert(otherClosed, "Closing Gear Deals does not skip another registered window")
+  `, "Escape closes Gear Deals through the normal lifecycle without leaking pooled widgets");
+  console.log("PASS: Gear Deals scan formats, filters and pricing, shopping list, Escape, and no auction actions");
 } finally {
   lua.lua_close(state);
 }
