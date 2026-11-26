@@ -2,31 +2,63 @@ local _, addonTable = ...
 local Addon = addonTable.Addon
 -- Keep the existing module key so profile enable settings carry over.
 local Module = Addon:NewModule("FindHerbsWarning")
-Module.displayName = "Gather Tracking"
-Module.description = "Warn when your selected gathering tracker is available but turned off."
+Module.displayName = "Reminders"
+Module.description = "Show warnings for missing gathering tracking, Well Rested, and bonus XP food."
 
+local WELL_RESTED = 429959
+local WELL_FED_XP_BOOST = 1243969
+local XP_FOOD_TOOLTIP = "FictiveFixesForeverXPFoodTooltip"
 local spellIDs = {
   herbs = 2383,
   mining = 2580,
 }
 
+local function RefreshWarning()
+  if Module:IsEnabled() and Module.frame then
+    Module:UpdateWarning()
+  end
+end
+
 Module.options = {
   type = "group",
-  name = "Tracking settings",
+  name = "Reminder settings",
   inline = true,
   args = {
     tracking = {
       type = "select",
       style = "radio",
+      order = 1,
       name = "Warn when tracking is off",
       desc = "Choose one tracking type for this character.",
-      values = {herbs = "Find Herbs", mining = "Find Minerals"},
-      sorting = {"herbs", "mining"},
+      values = {herbs = "Find Herbs", mining = "Find Minerals", off = "Off"},
+      sorting = {"herbs", "mining", "off"},
       get = function() return Addon.db.char.gatherTracking end,
       set = function(_, value)
         Addon.db.char.gatherTracking = value
+        RefreshWarning()
+      end,
+    },
+    wellRested = {
+      type = "toggle",
+      order = 2,
+      name = "Remind me about Well Rested",
+      desc = "Warn when the sleeping bag buff is missing below level 60.",
+      get = function() return Addon.db.char.remindWellRested end,
+      set = function(_, value)
+        Addon.db.char.remindWellRested = value
+        RefreshWarning()
+      end,
+    },
+    xpFood = {
+      type = "toggle",
+      order = 3,
+      name = "Remind me about bonus XP food",
+      desc = "Below level 60, warn when you have food that grants the Well Fed XP Boost. Reads English item tooltips.",
+      get = function() return Addon.db.char.remindXPFood end,
+      set = function(_, value)
+        Addon.db.char.remindXPFood = value
         if Module:IsEnabled() and Module.frame then
-          Module:UpdateWarning()
+          Module:RefreshXPFood()
         end
       end,
     },
@@ -35,17 +67,82 @@ Module.options = {
 
 local updateEvents = {
   "MINIMAP_UPDATE_TRACKING",
-  "PLAYER_ENTERING_WORLD",
   "PLAYER_DEAD",
   "PLAYER_ALIVE",
   "PLAYER_UNGHOST",
   "SPELLS_CHANGED",
 }
 
+local function ReadXPFoodTooltip(tooltip, bag, slot)
+  tooltip:SetOwner(UIParent, "ANCHOR_NONE")
+  tooltip:ClearLines()
+  tooltip:SetBagItem(bag, slot)
+  local lines = {}
+  for index = 1, tooltip:NumLines() do
+    local line = _G[XP_FOOD_TOOLTIP .. "TextLeft" .. index]
+    local text = line and line:GetText()
+    if text then lines[#lines + 1] = text end
+  end
+  tooltip:Hide()
+
+  local text = table.concat(lines, " "):lower():gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+  local foodText, percent = text:match("(.-)experience%s+gained%s+from%s+kills%s+is%s+increased%s+by%s+(%d+)%%")
+  if not foodText then return end
+  local minutes, unit = foodText:match("well%s+fed.-%sfor%s+(%d+)%s+(%a+)")
+  if unit == "min" or unit == "minute" or unit == "minutes" then
+    return tonumber(percent), tonumber(minutes)
+  end
+end
+
+function Module:RefreshXPFood(event, newLevel)
+  local level = event == "PLAYER_LEVEL_UP" and newLevel or UnitLevel("player")
+  local best, pending
+  if self.hasAuraAPI and Addon.db.char.remindXPFood and level > 0 and level < 60 then
+    if not self.xpFoodTooltip then
+      self.xpFoodTooltip = CreateFrame("GameTooltip", XP_FOOD_TOOLTIP, nil, "GameTooltipTemplate")
+    end
+    local seen = {}
+    pending = {}
+    for bag = 0, NUM_BAG_SLOTS do
+      for slot = 1, C_Container.GetContainerNumSlots(bag) do
+        local itemID = C_Container.GetContainerItemID(bag, slot)
+        if itemID and not seen[itemID] then
+          seen[itemID] = true
+          local classID = select(6, C_Item.GetItemInfoInstant(itemID))
+          if classID == Enum.ItemClass.Consumable then
+            local name, _, _, _, minLevel = C_Item.GetItemInfo(itemID)
+            if not name then
+              pending[itemID] = true
+            elseif minLevel <= level and C_Item.IsUsableItem(itemID) then
+              local percent, minutes = ReadXPFoodTooltip(self.xpFoodTooltip, bag, slot)
+              if percent and (not best or percent > best.percent or percent == best.percent and minutes > best.minutes) then
+                best = {name = name, percent = percent, minutes = minutes}
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  self.xpFood, self.pendingXPFood = best, pending
+  self:UpdateWarning(event, newLevel)
+end
+
+function Module:OnXPFoodItemInfo(_, itemID, success)
+  if self.pendingXPFood and self.pendingXPFood[itemID] then
+    self.pendingXPFood[itemID] = nil
+    if success then self:RefreshXPFood() end
+  end
+end
+
 function Module:OnEnable()
-  if not (C_Minimap and C_Minimap.GetNumTrackingTypes and C_Minimap.GetTrackingInfo) then
-    Addon:Print("Gather Tracking is inactive: this client does not expose minimap tracking.")
-    return
+  self.hasTrackingAPI = C_Minimap and C_Minimap.GetNumTrackingTypes and C_Minimap.GetTrackingInfo
+  self.hasAuraAPI = C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
+  if not self.hasTrackingAPI then
+    Addon:Print("Gather tracking reminders are unavailable: this client does not expose minimap tracking.")
+  end
+  if not self.hasAuraAPI then
+    Addon:Print("Buff reminders are unavailable: this client does not expose player auras by spell ID.")
   end
 
   if not self.frame then
@@ -57,7 +154,7 @@ function Module:OnEnable()
     frame:Hide()
 
     local text = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    text:SetPoint("CENTER")
+    text:SetPoint("TOP", frame, "TOP", 0, -7)
     text:SetFont(STANDARD_TEXT_FONT, 36, "THICKOUTLINE")
     text:SetTextColor(1, 0.2, 0.15)
     self.frame, self.text = frame, text
@@ -66,31 +163,62 @@ function Module:OnEnable()
   for _, event in ipairs(updateEvents) do
     self:RegisterEvent(event, "UpdateWarning")
   end
-  self:UpdateWarning()
+  self:RegisterEvent("PLAYER_ENTERING_WORLD", "RefreshXPFood")
+  self:RegisterEvent("PLAYER_LEVEL_UP", "RefreshXPFood")
+  if self.hasAuraAPI then
+    self:RegisterEvent("UNIT_AURA", "OnUnitAura")
+    self:RegisterEvent("BAG_UPDATE_DELAYED", "RefreshXPFood")
+    self:RegisterEvent("GET_ITEM_INFO_RECEIVED", "OnXPFoodItemInfo")
+  end
+  self:RefreshXPFood()
 end
 
-function Module:UpdateWarning()
-  local available = false
-  if not UnitIsDeadOrGhost("player") then
-    local spellID = spellIDs[Addon.db.char.gatherTracking]
-    local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(spellID)
-    for index = 1, C_Minimap.GetNumTrackingTypes() do
-      local tracking = C_Minimap.GetTrackingInfo(index)
-      if tracking and (tracking.spellID == spellID or (not tracking.spellID and name and tracking.name == name)) then
-        if tracking.active then
-          self.frame:Hide()
-          return
-        end
-        available = true
-        self.text:SetText(tracking.name .. " is OFF")
-      end
+function Module:OnUnitAura(_, unit)
+  if unit == "player" and (Addon.db.char.remindWellRested or self.xpFood) then
+    self:UpdateWarning()
+  end
+end
+
+local function GetTrackingWarning(spellID)
+  local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(spellID)
+  local warning
+  for index = 1, C_Minimap.GetNumTrackingTypes() do
+    local tracking = C_Minimap.GetTrackingInfo(index)
+    if tracking and (tracking.spellID == spellID or (not tracking.spellID and name and tracking.name == name)) then
+      if tracking.active then return end
+      warning = tracking.name .. " is OFF"
     end
   end
-  self.frame:SetShown(available)
+  return warning
+end
+
+function Module:UpdateWarning(event, newLevel)
+  if UnitIsDeadOrGhost("player") then
+    self.frame:Hide()
+    return
+  end
+
+  local settings = Addon.db.char
+  local spellID = spellIDs[settings.gatherTracking]
+  local tracking = self.hasTrackingAPI and spellID and GetTrackingWarning(spellID)
+  local level = event == "PLAYER_LEVEL_UP" and newLevel or UnitLevel("player")
+  local wellRested = self.hasAuraAPI and settings.remindWellRested and level > 0 and level < 60
+    and not C_UnitAuras.GetPlayerAuraBySpellID(WELL_RESTED)
+    and "Well Rested is missing (Sleeping Bag)"
+  local warnings = {}
+  if tracking then warnings[#warnings + 1] = tracking end
+  if wellRested then warnings[#warnings + 1] = wellRested end
+  local food = self.xpFood
+  if food and level > 0 and level < 60 and not C_UnitAuras.GetPlayerAuraBySpellID(WELL_FED_XP_BOOST) then
+    warnings[#warnings + 1] = ("Eat %s (+%d%% kill XP, %d min)"):format(food.name, food.percent, food.minutes)
+  end
+  if #warnings > 0 then self.text:SetText(table.concat(warnings, "\n")) end
+  self.frame:SetShown(#warnings > 0)
 end
 
 function Module:OnDisable()
   self:UnregisterAllEvents()
+  self.xpFood, self.pendingXPFood = nil, nil
   if self.frame then
     self.frame:Hide()
   end

@@ -8,6 +8,8 @@ Addon:SetDefaultModuleState(false)
 local defaults = {
   char = {
     gatherTracking = "herbs",
+    remindWellRested = true,
+    remindXPFood = true,
   },
   profile = {
     modules = {
