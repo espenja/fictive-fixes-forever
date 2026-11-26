@@ -42,16 +42,23 @@ try {
     }
     function CreateFrame(kind, name)
       if kind ~= "GameTooltip" then return frame end
+      local function setLines(self, lines)
+        self.lines = lines
+        for index, value in ipairs(lines) do
+          _G[name .. "TextLeft" .. index] = {GetText = function() return value end}
+        end
+      end
       return {
         SetOwner = function(_, _, anchor) assert(anchor == "ANCHOR_NONE") end,
         ClearLines = noop, Hide = noop,
         SetBagItem = function(self, bag, slot)
           assert(bag == 0)
           tooltipReads = tooltipReads + 1
-          self.lines = catalog[bagItems[slot]].lines
-          for index, value in ipairs(self.lines) do
-            _G[name .. "TextLeft" .. index] = {GetText = function() return value end}
-          end
+          setLines(self, catalog[bagItems[slot]].lines)
+        end,
+        SetUnitAura = function(self, unit, index, filter)
+          assert(unit == "player" and filter == "HELPFUL")
+          setLines(self, activeAuras[index].lines)
         end,
         NumLines = function(self) return #self.lines end,
       }
@@ -76,11 +83,18 @@ try {
     level, buff, dead = 59, false, false
     function UnitLevel(unit) assert(unit == "player"); return level end
     function UnitIsDeadOrGhost(unit) assert(unit == "player"); return dead end
-    C_UnitAuras = {GetPlayerAuraBySpellID = function(id)
-      if id == 429959 then return buff and {} or nil end
-      assert(id == 1243969)
-      return xpBuff and {} or nil
-    end}
+    activeAuras = {}
+    C_UnitAuras = {
+      GetPlayerAuraBySpellID = function(id)
+        if id == 429959 then return buff and {} or nil end
+        assert(id == 1243969)
+        return xpBuff and {} or nil
+      end,
+      GetAuraDataByIndex = function(unit, index, filter)
+        assert(unit == "player" and filter == "HELPFUL")
+        return activeAuras[index]
+      end,
+    }
     mining = {spellID = 2580, name = "Find Minerals", active = false}
     C_Minimap = {
       GetNumTrackingTypes = function() return 1 end,
@@ -161,6 +175,16 @@ try {
     xpBuff = false
     emit("UNIT_AURA", "player")
     assert(shown() == wolf and tooltipReads == reads, "Aura changes reuse bag scan results")
+
+    activeAuras = {{name = "Well Fed", lines = {"Well Fed", "Your Agility is increased by 1."}}}
+    emit("UNIT_AURA", "player")
+    assert(shown() == wolf, "Ordinary Well Fed does not silence the reminder")
+    activeAuras[1].lines[2] = "Your Agility is increased by 1.\\nExperience gained from kills increased by 5%."
+    emit("UNIT_AURA", "player")
+    assert(not shown(), "The XP effect inside Well Fed clears the reminder without a separate aura")
+    activeAuras = {}
+    emit("UNIT_AURA", "player")
+    assert(shown() == wolf and tooltipReads == reads, "The reminder returns when the XP-granting Well Fed expires")
 
     bagItems = {2}
     emit("BAG_UPDATE_DELAYED")

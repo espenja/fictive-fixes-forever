@@ -73,10 +73,10 @@ local updateEvents = {
   "SPELLS_CHANGED",
 }
 
-local function ReadXPFoodTooltip(tooltip, bag, slot)
+local function ReadTooltipText(tooltip, populate, ...)
   tooltip:SetOwner(UIParent, "ANCHOR_NONE")
   tooltip:ClearLines()
-  tooltip:SetBagItem(bag, slot)
+  populate(tooltip, ...)
   local lines = {}
   for index = 1, tooltip:NumLines() do
     local line = _G[XP_FOOD_TOOLTIP .. "TextLeft" .. index]
@@ -85,12 +85,37 @@ local function ReadXPFoodTooltip(tooltip, bag, slot)
   end
   tooltip:Hide()
 
-  local text = table.concat(lines, " "):lower():gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
-  local foodText, percent = text:match("(.-)experience%s+gained%s+from%s+kills%s+is%s+increased%s+by%s+(%d+)%%")
+  return table.concat(lines, " "):lower():gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+end
+
+local KILL_XP_TEXT = "experience%s+gained%s+from%s+kills%s+"
+local KILL_XP_AMOUNT = "increased%s+by%s+(%d+)%%"
+
+local function ReadXPFoodTooltip(tooltip, bag, slot)
+  local text = ReadTooltipText(tooltip, tooltip.SetBagItem, bag, slot)
+  local foodText, percent = text:match("(.-)" .. KILL_XP_TEXT .. "is%s+" .. KILL_XP_AMOUNT)
   if not foodText then return end
   local minutes, unit = foodText:match("well%s+fed.-%sfor%s+(%d+)%s+(%a+)")
   if unit == "min" or unit == "minute" or unit == "minutes" then
     return tonumber(percent), tonumber(minutes)
+  end
+end
+
+local function HasXPFoodBuff(tooltip)
+  if C_UnitAuras.GetPlayerAuraBySpellID(WELL_FED_XP_BOOST) then return true end
+
+  -- Forever can include the XP effect in the Well Fed aura rather than applying a separate aura.
+  local index = 1
+  while true do
+    local aura = C_UnitAuras.GetAuraDataByIndex("player", index, "HELPFUL")
+    if not aura then return false end
+    if aura.name == "Well Fed" then
+      local text = ReadTooltipText(tooltip, tooltip.SetUnitAura, "player", index, "HELPFUL")
+      if text:find(KILL_XP_TEXT .. KILL_XP_AMOUNT) or text:find(KILL_XP_TEXT .. "is%s+" .. KILL_XP_AMOUNT) then
+        return true
+      end
+    end
+    index = index + 1
   end
 end
 
@@ -209,7 +234,7 @@ function Module:UpdateWarning(event, newLevel)
   if tracking then warnings[#warnings + 1] = tracking end
   if wellRested then warnings[#warnings + 1] = wellRested end
   local food = self.xpFood
-  if food and level > 0 and level < 60 and not C_UnitAuras.GetPlayerAuraBySpellID(WELL_FED_XP_BOOST) then
+  if food and level > 0 and level < 60 and not HasXPFoodBuff(self.xpFoodTooltip) then
     warnings[#warnings + 1] = ("Eat %s (+%d%% kill XP, %d min)"):format(food.name, food.percent, food.minutes)
   end
   if #warnings > 0 then self.text:SetText(table.concat(warnings, "\n")) end

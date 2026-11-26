@@ -63,9 +63,9 @@ Under /fff > Modules > Reminders, choose Find Herbs, Find Minerals (Mining),
 or Off. The gathering reminder appears when your selected tracker is available
 but turned off. Below level 60, a separate reminder appears when the sleeping
 bag's Well Rested buff is missing. There's also a reminder to eat bonus XP food
-below level 60 if you have usable food in your bags and the Well Fed XP Boost
-is missing. It reads English item tooltips and shows the food's kill XP bonus
-and duration. Bags are checked as their contents change, even while closed.
+below level 60 if you have usable food in your bags and no XP-granting Well Fed
+buff. It reads English tooltips and shows the food's kill XP bonus and duration.
+Bags are checked as their contents change, even while closed.
 Reminders can appear together and are hidden while dead or a ghost.
 
 The settings are saved per character. Find Herbs, Well Rested, and bonus XP
