@@ -16,6 +16,7 @@ local defaults = {
       ["*"] = true,
       QuestieTrackerHover = false,
       MBBButtonScale = false,
+      WellRestedQuestGuard = false,
     },
     mbbButtonScale = 1,
   },

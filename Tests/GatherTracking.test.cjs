@@ -63,6 +63,12 @@ try {
         NumLines = function(self) return #self.lines end,
       }
     end
+    local pendingTimers = {}
+    function runTimers()
+      local timers = pendingTimers
+      pendingTimers = {}
+      for _, method in ipairs(timers) do Module[method](Module) end
+    end
     local Addon = {db = {char = {gatherTracking = "mining", remindWellRested = true, remindXPFood = true}}}
     function Addon:NewModule(key)
       assert(key == "FindHerbsWarning", "Keep the existing profile module key")
@@ -70,6 +76,7 @@ try {
       function Module:IsEnabled() return self.enabled end
       function Module:RegisterEvent(event, method) self.events[event] = method end
       function Module:UnregisterAllEvents() self.events = {} end
+      function Module:ScheduleTimer(method) pendingTimers[#pendingTimers + 1] = method end
       return Module
     end
     namespace = {Addon = Addon}
@@ -81,17 +88,20 @@ try {
       return frame.shown and text.value or nil
     end
     level, buff, dead = 59, false, false
+    function InCombatLockdown() return inCombat end
     function UnitLevel(unit) assert(unit == "player"); return level end
     function UnitIsDeadOrGhost(unit) assert(unit == "player"); return dead end
     activeAuras = {}
     C_UnitAuras = {
       GetPlayerAuraBySpellID = function(id)
-        if id == 429959 then return buff and {} or nil end
+        assert(not aurasSecret, "Cannot look up an aura by spell while aura data is restricted")
+        if id == 429959 then return not inCombat and buff and {} or nil end
         assert(id == 1243969)
         return xpBuff and {} or nil
       end,
       GetAuraDataByIndex = function(unit, index, filter)
         assert(unit == "player" and filter == "HELPFUL")
+        assert(not aurasSecret, "Cannot scan restricted auras")
         return activeAuras[index]
       end,
     }
@@ -113,12 +123,25 @@ try {
     assert(shown() == tracking .. "\\n" .. rested, "Ignore other units' aura changes")
     emit("UNIT_AURA", "player")
     assert(shown() == tracking, "Gaining Well Rested clears only its reminder")
+    inCombat = true
+    emit("PLAYER_REGEN_DISABLED")
+    emit("UNIT_AURA", "player")
+    assert(shown() == tracking, "An unavailable combat aura lookup must not warn that Well Rested is missing")
+    inCombat = false
+    emit("PLAYER_REGEN_ENABLED")
+    assert(shown() == tracking, "An active buff still suppresses the warning after combat")
     mining.active = true
     emit("MINIMAP_UPDATE_TRACKING")
     assert(not shown())
     buff = false
     emit("UNIT_AURA", "player")
     assert(shown() == rested, "Losing Well Rested warns even with tracking on")
+    inCombat = true
+    emit("PLAYER_REGEN_DISABLED")
+    assert(not shown(), "Pause the Well Rested warning on combat entry")
+    inCombat = false
+    emit("PLAYER_REGEN_ENABLED")
+    assert(shown() == rested, "Recheck the buff on combat exit without waiting for UNIT_AURA")
     emit("PLAYER_LEVEL_UP", 60)
     assert(not shown(), "The level-up event clears the warning even before UnitLevel updates")
     level = 60
@@ -160,6 +183,7 @@ try {
     level = 59
     local options = Module.options.args
     options.wellRested.set(nil, false)
+    C_Secrets = {ShouldAurasBeSecret = function() return aurasSecret end}
     Module.enabled = true
     Module:OnEnable()
     assert(not shown(), "No warning for uncached, ordinary, unusable, or non-food items")
@@ -186,6 +210,25 @@ try {
     emit("UNIT_AURA", "player")
     assert(shown() == wolf and tooltipReads == reads, "The reminder returns when the XP-granting Well Fed expires")
 
+    options.tracking.set(nil, "mining")
+    local tracking = "Find Minerals is OFF"
+    buff = true
+    options.wellRested.set(nil, true)
+    assert(shown() == tracking .. "\\n" .. wolf)
+    emit("ADDON_RESTRICTION_STATE_CHANGED", 0, 1)
+    aurasSecret = true
+    runTimers()
+    assert(shown() == tracking, "Hide buff reminders when aura restrictions activate, without hiding tracking")
+    emit("UNIT_AURA", "player")
+    assert(shown() == tracking, "Aura updates during restrictions do not query secret data")
+    aurasSecret = false
+    emit("ADDON_RESTRICTION_STATE_CHANGED", 0, 0)
+    runTimers()
+    assert(shown() == tracking .. "\\n" .. wolf and tooltipReads == reads,
+      "Recheck buffs as soon as access returns without rescanning bags or waiting for UNIT_AURA")
+    options.wellRested.set(nil, false)
+    options.tracking.set(nil, "off")
+
     bagItems = {2}
     emit("BAG_UPDATE_DELAYED")
     assert(not shown(), "Removing the last XP food clears the warning")
@@ -208,7 +251,7 @@ try {
     emit("PLAYER_LEVEL_UP", 60)
     assert(not shown(), "XP food reminder stops at level 60")
   `);
-  console.log("PASS: gathering, Well Rested, and bonus XP food reminders");
+  console.log("PASS: gathering, Well Rested, and bonus XP food reminders, including aura restrictions");
 } finally {
   lua.lua_close(state);
 }

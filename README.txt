@@ -61,16 +61,53 @@ Reminders
 ---------
 Under /fff > Modules > Reminders, choose Find Herbs, Find Minerals (Mining),
 or Off. The gathering reminder appears when your selected tracker is available
-but turned off. Below level 60, a separate reminder appears when the sleeping
-bag's Well Rested buff is missing. There's also a reminder to eat bonus XP food
+but turned off. Below level 60, a separate reminder appears outside combat
+when the sleeping bag's Well Rested buff is missing. There's also a reminder to eat bonus XP food
 below level 60 if you have usable food in your bags and no XP-granting Well Fed
 buff. It reads English tooltips and shows the food's kill XP bonus and duration.
 Bags are checked as their contents change, even while closed.
+Buff reminders pause while the client restricts aura data and resume when it
+becomes readable. Gathering tracking reminders stay active.
 Reminders can appear together and are hidden while dead or a ghost.
 
 The settings are saved per character. Find Herbs, Well Rested, and bonus XP
 food reminders are on by default. The module keeps your previous Gather
 Tracking enable setting.
+
+Well Rested quest turn-ins
+--------------------------
+Off by default. On WoW Forever, enable this per profile under /fff > Modules >
+Well Rested quest turn-ins. At a quest giver, Continue and Complete Quest are
+disabled while the sleeping bag's Well Rested aura is missing or cannot be
+read. A translucent black panel below the quest dialog explains the Well
+Rested requirement and shows how to unlock the turn-in with Shift. Gaining
+or losing the buff updates an open dialog. This does not change quest
+acceptance, reward selection, or Blizzard's own quest requirements.
+
+For a one-time exception, press and hold either Shift key for two seconds
+with the blocked quest dialog open. A message confirms the unlock. This does
+not turn the quest in by itself, but quest automation can proceed while it is
+unlocked. Releasing Shift after the unlock does not re-lock the dialog. The
+guard resumes when you turn the quest in, close the dialog, or switch quests.
+Releasing Shift early cancels the hold. Your profile setting stays enabled.
+
+Zygor, RestedXP, and Leatrix Plus can claim rewards without clicking the
+button. The module also wraps GetQuestReward while enabled to block those
+direct calls at NPCs. It does not guard remote turn-ins, quests completed by
+the server without a reward claim, or callers that cached the original API.
+If the client reports a blocked UI action involving the guard, disable the
+module and reload the UI.
+
+To check in-game, reload and open a completed quest at an NPC without Well
+Rested. Verify that Continue and Complete Quest are disabled as applicable,
+with a warning panel below the dialog. If you use auto-turn-in, confirm
+that it leaves the quest in your log.
+Gain Well Rested and verify that the quest can be turned in. Try disabling the
+module while an eligible turn-in is blocked; the button should unlock.
+With the guard enabled and Well Rested missing, try a short Shift hold first;
+the buttons should stay disabled. Hold Shift for two seconds, then release it
+and verify the quest is still unlocked. Close and reopen it to check that the
+guard is back on.
 
 Questie tracker: show on hover
 -----------------------------
@@ -277,6 +314,7 @@ With Node.js, the local Auctionator addon, and an existing Fengari installation:
   node Tests\TooltipPriceDifference.test.cjs <path-to-installed-fengari-package>
   node Tests\CombatNotifications.test.cjs <path-to-installed-fengari-package>
   node Tests\GatherTracking.test.cjs <path-to-installed-fengari-package>
+  node Tests\WellRestedQuestGuard.test.cjs <path-to-installed-fengari-package>
   node Tests\BagValue.test.cjs <path-to-installed-fengari-package>
   node Tests\GearDeals.test.cjs <path-to-installed-fengari-package>
 The package path can be omitted if Node can resolve "fengari" directly.

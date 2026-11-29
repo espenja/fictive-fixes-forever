@@ -6,4 +6,5 @@
   <Script file="QuestieTrackerHover.lua"/>
   <Script file="MBBButtonScale.lua"/>
   <Script file="GatherTracking.lua"/>
+  <Script file="WellRestedQuestGuard.lua"/>
 </Ui>

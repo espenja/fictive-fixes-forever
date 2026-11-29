@@ -42,7 +42,7 @@ Module.options = {
       type = "toggle",
       order = 2,
       name = "Remind me about Well Rested",
-      desc = "Warn when the sleeping bag buff is missing below level 60.",
+      desc = "Warn outside combat when the sleeping bag buff is missing below level 60.",
       get = function() return Addon.db.char.remindWellRested end,
       set = function(_, value)
         Addon.db.char.remindWellRested = value
@@ -66,6 +66,8 @@ Module.options = {
 }
 
 local updateEvents = {
+  "PLAYER_REGEN_DISABLED",
+  "PLAYER_REGEN_ENABLED",
   "MINIMAP_UPDATE_TRACKING",
   "PLAYER_DEAD",
   "PLAYER_ALIVE",
@@ -163,6 +165,7 @@ end
 function Module:OnEnable()
   self.hasTrackingAPI = C_Minimap and C_Minimap.GetNumTrackingTypes and C_Minimap.GetTrackingInfo
   self.hasAuraAPI = C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
+  self.shouldAurasBeSecret = C_Secrets and C_Secrets.ShouldAurasBeSecret
   if not self.hasTrackingAPI then
     Addon:Print("Gather tracking reminders are unavailable: this client does not expose minimap tracking.")
   end
@@ -194,6 +197,9 @@ function Module:OnEnable()
     self:RegisterEvent("UNIT_AURA", "OnUnitAura")
     self:RegisterEvent("BAG_UPDATE_DELAYED", "RefreshXPFood")
     self:RegisterEvent("GET_ITEM_INFO_RECEIVED", "OnXPFoodItemInfo")
+    if self.shouldAurasBeSecret then
+      self:RegisterEvent("ADDON_RESTRICTION_STATE_CHANGED", "OnAuraRestrictionsChanged")
+    end
   end
   self:RefreshXPFood()
 end
@@ -202,6 +208,11 @@ function Module:OnUnitAura(_, unit)
   if unit == "player" and (Addon.db.char.remindWellRested or self.xpFood) then
     self:UpdateWarning()
   end
+end
+
+function Module:OnAuraRestrictionsChanged()
+  -- The activation event fires before the new restrictions take effect.
+  self:ScheduleTimer("UpdateWarning", 0)
 end
 
 local function GetTrackingWarning(spellID)
@@ -227,14 +238,19 @@ function Module:UpdateWarning(event, newLevel)
   local spellID = spellIDs[settings.gatherTracking]
   local tracking = self.hasTrackingAPI and spellID and GetTrackingWarning(spellID)
   local level = event == "PLAYER_LEVEL_UP" and newLevel or UnitLevel("player")
-  local wellRested = self.hasAuraAPI and settings.remindWellRested and level > 0 and level < 60
+  local food = self.xpFood
+  local canCheckBuffs = self.hasAuraAPI and level > 0 and level < 60
+    and (settings.remindWellRested or food)
+    and not (self.shouldAurasBeSecret and self.shouldAurasBeSecret())
+  -- The aura lookup can return nil in combat even when the buff is active.
+  local wellRested = canCheckBuffs and settings.remindWellRested
+    and not InCombatLockdown()
     and not C_UnitAuras.GetPlayerAuraBySpellID(WELL_RESTED)
     and "Well Rested is missing (Sleeping Bag)"
   local warnings = {}
   if tracking then warnings[#warnings + 1] = tracking end
   if wellRested then warnings[#warnings + 1] = wellRested end
-  local food = self.xpFood
-  if food and level > 0 and level < 60 and not HasXPFoodBuff(self.xpFoodTooltip) then
+  if food and canCheckBuffs and not HasXPFoodBuff(self.xpFoodTooltip) then
     warnings[#warnings + 1] = ("Eat %s (+%d%% kill XP, %d min)"):format(food.name, food.percent, food.minutes)
   end
   if #warnings > 0 then self.text:SetText(table.concat(warnings, "\n")) end
