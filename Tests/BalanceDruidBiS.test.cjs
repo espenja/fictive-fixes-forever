@@ -123,11 +123,19 @@ try {
   execute(`
     local function noop() end
     function MakeLink(id, name) return "|cffffffff|Hitem:" .. id .. "|h[" .. name .. "]|h|r" end
-    local IDs = { [226773] = "Feralheart Cowl", [10250] = "Master's Hat", [22267] = "Spellweaver's Turban" }
+    local items = {[226773] = {"Feralheart Cowl", 4}, [10250] = {"Master's Hat", 2}, [22267] = {"Spellweaver's Turban", 3}}
+    ITEM_QUALITY_COLORS = {
+      [2] = {r = 0.12, g = 1, b = 0},
+      [3] = {r = 0, g = 0.44, b = 0.87},
+      [4] = {r = 0.64, g = 0.21, b = 0.93},
+    }
     cached, inventory, chat = {}, {}, {}
     C_Item = {
       GetItemInfo = function(id)
-        if cached[id] then return IDs[id], MakeLink(id, IDs[id]) end
+        if cached[id] then
+          local name, quality = table.unpack(items[id])
+          return name, MakeLink(id, name), quality
+        end
       end,
       GetItemInfoInstant = function(value)
         local id = tonumber(value) or tonumber(value:match("|Hitem:(%d+)"))
@@ -166,34 +174,110 @@ try {
     ChatFrameUtil = {InsertLink = function(link) chat[#chat + 1] = link end}
     function IsModifiedClick() return shift end
     function UnitClass() return "Druid", playerClass or "DRUID" end
-    local gui = {Release = function(_, widget) widget.released = true end}
     local function setters(widget, keys)
       for key in keys:gmatch("%S+") do
         widget["Set" .. key] = function(self, value) self[key] = value end
       end
       return widget
     end
-    function gui:Create(kind)
-      local widget = setters({kind = kind, children = {}, frame = {}, callbacks = {}},
-        "Title StatusText Layout Height Width FullWidth Text Label List Value Scroll Image ImageSize FontObject Highlight")
-      function widget:SetCallback(event, callback) self.callbacks[event] = callback end
-      function widget:AddChild(child) self.children[#self.children + 1] = child end
-      function widget:ReleaseChildren() self.children = {} end
-      function widget:Hide() self.callbacks.OnClose(self) end
-      function widget:Fire(event, value) return self.callbacks[event](self, event, value) end
-      widget.DisableButton, widget.EnableResize, widget.PauseLayout, widget.ResumeLayout, widget.DoLayout = noop, noop, noop, noop, noop
-      return widget
+    local origin = {
+      TOPLEFT = {0, 1}, TOPRIGHT = {1, 1}, BOTTOMLEFT = {0, 0}, BOTTOMRIGHT = {1, 0},
+      LEFT = {0, 0.5}, RIGHT = {1, 0.5}, CENTER = {0.5, 0.5},
+    }
+    local function extent(coords, size)
+      if coords[0] and coords[1] then return coords[0], coords[1] - coords[0] end
+      size = size or 0
+      for fraction, value in pairs(coords) do return value - fraction * size, size end
+      return 0, size
     end
-    function CreateFrame(_, name)
-      local frame = setters({scripts = {}}, "Size Point FrameStrata HighlightTexture")
-      function frame:RegisterForClicks(...) self.clicks = {...} end
+    local function region(parent)
+      local frame = setters({parent = parent, scripts = {}, points = {}, children = {}, regions = {}, shown = true},
+        "Width Height FrameStrata HighlightTexture Texture Text Orientation ThumbTexture ClipsChildren Scale")
+      function frame:SetSize(width, height) self.Width, self.Height = width, height end
+      function frame:SetPoint(point, target, relative, x, y)
+        if type(target) ~= "table" then target, relative, x, y = self.parent, point, target, relative end
+        self.points[point] = {target, relative, x or 0, y or 0}
+      end
+      function frame:ClearAllPoints() self.points = {}; self.allPoints = nil end
+      function frame:SetAllPoints(target) self.allPoints = target or self.parent end
+      function frame:GetRect()
+        if self.allPoints then return self.allPoints:GetRect() end
+        local xs, ys = {}, {}
+        for point, anchor in pairs(self.points) do
+          local l, b, w, h = anchor[1]:GetRect()
+          local from, to = origin[point], origin[anchor[2]]
+          xs[from[1]], ys[from[2]] = l + w * to[1] + anchor[3], b + h * to[2] + anchor[4]
+        end
+        local l, w = extent(xs, self.Width)
+        local b, h = extent(ys, self.Height)
+        return l, b, w, h
+      end
+      function frame:GetWidth() local _, _, w = self:GetRect(); return w end
+      function frame:GetHeight() local _, _, _, h = self:GetRect(); return h end
+      function frame:SetFont(_, size) self.fontSize = size end
+      function frame:SetTextColor(r, g, b) self.TextColor = {r, g, b} end
       function frame:SetScript(event, callback) self.scripts[event] = callback end
-      local function region() return setters({}, "Texture Size Point TexCoord AllPoints") end
-      function frame:CreateTexture() local tex = region(); tex.AddMaskTexture = noop; return tex end
-      frame.CreateMaskTexture = region
-      _G[name] = frame
+      function frame:Fire(event, ...) if self.scripts[event] then self.scripts[event](self, ...) end end
+      function frame:RegisterForClicks(...) self.clicks = {...} end
+      function frame:IsShown() return self.shown end
+      function frame:IsVisible()
+        local left, bottom, width, height = self:GetRect()
+        local right, top = left + width, bottom + height
+        local frame = self
+        while frame do
+          if not frame:IsShown() then return false end
+          if frame.ClipsChildren then
+            local x, y, w, h = frame:GetRect()
+            left, right = math.max(left, x), math.min(right, x + w)
+            bottom, top = math.max(bottom, y), math.min(top, y + h)
+          end
+          frame = frame.parent
+        end
+        return right > left and top > bottom
+      end
+      function frame:SetShown(shown)
+        if self.shown == shown then return end
+        self.shown = shown
+        self:Fire(shown and "OnShow" or "OnHide")
+      end
+      function frame:Show() self:SetShown(true) end
+      function frame:Hide() self:SetShown(false) end
+      function frame:SetMinMaxValues(min, max) self.min, self.max = min, max end
+      function frame:GetValue() return self.value or 0 end
+      function frame:SetValue(value)
+        self.value = math.max(self.min, math.min(self.max, value))
+        self:Fire("OnValueChanged", self.value)
+      end
+      function frame:CreateTexture()
+        local child = region(self)
+        self.regions[#self.regions + 1] = child
+        return child
+      end
+      frame.CreateFontString, frame.CreateMaskTexture = frame.CreateTexture, frame.CreateTexture
+      for method in ("AddMaskTexture SetTexCoord SetColorTexture SetJustifyH SetWordWrap EnableMouse EnableMouseWheel "
+          .. "SetMovable SetClampedToScreen RegisterForDrag SetTextInsets SetAutoFocus ClearFocus HighlightText"):gmatch("%S+") do
+        frame[method] = noop
+      end
       return frame
     end
+    UIParent = region()
+    UIParent:SetSize(1200, 900)
+    function CreateFrame(kind, name, parent)
+      local frame = region(parent)
+      if kind == "EditBox" then
+        function frame:SetFont(fontFile, size, flags)
+          assert(type(fontFile) == "string" and type(size) == "number" and type(flags) == "string",
+            "EditBox:SetFont requires a font file, height, and flags")
+          self.fontSize = size
+        end
+      end
+      if parent then parent.children[#parent.children + 1] = frame end
+      if name then _G[name] = frame end
+      return frame
+    end
+    STANDARD_TEXT_FONT = "test font"
+    unpack = table.unpack
+    function wipe(values) for key in pairs(values) do values[key] = nil end end
     UISpecialFrames = {}
     chats, events, messages = {}, {}, {}
     Addon = {
@@ -207,13 +291,15 @@ try {
       Print = function(_, text) messages[#messages + 1] = text end,
     }
     addonTable = {Addon = Addon}
-    function LibStub() return gui end
-  `, "mock WoW and AceGUI");
+    function LibStub() end
+  `, "mock WoW frames and item APIs");
   load("Modules/BalanceDruidBiSData.lua");
   load("Modules/BalanceDruidBiS.lua");
   load("Core/Options.lua");
   execute(`
     local function has(text, value) return text:find(value, 1, true) end
+    local function colorOf(card) return table.concat(card.name.TextColor, ",") end
+    cached[22267] = true
     WOW_PROJECT_CAMELOT, WOW_PROJECT_ID = 5, 2
     Module:OnEnable()
     Module.options.args.open.func()
@@ -230,78 +316,131 @@ try {
     button.scripts.OnClick(button, "RightButton")
     local window = Module.window
     local function pick(slot)
-      local dropdown = window.children[1].children[1]
-      for index, label in ipairs(dropdown.List) do
-        if label == slot then dropdown:Fire("OnValueChanged", index); return end
+      for _, tab in ipairs(Module.slotButtons) do
+        if tab.label.Text == slot then tab:Fire("OnClick"); return tab end
       end
       error("Missing slot: " .. slot)
     end
-    local function row(index) return Module.list.children[index] end
-    assert(has(window.StatusText, "2026-12-03"))
-    assert(has(row(1).Text, "BiS") and has(row(1).Text, "Feralheart Cowl") and has(row(1).Text, "226773"))
-    assert(has(row(2).Text, "Great") and has(row(2).Text, "Spellweaver's Turban"))
-    assert(has(row(3).Text, "Good") and has(row(3).Text, "Master's Hat of Magic"))
-    assert(has(row(4).Text, "Option") and has(row(4).Text, "Mask of the Unforgiven"))
+    local function row(index) return Module.cards[index] end
+    local function pressAction(parent, label)
+      for _, child in ipairs(parent.children) do
+        for _, region in ipairs(child.regions) do
+          if region.Text == label then child:Fire("OnClick"); return true end
+        end
+        if pressAction(child, label) then return true end
+      end
+      return false
+    end
+    local head = pick("Head")
+    assert(Module.heading.Text == "Head" and head.marker:IsShown())
+    local navLeft, _, navWidth = head.parent:GetRect()
+    local bodyLeft = Module.list:GetRect()
+    assert(navLeft + navWidth < bodyLeft, "The slot list must sit to the left of the scroll pane")
+    inventory.HeadSlot = MakeLink(999, "Undercity Reservist's Cap")
+    events.PLAYER_EQUIPMENT_CHANGED(Module)
+    assert(has(Module.equipped.Text, "Undercity Reservist's Cap"))
+    for index = 1, 4 do
+      assert(row(index):IsVisible(), "An unranked equipped item must not hide the guide cards")
+      assert(not row(index).equippedLabel:IsShown())
+    end
+    local cardLeft, cardBottom = row(1):GetRect()
+    local iconLeft = row(1).icon:GetRect()
+    local _, nextBottom, _, nextHeight = row(2):GetRect()
+    assert(iconLeft - cardLeft >= 10 and cardBottom - nextBottom - nextHeight >= 6, "Cards need internal padding and vertical gaps")
+    assert(row(1).icon:GetWidth() > 26 and row(1).name.fontSize > row(1).detail.fontSize)
+    assert(has(row(1).rank.Text, "BiS") and row(1).name.Text == "Feralheart Cowl" and has(row(1).detail.Text, "226773"))
+    assert(has(row(2).rank.Text, "Great") and row(2).name.Text == "Spellweaver's Turban")
+    assert(has(row(3).rank.Text, "Good") and row(3).name.Text == "Master's Hat of Magic")
+    assert(has(row(4).rank.Text, "Option") and row(4).name.Text == "Mask of the Unforgiven")
+    local uncachedColor = colorOf(row(1))
+    assert(colorOf(row(2)) == "0,0.44,0.87", "A cached Rare item should open with its blue name")
     row(1):Fire("OnEnter")
-    assert(has(GameTooltip.lines[1], "not cached") and row(1).Image == 133153)
+    assert(has(GameTooltip.lines[1], "not cached") and row(1).icon.Texture == 133153)
     cached[226773] = true
     events.GET_ITEM_INFO_RECEIVED(Module, "GET_ITEM_INFO_RECEIVED", 226773, true)
     assert(GameTooltip.link == MakeLink(226773, "Feralheart Cowl"))
+    assert(colorOf(row(1)) == "0.64,0.21,0.93", "An Epic name should turn purple as soon as the item loads")
     row(1):Fire("OnClick", "LeftButton")
     assert(Module.url.Text == "https://www.wowhead.com/forever/item=226773")
     shift = true
     row(1):Fire("OnClick", "LeftButton")
     assert(chat[1] == MakeLink(226773, "Feralheart Cowl"))
     shift = nil
-    window.children[1].children[2]:Fire("OnClick")
+    assert(pressAction(window, "Guide URL"))
     assert(has(Module.url.Text, "/guide/classes/druid/balance/bis-gear"))
     inventory.HeadSlot = MakeLink(10250, "Master's Hat of the Owl")
     events.PLAYER_EQUIPMENT_CHANGED(Module)
-    assert(not has(row(3).Text, "Equipped"))
+    assert(not row(3).equippedLabel:IsShown())
     cached[10250] = true
     events.GET_ITEM_INFO_RECEIVED(Module, "GET_ITEM_INFO_RECEIVED", 10250, true)
+    assert(colorOf(row(3)) == "0.12,1,0", "A random-roll item should use its base item's quality color")
     row(3):Fire("OnEnter")
     assert(has(GameTooltip.lines[1], "Base item preview"))
     inventory.HeadSlot = MakeLink(10250, "Master's Hat of Magic")
     events.PLAYER_EQUIPMENT_CHANGED(Module)
-    assert(has(row(3).Text, "Equipped"))
+    assert(row(3).equippedLabel:IsShown())
     assert(Hover(GameTooltip, 10250, "Master's Hat of the Owl") == "")
     assert(Hover(GameTooltip, 10250, "Master's Hat of Magic") == "Balance Druid pre-raid: Good (Head)")
     assert(Hover(ItemRefTooltip, 226773, "Feralheart Cowl") == "Balance Druid pre-raid: BiS (Head)")
     assert(Hover(GameTooltip, 226773, "Feralheart Cowl", true) == "")
     assert(Hover(GameTooltip, 123, "Unlisted item") == "")
-    pick("Shoulders")
-    assert(has(row(4).Text, "Pair with Ironfeather Breastplate") and not has(row(4).Text, "Item 15066"))
+    local shoulders = pick("Shoulders")
+    assert(Module.heading.Text == "Shoulders" and shoulders.marker:IsShown() and not head.marker:IsShown())
+    assert(colorOf(row(1)) == uncachedColor, "An uncached item should not inherit the reused card's previous color")
+    assert(has(row(4).detail.Text, "Pair with Ironfeather Breastplate") and not has(row(4).detail.Text, "Item 15066"))
     pick("Rings")
     inventory.Finger0Slot = MakeLink(12543, "Songstone of Ironforge")
     inventory.Finger1Slot = MakeLink(22339, "Rune Band of Wizardry")
     events.PLAYER_EQUIPMENT_CHANGED(Module)
-    assert(has(row(1).Text, "Alliance") and has(row(1).Text, "Equipped"))
-    assert(has(row(2).Text, "Horde") and not has(row(2).Text, "Equipped"))
-    assert(has(row(3).Text, "Lord Valthalak") and has(row(3).Text, "Equipped"))
-    assert(has(row(4).Text, "75 Undermine Reals"))
+    assert(has(row(1).name.Text, "Alliance") and row(1).equippedLabel:IsShown())
+    assert(has(row(2).name.Text, "Horde") and not row(2).equippedLabel:IsShown())
+    assert(has(row(3).detail.Text, "Lord Valthalak") and row(3).equippedLabel:IsShown())
+    assert(has(row(4).detail.Text, "75 Undermine Reals"))
     pick("Trinkets")
-    assert(has(row(1).Text, "125 Undermine Reals") and has(row(2).Text, "General Drakkisath's Demise"))
+    assert(has(row(1).detail.Text, "125 Undermine Reals") and has(row(2).detail.Text, "General Drakkisath's Demise"))
     inventory.MainHandSlot = MakeLink(20069, "Ironbark Staff")
     pick("1H Weapons")
     assert(has(Module.equipped.Text, "None in this slot"))
     pick("2H Weapons")
-    assert(has(row(1).Text, "Equipped") and not has(row(2).Text, "Equipped"))
+    assert(row(1).equippedLabel:IsShown() and not row(2).equippedLabel:IsShown())
+    assert(Module.scroll:IsShown() and row(1):IsVisible() and not row(12):IsVisible())
+    local _, firstBottom = row(1):GetRect()
+    Module.list:Fire("OnMouseWheel", -1)
+    local _, scrolledBottom = row(1):GetRect()
+    assert(scrolledBottom > firstBottom)
+    for _ = 1, 20 do Module.list:Fire("OnMouseWheel", -1) end
+    local _, lastBottom = row(12):GetRect()
+    local _, paneBottom = Module.list:GetRect()
+    assert(row(12):IsVisible() and not row(1):IsVisible() and lastBottom == paneBottom,
+      "Scrolling must reveal the final card without moving the viewport")
+    local idol = pick("Idols")
+    local _, navBottom = idol.parent:GetRect()
+    local _, idolBottom = idol:GetRect()
+    assert(idolBottom >= navBottom and idol.marker:IsShown() and row(1).name.Text == "Swarming Idol")
+    assert(row(1):IsVisible() and not row(12):IsVisible() and not Module.scroll:IsShown())
+    assert(row(1).icon.Texture ~= 133153, "Reused cards must not retain an unrelated icon")
+    pick("2H Weapons")
+    assert(row(1):IsVisible() and not row(12):IsVisible())
+    row(1):Fire("OnEnter")
+    assert(pressAction(window, "×") and not window:IsShown() and not GameTooltip.shown)
+    UIParent:SetSize(800, 580)
+    chats.fffbis()
+    assert(window:GetWidth() * window.Scale <= UIParent:GetWidth() and window:GetHeight() * window.Scale <= UIParent:GetHeight())
     Module:OnDisable()
-    assert(not Module.window and not chats.fffbis and window.released)
+    assert(not window:IsShown() and not chats.fffbis)
     button.scripts.OnClick(button, "RightButton")
-    assert(not Module.window and Hover(GameTooltip, 226773, "Feralheart Cowl") == "")
+    assert(not window:IsShown() and Hover(GameTooltip, 226773, "Feralheart Cowl") == "")
     Module:OnEnable()
     chats.fffbis()
-    assert(has(Module.list.children[1].Text, "Ironbark Staff"))
+    assert(window:IsShown() and has(row(1).name.Text, "Ironbark Staff"))
     assert(Hover(GameTooltip, 226773, "Feralheart Cowl") == "Balance Druid pre-raid: BiS (Head)")
     Module:OnDisable()
     playerClass = "MAGE"
     Module:OnEnable()
     chats.fffbis()
-    assert(Module.window and Hover(GameTooltip, 226773, "Feralheart Cowl") == "")
+    assert(window:IsShown() and Hover(GameTooltip, 226773, "Feralheart Cowl") == "")
   `, "Balance Druid BiS behaviors");
-  console.log("Balance Druid BiS: slot views, item links, gear changes, tooltip badges, and minimap controls passed in Fengari.");
+  console.log("Balance Druid BiS: sidebar layout, expanded cards, scrolling, small screens, item links, gear changes, tooltip badges, and minimap controls passed in Fengari.");
   if (args.length) guideAudit(fs.readFileSync(args[1] === "-" ? 0 : args[1], "utf8"));
 } finally {
   lua.lua_close(state);

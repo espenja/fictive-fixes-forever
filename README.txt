@@ -236,11 +236,13 @@ send auction searches, place bids, buy items, or push items to other addons.
 Balance Druid BiS (WoW Forever)
 -------------------------------
 Use /fffbis, right-click the FictiveFixesForever minimap gear, or open it from
-/fff > Modules > Balance Druid BiS. Pick a gear slot to see the Wowhead guide's
-BiS, Great, Good, and Option picks in order, along with what you have equipped.
+/fff > Modules > Balance Druid BiS. Click a gear slot on the left to see the
+Wowhead guide's BiS, Great, Good, and Option picks and what you have equipped.
+Scroll the item cards on the right to see more picks for that slot.
 Both faction variants are labeled; the rings and trinkets include paired picks.
-Each item shows its name, ID, and source. Hover for a tooltip; click to put its
-Wowhead item URL in the copy field. Click the field and press Ctrl+A, Ctrl+C.
+Each item shows its name in its WoW quality color, plus its ID and source.
+Hover for a tooltip; click to put its Wowhead item URL in the copy field.
+Click the field and press Ctrl+A, Ctrl+C.
 Shift-click inserts the WoW item link into an open chat input when cached.
 For "of Magic" picks, the ID and URL identify the base item. The hover and
 chat link show the base item unless you have the recommended roll equipped.
