@@ -240,14 +240,36 @@ Use /fffbis, right-click the FictiveFixesForever minimap gear, or open it from
 Wowhead guide's BiS, Great, Good, and Option picks and what you have equipped.
 Scroll the item cards on the right to see more picks for that slot.
 Both faction variants are labeled; the rings and trinkets include paired picks.
-Each item shows its name in its WoW quality color, plus its ID and source.
-Hover for a tooltip; click to put its Wowhead item URL in the copy field.
-Click the field and press Ctrl+A, Ctrl+C.
+Each card shows the guide rank on the left and the item name in its WoW
+quality color. The right column describes how to get it: dungeon and boss,
+quest giver and turn-in, vendor and cost or reputation, or crafting and drops.
+The two Blackrock Depths ring quests also name each faction's chain starter.
+Hover over a card to see its tooltip at the left edge of the BiS window.
+Click a card to fill the Wowhead URL field and open a separate How to Get It
+panel. Its title uses the item's WoW quality color. Instructions highlight
+quests in gold, referenced items in green, and NPCs, costs and requirements in
+blue. Scroll long routes, or close the panel with ×.
+It usually opens to the right, switches to the left near a screen edge, and
+opens over the item list on narrow screens.
+Drag its header to move it. The next item you open after /reload uses the saved
+position for that character. Click Pin to keep the panel open when closing BiS;
+click Unpin or × to dismiss it while BiS is closed. Click Dock to return it to
+BiS and forget the dragged position. Dock reopens BiS if it was closed.
+Click the URL field and press Ctrl+A, Ctrl+C to copy the link.
 Shift-click inserts the WoW item link into an open chat input when cached.
 For "of Magic" picks, the ID and URL identify the base item. The hover and
 chat link show the base item unless you have the recommended roll equipped.
-On a druid, hover a listed item in the game to see its rank and slot; for a
-random roll, the badge appears only when the tooltip identifies it as "of Magic".
+On a druid, listed gear gets a small red-bordered BIS badge centered on its
+icon in Blizzard bags and Baganator. The badge marks all guide picks, including
+alternatives. Hover to see the actual rank and slot plus a Do not sell warning.
+Only matching "of Magic" rolls are tagged. The badge does not use a corner slot.
+While a vendor is open, mouse clicks on tagged items in your live bags are
+blocked so you can't right-click to sell or pick them up to drag to the vendor.
+Close the vendor to move the item; use Repair All instead of clicking the item.
+This does not intercept macros, auto-sell addons, or items already on the cursor.
+On any class, run /fffbis test to try the badge, warning, and vendor click guard
+with Mageweave Cloth, Gothic Shield of Strength, or Heart of Fire. These are not
+guide items. Run the same command again or reload to turn the preview off.
 
 The window identifies the guide revision and lets you copy the guide URL.
 The list covers the guide's pre-raid gear tables, not its separate enchant list.

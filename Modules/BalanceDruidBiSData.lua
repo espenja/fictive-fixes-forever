@@ -1,5 +1,156 @@
 local _, addonTable = ...
 
+-- Acquisition notes supplement the guide's original source cells below.
+local acquisition = {}
+local DETAIL_COLOR = {quest = "ffffcb78", item = "ff8ee4ac", key = "ff90c7ff"}
+local function Highlight(kind, text)
+  return "|c" .. DETAIL_COLOR[kind] .. text .. "|r"
+end
+local function Quest(text) return Highlight("quest", text) end
+local function Item(text) return Highlight("item", text) end
+local function Key(text) return Highlight("key", text) end
+
+local function Source(kind, location, instructions, ...)
+  local entry = {
+    title = kind .. "  ·  " .. location,
+    instructions = (instructions:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")),
+    detail = instructions,
+  }
+  for index = 1, select("#", ...) do
+    local id = select(index, ...)
+    acquisition[id] = entry
+  end
+  return entry
+end
+
+local function Route(kind, location, summary, detail, ...)
+  Source(kind, location, summary, ...).detail = detail
+end
+
+local function Dungeon(location, boss, ...)
+  Source("Dungeon drop", location, Key(boss), ...)
+end
+
+-- Tier 0.5 stages: warcraftmaps.com/guides/tier-0-5
+local tierNPC = "Turn in to " .. Key("Deliana") .. " in Ironforge (Alliance) or " .. Key("Mokvar")
+  .. " in Orgrimmar (Horde). Choose the " .. Key("Astral") .. " (Balance) reward."
+local tierStart = "New to Tier 0.5? At " .. Key("level 58") .. ", start " .. Quest("An Earnest Proposition")
+  .. " with the same NPC. The bracers are for that first quest, not this turn-in."
+local function TierStep(quest, turnIn, details, ...)
+  local summary = quest .. ": " .. turnIn .. "."
+  Route("Tier 0.5 quest", "Ironforge / Orgrimmar", summary,
+    Quest(quest) .. "\n" .. details .. "\n\n" .. tierNPC .. (quest == "An Earnest Proposition" and "" or "\n\n" .. tierStart), ...)
+end
+TierStep("An Earnest Proposition", "turn in Wildheart Bracers",
+  "At " .. Key("level 58") .. ", collect " .. Item("Wildheart Bracers") .. " and bring " .. Key("20 gold")
+  .. ". Alliance also needs " .. Item("15 Winterspring Blood Samples") .. " (bears and frostsabers in Winterspring); Horde needs "
+  .. Item("15 Silithus Venom Samples") .. " (scorpids and spiders in Silithus).", 226775)
+TierStep("Just Compensation", "turn in Wildheart Belt and Gloves",
+  "Bring " .. Item("Wildheart Belt") .. " and " .. Item("Wildheart Gloves") .. " after returning the "
+  .. Item("Extra-Dimensional Ghost Revealer") .. " from Mux's Gadgetzan quest chain.", 226772, 226777)
+TierStep("Anthion's Parting Words", "turn in Wildheart Boots, Kilt and Spaulders",
+  "Bring " .. Item("Wildheart Boots") .. ", " .. Item("Wildheart Kilt") .. " and " .. Item("Wildheart Spaulders")
+  .. ". This stage starts with " .. Quest("In Search of Anthion") .. " at the Stratholme entrance and includes "
+  .. Quest("Dead Man's Plea") .. " in Stratholme and " .. Quest("The Challenge") .. " in Blackrock Depths.", 226774, 226778)
+TierStep("Saving the Best for Last", "turn in Wildheart Cowl and Vest",
+  "Bring " .. Item("Wildheart Cowl") .. " from " .. Key("Darkmaster Gandling") .. " (Scholomance) and "
+  .. Item("Wildheart Vest") .. " from " .. Key("General Drakkisath") .. " (Upper Blackrock Spire).\n\n"
+  .. "Finish Bodley's chain through " .. Quest("Mea Culpa, Lord Valthalak") .. " and " .. Quest("Back to the Beginning")
+  .. " to unlock this final turn-in.", 226773, 226776)
+Source("Vendor", "Booty Bay, Stranglethorn Vale", "Buy from " .. Key("Pix Xizzix") .. " (both factions).", 272406, 272411, 272430, 272438)
+Source("World drop", "BoE", "Search the " .. Key("Auction House") .. " for the base item and inspect the listed suffix.",
+  10217, 10248, 10249, 10250, 10251, 10252, 10255, 15435)
+Source("World drop", "BoE", "Drops from enemies in the world. Check the " .. Key("Auction House") .. ".", 873, 2243)
+Source("Crafting", "Tailoring", "Have a " .. Key("tailor") .. " who knows the pattern make it, or check the " .. Key("Auction House") .. ".", 18405, 19050, 19059)
+Source("Crafting", "Leatherworking", "Have a " .. Key("leatherworker") .. " who knows the pattern make it.", 15066, 15067, 18510)
+Source("Crafting", "Leatherworking", "Find a leatherworker with " .. Key("300 skill") .. " and "
+  .. Item("Pattern: Ironfeather Leggings") .. ", or check the " .. Key("Auction House") .. ".", 252486)
+Source("Crafting", "Enchanting", "Learn " .. Item("Formula: Frozen Heart of the Mountain") .. " at " .. Key("265 Enchanting")
+  .. ". Craft it at the " .. Key("Black Forge") .. " in Blackrock Depths. It " .. Key("binds on pickup") .. ", so craft it yourself.", 249469)
+Source("Crafting", "Enchanting", "Learn " .. Item("Formula: Talons of Wrath") .. " at " .. Key("210 Enchanting")
+  .. ". The idol " .. Key("binds on pickup") .. ", so craft it yourself.", 249441)
+
+Dungeon("Upper Blackrock Spire", "General Drakkisath (final boss).", 22267, 22253)
+Route("Dungeon drop", "Upper Blackrock Spire", "Lord Valthalak (summoned boss).",
+  "Bring someone with the " .. Item("Brazier of Beckoning") .. " on Bodley's Tier 0.5 quest or the reusable "
+  .. Item("Brazier of Invocation") .. ". Clear " .. Key("The Beast's room") .. ", then use the brazier there to summon "
+  .. Key("Lord Valthalak") .. ".", 22335, 22339)
+Dungeon("Upper Blackrock Spire", "Jed Runewatcher (rare spawn).", 12930)
+Dungeon("Upper Blackrock Spire", "Goraluk Anvilcrack.", 18048)
+Route("Dungeon drop", "Lower Blackrock Spire", "Urok Doomhowl (summoned boss).",
+  "Loot " .. Item("Omokk's Head") .. " from " .. Key("Highlord Omokk") .. " and pick up the " .. Item("Roughshod Pike")
+  .. " along the bridge route before the spiders. After " .. Key("Mother Smolderweb") .. ", use the pike at "
+  .. Key("Urok's Tribute Pile") .. " with the head in your bags. Clear the waves and kill " .. Key("Urok Doomhowl") .. ".", 13258)
+Dungeon("Lower Blackrock Spire", "Quartermaster Zigris.", 13253)
+Dungeon("Lower Blackrock Spire", "Highlord Omokk.", 13170)
+Dungeon("Lower Blackrock Spire", "Mother Smolderweb.", 13213)
+Dungeon("Blackrock Depths", "Ok'thor the Breaker (Ring of Law arena).", 11662)
+Dungeon("Blackrock Depths", "Golem Lord Argelmach (Manufactory).", 11822)
+Dungeon("Stratholme", "The Unforgiven.", 13404, 13409)
+Dungeon("Stratholme (Scarlet wing)", "Archivist Galford.", 13386)
+Dungeon("Stratholme (Scarlet wing)", "Cannon Master Willey.", 22403)
+Dungeon("Stratholme (Scarlet wing)", "Malor the Zealous.", 276397)
+Source("Dungeon drop", "Stratholme", Key("Balzaphon") .. " (associated with the " .. Key("Scourge Invasion")
+  .. " in Classic; check whether he's active in Forever before farming).", 23125)
+Dungeon("Scholomance", "Darkmaster Gandling (final boss).", 22433, 13964, 13937)
+Dungeon("Dire Maul (East)", "Hydrospawn.", 18322)
+Dungeon("Dire Maul (East)", "Alzzin the Wildshaper (final boss).", 18321)
+Source("Dungeon drop", "Dire Maul (East)", "Talk to " .. Key("Pusillin") .. " near the entrance and follow him through the wing. "
+  .. "Keep talking to him at each stop until he turns hostile.", 18316)
+Dungeon("Dire Maul (West)", "Immol'thar.", 18385)
+Dungeon("Dire Maul (West)", "Tendris Warpwood.", 18353)
+Source("Dungeon", "Dire Maul (North)", "Run " .. Key("Gordok Tribute") .. ": spare the guards and " .. Key("Cho'Rush the Observer")
+  .. ", kill " .. Key("King Gordok") .. " and loot the tribute chest.", 18534)
+Dungeon("Dire Maul", "Rare drop from enemies such as Death Lash or Carrion Swarmer.", 23197)
+Dungeon("Temple of Atal'Hakkar", "Atal'alarion.", 10800)
+Dungeon("Maraudon", "Princess Theradras (Earth Song Falls).", 17780)
+Dungeon("Blackmaw Hold, Azshara", "Impaan the Imprisoner.", 280057)
+Dungeon("Blackmaw Hold, Azshara", "Mopes.", 280082)
+Dungeon("The Shaper's Terrace, Un'Goro", "Nanaya.", 280023)
+Source("Enemy drop", "Azshara / Blackmaw Hold", "Farm " .. Key("Legashi enemies") .. ". BoE, so also check the " .. Key("Auction House") .. ".", 287034)
+
+-- Ring quest endpoints: Wowhead 4363/4004. Prerequisites: wowhandbook.com/news/save-the-princess-brd-quest-chain/
+Route("Dungeon quest", "Blackrock Depths",
+  "The Princess's Surprise: Moira (keep her alive).\nChain start: Royal Historian Archesonus, Ironforge.\nTurn in: King Magni Bronzebeard, Ironforge.",
+  "1. Start " .. Quest("The Smoldering Ruins of Thaurissan") .. " with " .. Key("Royal Historian Archesonus")
+  .. " in Ironforge. Investigate the ruins in Burning Steppes.\n\n2. Follow Magni's quests to " .. Key("Kharan Mighthammer")
+  .. " in the Blackrock Depths prison and report back to Magni.\n\n3. On " .. Quest("The Fate of the Kingdom")
+  .. ", kill Dagran Thaurissan and " .. Key("keep Princess Moira alive") .. ". Speak to her after the fight.\n\n4. Turn in "
+  .. Quest("The Princess's Surprise") .. " to " .. Key("King Magni Bronzebeard") .. " in Ironforge and choose " .. Item("Songstone of Ironforge") .. ".", 12543)
+Route("Dungeon quest", "Blackrock Depths",
+  "The Princess Saved?: Moira (keep her alive).\nChain start: Thunderheart, Kargath (Badlands).\nTurn in: Thrall, Orgrimmar.",
+  "1. Start " .. Quest("Disharmony of Flame") .. " with " .. Key("Thunderheart") .. " in Kargath (Badlands) and kill Overmaster Pyron."
+  .. "\n\n2. Take " .. Quest("Commander Gor'shak") .. " from Galamav in Kargath. Do the prison quests in Blackrock Depths, then report to Thrall."
+  .. "\n\n3. On " .. Quest("The Royal Rescue") .. ", kill Dagran Thaurissan and " .. Key("keep Princess Moira alive")
+  .. ". Speak to her after the fight.\n\n4. Turn in " .. Quest("The Princess Saved?") .. " to " .. Key("Thrall")
+  .. " in Orgrimmar and choose " .. Item("Eye of Orgrimmar") .. ".", 12545)
+Route("Dungeon quest", "Upper Blackrock Spire",
+  "General Drakkisath's Demise: Marshal Maxwell, Morgan's Vigil (A).\nFor The Horde!: Thrall, Orgrimmar (H).",
+  Key("Alliance") .. ": Loot " .. Item("General Drakkisath's Command") .. " from Overlord Wyrmthalak (Lower Blackrock Spire). "
+  .. "Take it to " .. Key("Marshal Maxwell") .. " at Morgan's Vigil, Burning Steppes. Accept " .. Quest("General Drakkisath's Demise")
+  .. ", kill Drakkisath and return to Maxwell.\n\n" .. Key("Horde") .. ": Start " .. Quest("Warlord's Command")
+  .. " with Warlord Goretooth in Kargath, then do " .. Quest("Eitrigg's Wisdom") .. ". On " .. Quest("For The Horde!")
+  .. ", take " .. Item("Head of Rend Blackhand") .. " from Upper Blackrock Spire to Thrall in Orgrimmar.\n\nChoose " .. Item("Eye of the Beast") .. ".", 13968)
+Source("Outdoor quest", "Un'Goro Crater",
+  "Start at the " .. Key("Wrecked Raft") .. " in Un'Goro. Follow Linken's chain to " .. Quest("It's Dangerous to Go Alone")
+  .. ": defeat " .. Key("Blazerunner") .. " at Fire Plume Ridge, loot the " .. Item("Golden Flame")
+  .. " and return to " .. Key("Linken") .. " at Marshal's Refuge.", 11904)
+Route("Event quest", "Darkmoon Faire", "Turn in 1,200 Darkmoon Prize Tickets to Gelvas Grimegate at the Faire.",
+  "Bring " .. Key("1,200 Darkmoon Prize Tickets") .. " to " .. Key("Gelvas Grimegate") .. " for " .. Quest("1200 Tickets - Orb of the Darkmoon")
+  .. ". The Faire rotates between Elwynn Forest and Mulgore. Choose " .. Item("Orb of the Darkmoon") .. ", not the Amulet.", 19426)
+
+Source("PvP vendor", "Alterac Valley",
+  "Exalted with " .. Key("Stormpike Guard") .. " (A) or " .. Key("Frostwolf Clan") .. " (H).\nBuy from "
+  .. Key("Gaelden Hammersmith") .. " (A) or " .. Key("Grunnda Wolfheart") .. " (H).", 19315, 19325)
+Source("PvP vendor", "Alterac Valley", Key("Stormpike Guard Revered") .. ". Buy from " .. Key("Gaelden Hammersmith") .. " (Alliance).", 19102)
+Source("PvP vendor", "Alterac Valley", Key("Frostwolf Clan Revered") .. ". Buy from " .. Key("Grunnda Wolfheart") .. " (Horde).", 19101)
+Source("PvP vendor", "Arathi Basin reputation",
+  Key("League of Arathor Exalted") .. ". Buy from " .. Key("Samuel Hawke") .. " at Refuge Pointe, Arathi Highlands.", 20069, 20070)
+Source("PvP vendor", "Arathi Basin reputation",
+  Key("The Defilers Exalted") .. ". Buy from " .. Key("Rutherford Twing") .. " at Hammerfall, Arathi Highlands.", 20214, 20220)
+Source("PvP vendor", "Darkspear Islands reputation",
+  Key("Theramore Expeditionary Force Revered") .. ".\nBuy from " .. Key("Bryanna Embreeze") .. ", Northwatch Hold (the Barrens).", 271928)
+
 -- Pre-raid gear tables only; source names and tier labels follow this guide revision.
 addonTable.BalanceDruidBiSData = {
   guide = "https://www.wowhead.com/forever/guide/classes/druid/balance/bis-gear",
@@ -7,6 +158,8 @@ addonTable.BalanceDruidBiSData = {
   updated = "2026-12-03",
   patch = "1.60.1",
   reals = {[272411] = 75, [272430] = 50, [272438] = 125, [272406] = 75},
+  acquisition = acquisition,
+  highlight = Highlight,
   slots = {
     {
       label = "Head",

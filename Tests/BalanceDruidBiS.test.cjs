@@ -124,6 +124,7 @@ try {
     local function noop() end
     function MakeLink(id, name) return "|cffffffff|Hitem:" .. id .. "|h[" .. name .. "]|h|r" end
     local items = {[226773] = {"Feralheart Cowl", 4}, [10250] = {"Master's Hat", 2}, [22267] = {"Spellweaver's Turban", 3}}
+    items[20069] = {"Ironbark Staff", 4}
     ITEM_QUALITY_COLORS = {
       [2] = {r = 0.12, g = 1, b = 0},
       [3] = {r = 0, g = 0.44, b = 0.87},
@@ -149,7 +150,9 @@ try {
     end
     local function tooltip()
       return {
-        SetOwner = function(self, owner) self.owner, self.lines = owner, {} end,
+        SetOwner = function(self, owner, anchor) self.owner, self.anchor, self.lines = owner, anchor, {} end,
+        ClearAllPoints = function(self) self.points = {} end,
+        SetPoint = function(self, ...) self.points[#self.points + 1] = {...} end,
         SetText = function(self, value) self.title = value end,
         SetHyperlink = function(self, value) self.link = value end,
         AddLine = function(self, value) self.lines[#self.lines + 1] = value end,
@@ -190,9 +193,10 @@ try {
       for fraction, value in pairs(coords) do return value - fraction * size, size end
       return 0, size
     end
+    local function uncolor(text) return (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
     local function region(parent)
       local frame = setters({parent = parent, scripts = {}, points = {}, children = {}, regions = {}, shown = true},
-        "Width Height FrameStrata HighlightTexture Texture Text Orientation ThumbTexture ClipsChildren Scale")
+        "Width Height FrameStrata FrameLevel HighlightTexture Texture Text Orientation ThumbTexture ClipsChildren Scale Spacing Movable")
       function frame:SetSize(width, height) self.Width, self.Height = width, height end
       function frame:SetPoint(point, target, relative, x, y)
         if type(target) ~= "table" then target, relative, x, y = self.parent, point, target, relative end
@@ -200,13 +204,17 @@ try {
       end
       function frame:ClearAllPoints() self.points = {}; self.allPoints = nil end
       function frame:SetAllPoints(target) self.allPoints = target or self.parent end
+      function frame:GetScale() return self.Scale or 1 end
+      function frame:GetEffectiveScale() return self:GetScale() * (self.parent and self.parent:GetEffectiveScale() or 1) end
+      function frame:GetFrameLevel() return self.FrameLevel or 1 end
       function frame:GetRect()
         if self.allPoints then return self.allPoints:GetRect() end
         local xs, ys = {}, {}
         for point, anchor in pairs(self.points) do
           local l, b, w, h = anchor[1]:GetRect()
+          local ratio = anchor[1]:GetEffectiveScale() / self:GetEffectiveScale()
           local from, to = origin[point], origin[anchor[2]]
-          xs[from[1]], ys[from[2]] = l + w * to[1] + anchor[3], b + h * to[2] + anchor[4]
+          xs[from[1]], ys[from[2]] = (l + w * to[1]) * ratio + anchor[3], (b + h * to[2]) * ratio + anchor[4]
         end
         local l, w = extent(xs, self.Width)
         local b, h = extent(ys, self.Height)
@@ -214,11 +222,24 @@ try {
       end
       function frame:GetWidth() local _, _, w = self:GetRect(); return w end
       function frame:GetHeight() local _, _, _, h = self:GetRect(); return h end
+      function frame:GetSize() return self:GetWidth(), self:GetHeight() end
       function frame:SetFont(_, size) self.fontSize = size end
+      function frame:GetStringHeight()
+        local width, height = self:GetWidth(), 0
+        for line in (uncolor(self.Text) .. "\\n"):gmatch("([^\\n]*)\\n") do
+          height = height + math.max(1, math.ceil(#line * self.fontSize / (2 * width))) * (self.fontSize + self.Spacing)
+        end
+        return height
+      end
       function frame:SetTextColor(r, g, b) self.TextColor = {r, g, b} end
+      function frame:GetTextColor() return table.unpack(self.TextColor) end
       function frame:SetScript(event, callback) self.scripts[event] = callback end
       function frame:Fire(event, ...) if self.scripts[event] then self.scripts[event](self, ...) end end
       function frame:RegisterForClicks(...) self.clicks = {...} end
+      function frame:SetMouseClickEnabled(enabled) self.mouseClick = enabled end
+      function frame:SetMouseMotionEnabled(enabled) self.mouseMotion = enabled end
+      function frame:StartMoving() assert(self.Movable); self.moving = true end
+      function frame:StopMovingOrSizing() self.moving = false end
       function frame:IsShown() return self.shown end
       function frame:IsVisible()
         local left, bottom, width, height = self:GetRect()
@@ -253,9 +274,10 @@ try {
         self.regions[#self.regions + 1] = child
         return child
       end
+      function frame:SetColorTexture(r, g, b, a) self.rgba = {r, g, b, a or 1} end
       frame.CreateFontString, frame.CreateMaskTexture = frame.CreateTexture, frame.CreateTexture
-      for method in ("AddMaskTexture SetTexCoord SetColorTexture SetJustifyH SetWordWrap EnableMouse EnableMouseWheel "
-          .. "SetMovable SetClampedToScreen RegisterForDrag SetTextInsets SetAutoFocus ClearFocus HighlightText"):gmatch("%S+") do
+      for method in ("AddMaskTexture SetTexCoord SetJustifyH SetJustifyV SetWordWrap EnableMouse EnableMouseWheel "
+          .. "SetClampedToScreen RegisterForDrag SetTextInsets SetAutoFocus ClearFocus HighlightText"):gmatch("%S+") do
         frame[method] = noop
       end
       return frame
@@ -275,14 +297,78 @@ try {
       if name then _G[name] = frame end
       return frame
     end
+    function hooksecurefunc(object, key, callback)
+      local original = object[key]
+      object[key] = function(...)
+        original(...)
+        callback(...)
+      end
+    end
+    local function mockBag(name, bagID)
+      local bag = CreateFrame("Frame", name, UIParent)
+      bag.items = {CreateFrame("Button", nil, bag)}
+      local button = bag.items[1]
+      button:SetSize(37, 37)
+      button.GetBagID = function() return bagID end
+      button.GetID = function() return 1 end
+      bag.EnumerateValidItems = function(self) return ipairs(self.items) end
+      bag.UpdateItems = noop
+      return bag, button
+    end
+    defaultBag, defaultSlot = mockBag("ContainerFrame1", 0)
+    combinedBag, combinedSlot = mockBag("ContainerFrameCombinedBags", 3)
+    ContainerFrameContainer = {ContainerFrames = {defaultBag}}
+    MerchantFrame = CreateFrame("Frame", nil, UIParent)
+    MerchantFrame:Hide()
+    NUM_TOTAL_EQUIPPED_BAG_SLOTS = 4
+    combinedBag:Hide()
+    bagItems = {[0] = {itemID = 226773, itemLink = MakeLink(226773, "Feralheart Cowl")}}
+    C_Container = {
+      GetContainerItemID = function(bagID) return bagItems[bagID] and bagItems[bagID].itemID end,
+      GetContainerItemLink = function(bagID) return bagItems[bagID] and bagItems[bagID].itemLink end,
+    }
+    function LoadMockBaganator()
+      local frames, listen = {}, nil
+      function AddMockBaganatorSlot(info, bagID)
+        local slot = CreateFrame("Button", nil, UIParent)
+        slot:SetSize(37, 37)
+        if bagID then
+          slot.GetBagID = function() return bagID end
+          slot.GetID = function() return 1 end
+        end
+        slot.widgetContainer = CreateFrame("Frame", nil, slot)
+        slot.widgetContainer:SetAllPoints()
+        slot.itemLevel = slot.widgetContainer:CreateFontString()
+        slot.itemLevel:SetPoint("TOPLEFT", slot, "TOPLEFT", 2, -2)
+        slot.itemLevel:SetSize(14, 10)
+        slot.SetItemDetails = function(self, details)
+          self.BGR = details
+          self.itemLevel:SetText(details.itemID and "63" or "")
+        end
+        slot:SetItemDetails(info)
+        local frame = {regionType = "ItemButton", region = slot}
+        frames[#frames + 1] = frame
+        if listen then listen(frame) end
+        return slot
+      end
+      BaganatorSlot = AddMockBaganatorSlot(bagItems[0], 0)
+      Baganator = {API = {Skins = {
+        GetAllFrames = function() return frames end,
+        RegisterListener = function(callback) listen = callback end,
+      }}}
+    end
     STANDARD_TEXT_FONT = "test font"
     unpack = table.unpack
     function wipe(values) for key in pairs(values) do values[key] = nil end end
     UISpecialFrames = {}
     chats, events, messages = {}, {}, {}
     Addon = {
+      db = {char = {}},
       NewModule = function()
-        Module = {RegisterEvent = function(self, event, method) events[event] = self[method] end}
+        Module = {
+          RegisterEvent = function(self, event, method) events[event] = self[method] end,
+          UnregisterEvent = function(_, event) events[event] = nil end,
+        }
         return Module
       end,
       GetModule = function() return Module end,
@@ -306,6 +392,111 @@ try {
     assert(not chats.fffbis and not Module.window and has(messages[1], "only on WoW Forever"))
     WOW_PROJECT_ID = WOW_PROJECT_CAMELOT
     Module:OnEnable()
+    local function bagTag(button)
+      return (button.widgetContainer or button).children[1]
+    end
+    local function bagLabel(button)
+      local tag = bagTag(button)
+      return tag and tag:IsShown() and tag.label.Text:match("|c%x%x%x%x%x%x%x%x(.-)|r")
+    end
+    local function expectCenteredTag(button)
+      local x, y, w, h = button:GetRect()
+      local tx, ty, tw, th = bagTag(button):GetRect()
+      assert(tx + tw / 2 == x + w / 2 and ty + th / 2 == y + h / 2, "BIS should be centered on the icon")
+      assert(tw < w and th < h / 3, "BIS should not fill the icon")
+    end
+    assert(bagLabel(defaultSlot) == "BIS", "Enabling BiS must label items in a bag already open")
+    local redBorder = bagTag(defaultSlot).regions[1].rgba
+    assert(redBorder[1] > 0.8 and redBorder[2] < 0.35 and redBorder[3] < 0.35)
+    expectCenteredTag(defaultSlot)
+    LoadMockBaganator()
+    events.ADDON_LOADED(Module, "ADDON_LOADED", "Baganator")
+    assert(bagLabel(BaganatorSlot) == "BIS", "Enabling BiS must label items already shown by Baganator")
+    expectCenteredTag(BaganatorSlot)
+    local itemLevel = BaganatorSlot.itemLevel
+    local _, levelBottom = itemLevel:GetRect()
+    local _, tagBottom, _, tagHeight = bagTag(BaganatorSlot):GetRect()
+    assert(itemLevel:IsShown() and itemLevel.Text == "63" and tagBottom + tagHeight < levelBottom,
+      "The BIS overlay must leave room for the default item level")
+    local newBaganatorSlot = AddMockBaganatorSlot({})
+    newBaganatorSlot:SetItemDetails(bagItems[0])
+    assert(bagLabel(newBaganatorSlot) == "BIS", "New Baganator buttons must also get the centered overlay")
+    newBaganatorSlot:SetItemDetails({})
+    assert(not bagLabel(newBaganatorSlot), "Recycled Baganator buttons must clear the overlay")
+    local function setBagItem(bagID, id, name)
+      bagItems[bagID] = id and {itemID = id, itemLink = name and MakeLink(id, name)} or nil
+      if bagID == 0 then
+        defaultBag:UpdateItems()
+        BaganatorSlot:SetItemDetails(bagItems[0] or {})
+      else
+        combinedBag:UpdateItems()
+      end
+    end
+    local function expectDefaultLabels(label)
+      assert(bagLabel(defaultSlot) == label and bagLabel(BaganatorSlot) == label)
+    end
+    setBagItem(0, 22267, "Spellweaver's Turban")
+    expectDefaultLabels("BIS")
+    setBagItem(0, 10250, "Master's Hat of the Owl")
+    expectDefaultLabels(false)
+    setBagItem(0, 10250)
+    expectDefaultLabels(false)
+    setBagItem(0, 10250, "Master's Hat of Magic")
+    expectDefaultLabels("BIS")
+    setBagItem(0, 13404, "Mask of the Unforgiven")
+    expectDefaultLabels("BIS")
+    setBagItem(0, 123, "Unlisted item")
+    expectDefaultLabels(false)
+    setBagItem(0, 226773, "Feralheart Cowl")
+    setBagItem(0)
+    expectDefaultLabels(false)
+    setBagItem(0, 226773, "Feralheart Cowl")
+    defaultBag:Hide()
+    combinedBag:Show()
+    setBagItem(3, 226773, "Feralheart Cowl")
+    assert(bagLabel(combinedSlot) == "BIS", "Combined bags must use the button's actual bag ID")
+    defaultBag:Show()
+    local function merchant(open)
+      MerchantFrame:SetShown(open)
+      local event = open and "MERCHANT_SHOW" or "MERCHANT_CLOSED"
+      events[event](Module, event)
+    end
+    local function tryClick(slot, mouseButton)
+      local tag = bagTag(slot)
+      local guard = tag and tag.vendorGuard
+      if not (guard and guard.mouseClick and guard:IsVisible()) then return "bag" end
+      assert(not guard.mouseMotion and guard.allPoints == slot, "Guard should intercept the entire slot without taking hover")
+      guard:Fire("OnMouseDown", mouseButton)
+      assert(has(messages[#messages], "vendor protection"))
+      return "guard"
+    end
+    local function expectClicksOnSlots(target)
+      for _, slot in ipairs({defaultSlot, BaganatorSlot}) do
+        assert(tryClick(slot, "RightButton") == target, "Check direct sale click")
+        assert(tryClick(slot, "LeftButton") == target, "Check item pickup before a drag sale")
+      end
+    end
+    local cachedBaganatorSlot = AddMockBaganatorSlot(bagItems[0])
+    expectClicksOnSlots("bag")
+    merchant(true)
+    expectClicksOnSlots("guard")
+    assert(tryClick(combinedSlot, "RightButton") == "guard")
+    assert(tryClick(cachedBaganatorSlot, "RightButton") == "bag", "Cached items cannot be sold")
+    setBagItem(0, 10250, "Master's Hat of the Owl")
+    expectClicksOnSlots("bag")
+    setBagItem(0, 10250, "Master's Hat of Magic")
+    expectClicksOnSlots("guard")
+    setBagItem(0, 123, "Unlisted item")
+    -- Simulate a live bag update before Baganator refreshes the icon's cached metadata.
+    bagItems[0] = {itemID = 226773, itemLink = MakeLink(226773, "Feralheart Cowl")}
+    events.BAG_UPDATE_DELAYED(Module, "BAG_UPDATE_DELAYED")
+    expectClicksOnSlots("guard")
+    setBagItem(0, 123, "Unlisted item")
+    expectClicksOnSlots("bag")
+    setBagItem(0, 226773, "Feralheart Cowl")
+    merchant(false)
+    expectClicksOnSlots("bag")
+    expectDefaultLabels("BIS")
     Addon:CreateMinimapButton()
     local settingsOpens = 0
     Addon.OpenSettings = function() settingsOpens = settingsOpens + 1 end
@@ -324,10 +515,12 @@ try {
     local function row(index) return Module.cards[index] end
     local function pressAction(parent, label)
       for _, child in ipairs(parent.children) do
-        for _, region in ipairs(child.regions) do
-          if region.Text == label then child:Fire("OnClick"); return true end
+        if child:IsShown() then
+          for _, region in ipairs(child.regions) do
+            if region.Text == label then child:Fire("OnClick"); return true end
+          end
+          if pressAction(child, label) then return true end
         end
-        if pressAction(child, label) then return true end
       end
       return false
     end
@@ -347,57 +540,136 @@ try {
     local iconLeft = row(1).icon:GetRect()
     local _, nextBottom, _, nextHeight = row(2):GetRect()
     assert(iconLeft - cardLeft >= 10 and cardBottom - nextBottom - nextHeight >= 6, "Cards need internal padding and vertical gaps")
-    assert(row(1).icon:GetWidth() > 26 and row(1).name.fontSize > row(1).detail.fontSize)
+    assert(row(1).icon:GetWidth() > 26 and row(1).icon:GetWidth() < 40 and row(1).name.fontSize > row(1).detail.fontSize)
+    local rankLeft, itemLeft, sourceLeft = row(1).rank:GetRect(), row(1).name:GetRect(), row(1).source:GetRect()
+    local _, _, itemWidth = row(1).name:GetRect()
+    local _, _, sourceWidth = row(1).source:GetRect()
+    local _, _, cardWidth = row(1):GetRect()
+    assert(rankLeft < iconLeft and iconLeft < itemLeft and itemLeft + itemWidth < sourceLeft)
+    assert(sourceLeft + sourceWidth < cardLeft + cardWidth and sourceWidth > itemWidth)
     assert(has(row(1).rank.Text, "BiS") and row(1).name.Text == "Feralheart Cowl" and has(row(1).detail.Text, "226773"))
     assert(has(row(2).rank.Text, "Great") and row(2).name.Text == "Spellweaver's Turban")
     assert(has(row(3).rank.Text, "Good") and row(3).name.Text == "Master's Hat of Magic")
+    assert(row(2).sourceTitle.Text == "Dungeon drop  ·  Upper Blackrock Spire" and has(row(2).source.Text, "General Drakkisath"))
+    assert(has(row(3).sourceTitle.Text, "World drop") and has(row(3).source.Text, "Auction House"))
     assert(has(row(4).rank.Text, "Option") and row(4).name.Text == "Mask of the Unforgiven")
     local uncachedColor = colorOf(row(1))
     assert(colorOf(row(2)) == "0,0.44,0.87", "A cached Rare item should open with its blue name")
+    row(1):Fire("OnClick", "LeftButton")
+    local details = Module.details
+    assert(details.name.Text == "Feralheart Cowl" and colorOf(details) == uncachedColor)
     row(1):Fire("OnEnter")
     assert(has(GameTooltip.lines[1], "not cached") and row(1).icon.Texture == 133153)
+    local function assertLeftTooltip(card)
+      assert(GameTooltip.shown and GameTooltip:IsOwned(card) and GameTooltip.anchor == "ANCHOR_NONE")
+      local point, relative, edge, x = table.unpack(GameTooltip.points[1])
+      assert(#GameTooltip.points == 1 and point == "TOPRIGHT" and relative == window and edge == "TOPLEFT" and x < 0,
+        "The card tooltip must sit outside the left edge of the main BiS window")
+    end
+    assertLeftTooltip(row(1))
     cached[226773] = true
     events.GET_ITEM_INFO_RECEIVED(Module, "GET_ITEM_INFO_RECEIVED", 226773, true)
     assert(GameTooltip.link == MakeLink(226773, "Feralheart Cowl"))
+    assertLeftTooltip(row(1))
     assert(colorOf(row(1)) == "0.64,0.21,0.93", "An Epic name should turn purple as soon as the item loads")
+    assert(colorOf(details) == "0.64,0.21,0.93", "An open detail title should turn purple without another click")
     row(1):Fire("OnClick", "LeftButton")
     assert(Module.url.Text == "https://www.wowhead.com/forever/item=226773")
+    local detailsLeft, _, detailsWidth = details:GetRect()
+    local mainLeft, _, mainWidth = window:GetRect()
+    assert(details:IsVisible() and detailsLeft > mainLeft + mainWidth and detailsLeft + detailsWidth <= UIParent:GetWidth(),
+      "The pop-out should fit to the right of the main window")
+    assert(details.name.Text == "Feralheart Cowl" and colorOf(details) == colorOf(row(1)))
+    assert(has(details.body.Text, "|cffffcb78Saving the Best for Last|r")
+      and has(details.body.Text, "|cff8ee4acWildheart Cowl|r") and has(details.body.Text, "|cff8ee4acWildheart Vest|r")
+      and has(details.body.Text, "|cff90c7ffDarkmaster Gandling|r"))
+    assert(has(row(1).source.Text, "Wildheart Cowl and Vest") and not has(row(1).source.Text, "Bracers"))
     shift = true
+    row(2):Fire("OnClick", "LeftButton")
     row(1):Fire("OnClick", "LeftButton")
-    assert(chat[1] == MakeLink(226773, "Feralheart Cowl"))
+    assert(chat[1] == MakeLink(22267, "Spellweaver's Turban") and chat[2] == MakeLink(226773, "Feralheart Cowl"))
+    assert(Module.url.Text == "https://www.wowhead.com/forever/item=226773" and has(details.name.Text, "Feralheart Cowl"),
+      "Shift-clicking a different card must not replace the open details or URL")
     shift = nil
+    assert(pressAction(details, "×") and not details:IsShown() and window:IsShown())
+    row(2):Fire("OnClick", "LeftButton")
+    assert(details:IsShown() and has(details.name.Text, "Spellweaver's Turban")
+      and has(details.body.Text, "General Drakkisath") and not has(details.body.Text, "Wildheart"))
+    assert(colorOf(details) == "0,0.44,0.87", "Switching to a Rare item must replace the Epic title color")
+    row(3):Fire("OnClick", "LeftButton")
+    pick("Shoulders")
+    cached[10250] = true
+    events.GET_ITEM_INFO_RECEIVED(Module, "GET_ITEM_INFO_RECEIVED", 10250, true)
+    assert(details.name.Text == "Master's Hat of Magic" and colorOf(details) == "0.12,1,0",
+      "The open detail title must update even after switching slots")
+    pick("Head")
+    window:ClearAllPoints()
+    window:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -12, -20)
+    window.children[1]:Fire("OnDragStop")
+    local leftAfterDrag, _, widthAfterDrag = details:GetRect()
+    assert(leftAfterDrag >= 0 and leftAfterDrag + widthAfterDrag < window:GetRect(),
+      "Dragging BiS to the right edge should move the pop-out to the left")
     assert(pressAction(window, "Guide URL"))
     assert(has(Module.url.Text, "/guide/classes/druid/balance/bis-gear"))
     inventory.HeadSlot = MakeLink(10250, "Master's Hat of the Owl")
     events.PLAYER_EQUIPMENT_CHANGED(Module)
     assert(not row(3).equippedLabel:IsShown())
-    cached[10250] = true
-    events.GET_ITEM_INFO_RECEIVED(Module, "GET_ITEM_INFO_RECEIVED", 10250, true)
+    assert(colorOf(details) == colorOf(row(3)))
     assert(colorOf(row(3)) == "0.12,1,0", "A random-roll item should use its base item's quality color")
     row(3):Fire("OnEnter")
     assert(has(GameTooltip.lines[1], "Base item preview"))
+    assertLeftTooltip(row(3))
+    row(3):Fire("OnLeave")
+    assert(not GameTooltip.shown)
     inventory.HeadSlot = MakeLink(10250, "Master's Hat of Magic")
     events.PLAYER_EQUIPMENT_CHANGED(Module)
     assert(row(3).equippedLabel:IsShown())
+    row(3):Fire("OnEnter")
+    local otherOwner = UIParent
+    GameTooltip:SetOwner(otherOwner, "ANCHOR_CURSOR")
+    GameTooltip:Show()
+    row(3):Fire("OnLeave")
+    assert(GameTooltip.shown and GameTooltip:IsOwned(otherOwner) and GameTooltip.anchor == "ANCHOR_CURSOR")
     assert(Hover(GameTooltip, 10250, "Master's Hat of the Owl") == "")
-    assert(Hover(GameTooltip, 10250, "Master's Hat of Magic") == "Balance Druid pre-raid: Good (Head)")
-    assert(Hover(ItemRefTooltip, 226773, "Feralheart Cowl") == "Balance Druid pre-raid: BiS (Head)")
+    local warning = ", Do not sell: keep this for Balance Druid."
+    assert(Hover(GameTooltip, 10250, "Master's Hat of Magic") == "Balance Druid pre-raid: Good (Head)" .. warning)
+    assert(GameTooltip:IsOwned(otherOwner) and GameTooltip.anchor == "ANCHOR_CURSOR", "Tooltip badges must not move ordinary item tooltips")
+    assert(Hover(ItemRefTooltip, 226773, "Feralheart Cowl") == "Balance Druid pre-raid: BiS (Head)" .. warning)
     assert(Hover(GameTooltip, 226773, "Feralheart Cowl", true) == "")
     assert(Hover(GameTooltip, 123, "Unlisted item") == "")
     local shoulders = pick("Shoulders")
     assert(Module.heading.Text == "Shoulders" and shoulders.marker:IsShown() and not head.marker:IsShown())
     assert(colorOf(row(1)) == uncachedColor, "An uncached item should not inherit the reused card's previous color")
-    assert(has(row(4).detail.Text, "Pair with Ironfeather Breastplate") and not has(row(4).detail.Text, "Item 15066"))
+    assert(has(row(4).source.Text, "Pair with Ironfeather Breastplate") and not has(row(4).detail.Text, "Item 15066"))
     pick("Rings")
     inventory.Finger0Slot = MakeLink(12543, "Songstone of Ironforge")
     inventory.Finger1Slot = MakeLink(22339, "Rune Band of Wizardry")
     events.PLAYER_EQUIPMENT_CHANGED(Module)
-    assert(has(row(1).name.Text, "Alliance") and row(1).equippedLabel:IsShown())
-    assert(has(row(2).name.Text, "Horde") and not row(2).equippedLabel:IsShown())
-    assert(has(row(3).detail.Text, "Lord Valthalak") and row(3).equippedLabel:IsShown())
-    assert(has(row(4).detail.Text, "75 Undermine Reals"))
+    assert(has(row(1).detail.Text, "Alliance") and row(1).equippedLabel:IsShown())
+    assert(has(row(2).detail.Text, "Horde") and not row(2).equippedLabel:IsShown())
+    assert(row(1).sourceTitle.Text == "Dungeon quest  ·  Blackrock Depths"
+      and has(row(1).source.Text, "The Princess's Surprise: Moira")
+      and has(row(1).source.Text, "Royal Historian Archesonus, Ironforge")
+      and has(row(1).source.Text, "King Magni Bronzebeard, Ironforge"))
+    assert(row(2).sourceTitle.Text == "Dungeon quest  ·  Blackrock Depths"
+      and has(row(2).source.Text, "The Princess Saved?: Moira")
+      and has(row(2).source.Text, "Thunderheart, Kargath (Badlands)") and has(row(2).source.Text, "Thrall, Orgrimmar"))
+    assert(has(row(3).source.Text, "Lord Valthalak") and row(3).equippedLabel:IsShown())
+    row(1):Fire("OnClick", "LeftButton")
+    assert(has(details.name.Text, "Alliance") and has(details.body.Text, "The Fate of the Kingdom")
+      and has(details.body.Text, "|cff90c7ffkeep Princess Moira alive|r"))
+    assert(details.scroll:IsShown(), "A long acquisition route should scroll rather than clip")
+    details.view:Fire("OnMouseWheel", -1)
+    assert(details.scroll:GetValue() > 0)
+    row(2):Fire("OnClick", "LeftButton")
+    assert(has(details.name.Text, "Horde") and has(details.body.Text, "The Royal Rescue")
+      and not has(details.body.Text, "The Fate of the Kingdom") and details.scroll:GetValue() == 0)
+    row(4):Fire("OnClick", "LeftButton")
+    assert(has(details.body.Text, "|cff90c7ff75 Undermine Reals|r") and not details.scroll:IsShown())
+    assert(has(row(4).sourceTitle.Text, "Booty Bay") and has(row(4).source.Text, "75 Undermine Reals"))
+    assert(has(row(5).sourceTitle.Text, "PvP vendor") and has(row(5).source.Text, "Exalted with Stormpike Guard"))
     pick("Trinkets")
-    assert(has(row(1).detail.Text, "125 Undermine Reals") and has(row(2).detail.Text, "General Drakkisath's Demise"))
+    assert(has(row(1).source.Text, "125 Undermine Reals") and has(row(2).source.Text, "General Drakkisath's Demise"))
     inventory.MainHandSlot = MakeLink(20069, "Ironbark Staff")
     pick("1H Weapons")
     assert(has(Module.equipped.Text, "None in this slot"))
@@ -419,28 +691,221 @@ try {
     assert(idolBottom >= navBottom and idol.marker:IsShown() and row(1).name.Text == "Swarming Idol")
     assert(row(1):IsVisible() and not row(12):IsVisible() and not Module.scroll:IsShown())
     assert(row(1).icon.Texture ~= 133153, "Reused cards must not retain an unrelated icon")
+    for _, tab in ipairs(Module.slotButtons) do
+      tab:Fire("OnClick")
+      for _, card in ipairs(Module.cards) do
+        if card:IsShown() then
+          assert(card.sourceTitle.Text ~= "" and card.source.Text ~= "")
+          card:Fire("OnClick", "LeftButton")
+          assert(has(details.name.Text, card.name.Text) and details.body.Text ~= "" and has(details.body.Text, "|c"))
+        end
+      end
+    end
     pick("2H Weapons")
     assert(row(1):IsVisible() and not row(12):IsVisible())
     row(1):Fire("OnEnter")
     assert(pressAction(window, "×") and not window:IsShown() and not GameTooltip.shown)
+    assert(not details:IsShown(), "Closing the main window must dismiss the pop-out")
     UIParent:SetSize(800, 580)
     chats.fffbis()
     assert(window:GetWidth() * window.Scale <= UIParent:GetWidth() and window:GetHeight() * window.Scale <= UIParent:GetHeight())
+    assert(not details:IsShown(), "Reopening the main window must not show the previous item")
+    window:ClearAllPoints()
+    window:SetPoint("CENTER")
+    row(1):Fire("OnClick", "LeftButton")
+    local smallLeft, smallBottom, smallWidth, smallHeight = details:GetRect()
+    assert(details:IsVisible() and smallLeft * window.Scale >= 0 and (smallLeft + smallWidth) * window.Scale <= UIParent:GetWidth()
+      and smallBottom * window.Scale >= 0 and (smallBottom + smallHeight) * window.Scale <= UIParent:GetHeight(),
+      "The narrow-screen overlay must stay fully inside the display")
+    local function closeMain()
+      assert(pressAction(window, "×") and not window:IsShown())
+    end
+    assert(pressAction(details, "Pin"))
+    closeMain()
+    assert(details:IsVisible() and details:GetRect() == smallLeft, "Pinning must work without dragging first")
+    chats.fffbis()
+    assert(pressAction(details, "Unpin") and details:IsVisible(), "Unpinning with BiS open must leave details visible")
+    local function dragDetails()
+      local detailHeader = details.children[1]
+      detailHeader:Fire("OnDragStart")
+      assert(details.moving, "Dragging the detail header should move the detail window")
+      details:ClearAllPoints()
+      details:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 40, -36)
+      detailHeader:Fire("OnDragStop")
+      assert(not details.moving)
+    end
+    assert(not pressAction(details, "Dock"), "A docked panel needs no Dock action")
+    dragDetails()
+    local movedLeft, movedBottom = details:GetRect()
+    local function assertDetailsStayedPut()
+      local left, bottom = details:GetRect()
+      assert(left == movedLeft and bottom == movedBottom, "A dragged detail window must keep its position")
+    end
+    closeMain()
+    assert(not details:IsVisible(), "Dragging alone must not pin the detail window")
+    chats.fffbis()
+    row(2):Fire("OnClick", "LeftButton")
+    assert(has(details.name.Text, "Horde"))
+    assertDetailsStayedPut()
+    window:ClearAllPoints()
+    window:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -12, -12)
+    window.children[1]:Fire("OnDragStop")
+    assertDetailsStayedPut()
+    assert(pressAction(details, "Dock") and details:GetRect() ~= movedLeft)
+    assert(not pressAction(details, "Dock"))
+    dragDetails()
+    assertDetailsStayedPut()
+
+    assert(pressAction(details, "Pin"))
+    row(1):Fire("OnClick", "LeftButton")
+    assert(has(details.name.Text, "Alliance"))
+    closeMain()
+    assert(details:IsVisible(), "A pinned route must stay visible after closing BiS")
+    assertDetailsStayedPut()
+    cached[20069] = true
+    events.GET_ITEM_INFO_RECEIVED(Module, "GET_ITEM_INFO_RECEIVED", 20069, true)
+    assert(colorOf(details) == "0.64,0.21,0.93", "A pinned title must update even with BiS closed")
+    chats.fffbis()
+    assert(details:IsVisible() and has(details.name.Text, "Alliance"))
+    closeMain()
+    assert(pressAction(details, "Unpin") and not details:IsVisible())
+    chats.fffbis()
+    row(1):Fire("OnClick", "LeftButton")
+    assert(pressAction(details, "Pin"))
+    assert(pressAction(details, "×") and not details:IsVisible() and window:IsVisible())
+    row(1):Fire("OnClick", "LeftButton")
+    assert(pressAction(details, "Pin"), "Closing the details must clear its pin")
+    closeMain()
+    assert(details:IsVisible())
+    assert(pressAction(details, "Dock") and window:IsVisible() and details:IsVisible(),
+      "Docking from a pinned panel must reopen BiS")
+    local dockedLeft = details:GetRect()
+    assert(dockedLeft ~= movedLeft and not pressAction(details, "Dock"))
+    window:ClearAllPoints()
+    window:SetPoint("CENTER")
+    window.children[1]:Fire("OnDragStop")
+    assert(details:GetRect() ~= dockedLeft, "The docked panel should follow the main window again")
+    closeMain()
+    assert(details:IsVisible(), "Docking must not clear the pin")
     Module:OnDisable()
-    assert(not window:IsShown() and not chats.fffbis)
+    expectDefaultLabels(false)
+    assert(not bagLabel(combinedSlot))
+    defaultBag:UpdateItems()
+    expectDefaultLabels(false)
+    assert(not window:IsShown() and not details:IsShown() and not chats.fffbis)
     button.scripts.OnClick(button, "RightButton")
     assert(not window:IsShown() and Hover(GameTooltip, 226773, "Feralheart Cowl") == "")
     Module:OnEnable()
+    expectDefaultLabels("BIS")
+    assert(bagLabel(combinedSlot) == "BIS")
     chats.fffbis()
     assert(window:IsShown() and has(row(1).name.Text, "Ironbark Staff"))
-    assert(Hover(GameTooltip, 226773, "Feralheart Cowl") == "Balance Druid pre-raid: BiS (Head)")
+    assert(Hover(GameTooltip, 226773, "Feralheart Cowl") == "Balance Druid pre-raid: BiS (Head)" .. warning)
     Module:OnDisable()
     playerClass = "MAGE"
     Module:OnEnable()
+    expectDefaultLabels(false)
+    assert(not bagLabel(combinedSlot))
     chats.fffbis()
     assert(window:IsShown() and Hover(GameTooltip, 226773, "Feralheart Cowl") == "")
+    Module.window:Hide()
+    setBagItem(0, 4338, "Mageweave Cloth")
+    expectDefaultLabels(false)
+    assert(Hover(GameTooltip, 4338, "Mageweave Cloth") == "")
+    merchant(true)
+    expectClicksOnSlots("bag")
+    chats.fffbis("test")
+    assert(not Module.window:IsShown(), "The test command should not open the guide")
+    expectDefaultLabels("BIS")
+    expectClicksOnSlots("guard")
+    local preview = Hover(GameTooltip, 4338, "Mageweave Cloth")
+    assert(has(preview, "TEST ONLY") and has(preview, "Do not sell") and not has(preview, "Balance Druid pre-raid"))
+    assert(Hover(GameTooltip, 226773, "Feralheart Cowl") == "", "Preview must not enable real warnings on a mage")
+    setBagItem(0, 7537, "Gothic Shield of the Bear")
+    expectDefaultLabels(false)
+    assert(Hover(GameTooltip, 7537, "Gothic Shield of the Bear") == "")
+    setBagItem(0, 7537, "Gothic Shield of Strength")
+    expectDefaultLabels("BIS")
+    assert(has(Hover(GameTooltip, 7537, "Gothic Shield of Strength"), "TEST ONLY"))
+    setBagItem(0, 7077, "Heart of Fire")
+    expectDefaultLabels("BIS")
+    assert(has(Hover(GameTooltip, 7077, "Heart of Fire"), "TEST ONLY"))
+    chats.fffbis("test")
+    expectDefaultLabels(false)
+    expectClicksOnSlots("bag")
+    assert(Hover(GameTooltip, 7077, "Heart of Fire") == "")
+    chats.fffbis("test")
+    expectDefaultLabels("BIS")
+    expectClicksOnSlots("guard")
+    Module:OnDisable()
+    expectDefaultLabels(false)
+    expectClicksOnSlots("bag")
+    Module:OnEnable()
+    expectDefaultLabels(false)
+    assert(Hover(GameTooltip, 7077, "Heart of Fire") == "", "Preview should not stay active after disabling the module")
+    merchant(false)
   `, "Balance Druid BiS behaviors");
-  console.log("Balance Druid BiS: sidebar layout, expanded cards, scrolling, small screens, item links, gear changes, tooltip badges, and minimap controls passed in Fengari.");
+  const reload = () => {
+    execute("Module:OnDisable()", "close previous module before simulated reload");
+    load("Modules/BalanceDruidBiS.lua");
+    execute(`
+      Module:OnEnable()
+      chats.fffbis()
+      assert(Hover(GameTooltip, 7077, "Heart of Fire") == "", "Reload must start with preview mode off")
+      assert(not Module.details, "Reload must not reopen an old route automatically")
+      Module.cards[1]:Fire("OnClick", "LeftButton")
+    `, "open fresh BiS window with saved settings");
+  };
+  execute(`
+    UIParent:SetSize(1200, 500)
+    SavedRouteX, SavedRouteY = 940, 195
+    function RouteScreenRect()
+      local details = Module.details
+      local x, y, w, h = details:GetRect()
+      local scale = details:GetScale()
+      return x * scale, UIParent:GetHeight() - (y + h) * scale, w * scale, h * scale
+    end
+  `, "set up scaled UI for placement test");
+  reload();
+  execute(`
+    local details = Module.details
+    local header = details.children[1]
+    header:Fire("OnDragStart")
+    details:ClearAllPoints()
+    details:SetPoint("TOPLEFT", UIParent, "TOPLEFT", SavedRouteX / details:GetScale(), -SavedRouteY / details:GetScale())
+    header:Fire("OnDragStop")
+    details:Hide()
+  `, "drag and close the detail window");
+  reload();
+  execute(`
+    local x, y = RouteScreenRect()
+    assert(math.abs(x - SavedRouteX) < 0.001 and math.abs(y - SavedRouteY) < 0.001,
+      "Reload must restore the dragged location at non-default scale")
+    UIParent:SetSize(740, 410)
+  `, "restore saved route position after reload");
+  reload();
+  execute(`
+    local x, y, w, h = RouteScreenRect()
+    assert(math.abs(x + w - UIParent:GetWidth()) < 0.001 and math.abs(y + h - UIParent:GetHeight()) < 0.001,
+      "A saved route must stay reachable after reducing the screen size")
+    for _, button in ipairs(Module.details.children[1].children) do
+      if button:IsShown() and button.regions[#button.regions].Text == "Dock" then
+        button:Fire("OnClick")
+        return
+      end
+    end
+    error("A restored detached panel needs a Dock action")
+  `, "clamp the restored position and dock");
+  reload();
+  execute(`
+    local x, _, w = RouteScreenRect()
+    assert(x + w < UIParent:GetWidth(), "Dock must clear the saved edge position")
+    local window = Module.window
+    window:ClearAllPoints()
+    window:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 0, 0)
+    assert(RouteScreenRect() ~= x, "Docking must persist after reload")
+  `, "reopen the docked route after reload");
+  console.log("Balance Druid BiS: badge placement and border, vendor click guards, test previews, sell warnings, and window behavior passed in Fengari.");
   if (args.length) guideAudit(fs.readFileSync(args[1] === "-" ? 0 : args[1], "utf8"));
 } finally {
   lua.lua_close(state);
