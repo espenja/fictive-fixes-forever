@@ -233,6 +233,24 @@ its original prices and scan time; always verify the current listing before
 shopping. Purchases happen manually in another addon: Gear Deals does not
 send auction searches, place bids, buy items, or push items to other addons.
 
+Balance Druid BiS (WoW Forever)
+-------------------------------
+Use /fffbis, right-click the FictiveFixesForever minimap gear, or open it from
+/fff > Modules > Balance Druid BiS. Pick a gear slot to see the Wowhead guide's
+BiS, Great, Good, and Option picks in order, along with what you have equipped.
+Both faction variants are labeled; the rings and trinkets include paired picks.
+Each item shows its name, ID, and source. Hover for a tooltip; click to put its
+Wowhead item URL in the copy field. Click the field and press Ctrl+A, Ctrl+C.
+Shift-click inserts the WoW item link into an open chat input when cached.
+For "of Magic" picks, the ID and URL identify the base item. The hover and
+chat link show the base item unless you have the recommended roll equipped.
+On a druid, hover a listed item in the game to see its rank and slot; for a
+random roll, the badge appears only when the tooltip identifies it as "of Magic".
+
+The window identifies the guide revision and lets you copy the guide URL.
+The list covers the guide's pre-raid gear tables, not its separate enchant list.
+See Automated validation below for a row-by-row comparison to the guide.
+
 Adding a feature
 ----------------
 Create one Lua file per feature under Modules and add a Script entry for it to
@@ -317,6 +335,13 @@ With Node.js, the local Auctionator addon, and an existing Fengari installation:
   node Tests\WellRestedQuestGuard.test.cjs <path-to-installed-fengari-package>
   node Tests\BagValue.test.cjs <path-to-installed-fengari-package>
   node Tests\GearDeals.test.cjs <path-to-installed-fengari-package>
+  node Tests\BalanceDruidBiS.test.cjs <path-to-installed-fengari-package>
+
+To audit the Balance Druid BiS list, save the page source (HTML) of the guide
+shown in its window. Run the same test with `--guide <path-to-html>` after the
+Fengari path. It compares every slot, row rank, source, item ID, item name,
+faction, paired reference, and Reals price, and reports any revision change.
+
 The package path can be omitted if Node can resolve "fengari" directly.
 Tooltip tests execute Auctionator's actual tooltip functions and money/count
 formatters. Combat tests check event-driven messages, animation setup/restarts,
