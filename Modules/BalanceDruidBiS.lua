@@ -16,6 +16,7 @@ local CONTENT_SCALE_MIN, CONTENT_SCALE_MAX, CONTENT_SCALE_STEP = 80, 120, 5
 local NAV_TOP, NAV_BOTTOM = 63, 60
 local CARD_HEIGHT, CARD_GAP = 80, 6
 local CARD_ITEM_LEFT, CARD_RIGHT_PADDING = 101, 12
+local CARD_BADGE_PADDING, CARD_BADGE_GAP = 5, 2
 local GUIDE_BADGE_HEIGHT, GUIDE_BADGE_GAP = 13, 4
 local TOOLTIP_GAP, COMPARE_GAP, COMPARE_HEADER = 8, 4, 24
 local COLOR = {
@@ -31,6 +32,13 @@ local GUIDE_BADGES = {
   {key = "wowtbcRank", name = "WoWTBC.gg Pre-Raid", short = "WoWTBC Pre-Raid", color = WOWTBC_COLOR},
   {key = "realisticRank", name = "WoWTBC.gg Realistic", short = "WoWTBC Realistic", color = WOWTBC_COLOR},
 }
+local GUIDE_VIEWS = {
+  {key = "all", label = "All guides", width = 64},
+  {key = "wowhead", label = "Wowhead", width = 64},
+  {key = "wowtbcRank", label = "WoWTBC Pre-Raid", width = 105},
+  {key = "realisticRank", label = "WoWTBC Realistic", width = 110},
+}
+local SPLIT_SLOTS = {Rings = "Ring", Trinkets = "Trinket"}
 local INVENTORY_SLOTS = {
   Head = {"HeadSlot"}, Shoulders = {"ShoulderSlot"}, Back = {"BackSlot"}, Chest = {"ChestSlot"},
   Wrists = {"WristSlot"}, Hands = {"HandsSlot"}, Waist = {"WaistSlot"}, Legs = {"LegsSlot"},
@@ -71,20 +79,22 @@ local WOWTBC_SLOTS = {
 local function BuildCatalog()
   local slots, bySlot, items = {}, {}, {}
   local function AddEntry(slot, item)
-    local entry = {slot = slot, item = item, suffix = IsMagicRoll(item[2]) and " of Magic" or nil}
-    local list = bySlot[slot]
+    local entry = {slot = slot, item = item, suffix = IsMagicRoll(item[2]) and " of Magic" or nil, order = {}}
+    local list = bySlot[slot].all
     list[#list + 1] = entry
     items[item[1]] = entry
     return entry
   end
 
   for index, slot in ipairs(Data.slots) do
-    local list = {}
-    slots[index], bySlot[slot.label] = list, list
-    for _, row in ipairs(slot.rows) do
+    local views = {all = {}, wowhead = {}, wowtbcRank = {{}, {}}, realisticRank = {{}, {}}}
+    slots[index], bySlot[slot.label] = views, views
+    for position, row in ipairs(slot.rows) do
       for _, item in ipairs(row[3]) do
         local entry = AddEntry(slot.label, item)
         entry.wowhead, entry.companion = row[1], row.companion
+        entry.order.wowhead = position
+        views.wowhead[#views.wowhead + 1] = entry
         entry.acquisition = Data.acquisition[item[1]]
       end
     end
@@ -93,12 +103,18 @@ local function BuildCatalog()
   for mode, list in ipairs(WoWTBC.lists) do
     local rankKey = mode == 1 and "wowtbcRank" or "realisticRank"
     for _, placement in ipairs(list) do
+      local lane = placement[1]:sub(-2) == " 2" and 2 or 1
       for index = 2, #placement do
         local id = placement[index]
         local info = WoWTBC.items[id]
         local slot = WOWTBC_SLOTS[placement[1]] or (info.twoHanded and "2H Weapons" or "1H Weapons")
         local entry = items[id] or AddEntry(slot, {id, info[1], faction = info.faction})
         entry.wowtbc = info
+        local entries = bySlot[slot][rankKey][lane]
+        entries[#entries + 1] = entry
+        local order = entry.order[rankKey]
+        if not order then order = {}; entry.order[rankKey] = order end
+        order[lane] = index - 1
         if index == 2 or not entry[rankKey] then entry[rankKey] = index == 2 and "BiS" or "Alternative" end
       end
     end
@@ -106,9 +122,19 @@ local function BuildCatalog()
 
   for _, entry in pairs(items) do
     local guides = {}
-    for _, guide in ipairs(GUIDE_BADGES) do
+    entry.badgeLabels = {}
+    for index, guide in ipairs(GUIDE_BADGES) do
       local rank = entry[guide.key]
-      if rank then guides[#guides + 1] = guide.name .. ": " .. rank end
+      if rank then
+        guides[#guides + 1] = guide.name .. ": " .. rank
+        local order = entry.order[guide.key]
+        if SPLIT_SLOTS[entry.slot] and guide.key ~= "wowhead" then
+          order = (order[1] or "–") .. "/" .. (order[2] or "–")
+        elseif guide.key ~= "wowhead" then
+          order = order[1]
+        end
+        entry.badgeLabels[index] = (guide.short or guide.name) .. " #" .. order .. ": " .. (rank == "Alternative" and "Alt" or rank)
+      end
     end
     entry.guides = table.concat(guides, "  ·  ")
     entry.rank = entry.wowhead or ((entry.wowtbcRank == "BiS" or entry.realisticRank == "BiS") and "BiS" or "Alt")
@@ -200,52 +226,72 @@ end
 
 local function CreateGuideBadgeStrip(parent, width)
   local strip = CreateFrame("Frame", nil, parent)
-  strip:SetWidth(width)
+  if width then strip:SetWidth(width) end
   strip.badges = {}
   return strip
 end
 
-local function SetGuideBadges(strip, entry)
-  local limit, x, y = strip:GetWidth(), 0, 0
+local function SetGuideBadges(strip, entry, stacked)
+  local limit = not stacked and strip:GetWidth()
+  local padding = stacked and CARD_BADGE_PADDING or 0
+  local x, y, widest = padding, padding, 0
   for index, guide in ipairs(GUIDE_BADGES) do
-    local rank, badge = entry[guide.key], strip.badges[index]
-    if rank then
+    local label, badge = entry.badgeLabels[index], strip.badges[index]
+    if label then
       if not badge then
         badge = CreateFrame("Frame", nil, strip)
-        Paint(badge, guide.color):SetAlpha(0.16)
         badge.label = Text(badge, 9, guide.color)
-        badge.label:SetPoint("CENTER")
+        if stacked then
+          badge.label:SetPoint("LEFT")
+        else
+          Paint(badge, guide.color):SetAlpha(0.16)
+          badge.label:SetPoint("CENTER")
+        end
         strip.badges[index] = badge
       end
-      badge.label:SetText((guide.short or guide.name) .. ": " .. (rank == "Alternative" and "Alt" or rank))
-      local width = math.ceil(badge.label:GetStringWidth()) + 8
-      if x > 0 and x + width > limit then
+      badge.label:SetText(label)
+      local width = math.ceil(badge.label:GetStringWidth()) + (stacked and 0 or 8)
+      if stacked then
+        widest = math.max(widest, width)
+      elseif x > 0 and x + width > limit then
         x, y = 0, y + GUIDE_BADGE_HEIGHT + GUIDE_BADGE_GAP
       end
       badge:SetSize(width, GUIDE_BADGE_HEIGHT)
       badge:ClearAllPoints()
       badge:SetPoint("TOPLEFT", strip, "TOPLEFT", x, -y)
       badge:Show()
-      x = x + width + GUIDE_BADGE_GAP
+      if stacked then
+        y = y + GUIDE_BADGE_HEIGHT + CARD_BADGE_GAP
+      else
+        x = x + width + GUIDE_BADGE_GAP
+      end
     elseif badge then
       badge:Hide()
     end
   end
-  strip:SetHeight(y + GUIDE_BADGE_HEIGHT)
+  if stacked then
+    strip:SetSize(widest + 2 * padding, y + padding - CARD_BADGE_GAP)
+  else
+    strip:SetHeight(y + GUIDE_BADGE_HEIGHT)
+  end
+end
+
+local function CreateItemBadge(parent, icon)
+  local tag = CreateFrame("Frame", nil, parent)
+  tag:SetSize(18, 10)
+  tag:SetPoint("CENTER", icon, "CENTER")
+  tag:SetFrameLevel(parent:GetFrameLevel() + 4)
+  Panel(tag, COLOR.canvas, COLOR.badgeBorder)
+  tag.label = Text(tag, 8, COLOR.title, "|cff" .. RANK_COLOR.BiS .. "BIS|r")
+  tag.label:SetPoint("CENTER")
+  return tag
 end
 
 local function SetBagTag(module, button, visible, protect)
   local tag = module.bagTags[button]
   if visible then
     if not tag then
-      local parent = button.widgetContainer or button
-      tag = CreateFrame("Frame", nil, parent)
-      tag:SetSize(18, 10)
-      tag:SetPoint("CENTER", button, "CENTER")
-      tag:SetFrameLevel(parent:GetFrameLevel() + 4)
-      Panel(tag, COLOR.canvas, COLOR.badgeBorder)
-      tag.label = Text(tag, 8, COLOR.title, "|cff" .. RANK_COLOR.BiS .. "BIS|r")
-      tag.label:SetPoint("CENTER")
+      tag = CreateItemBadge(button.widgetContainer or button, button)
       module.bagTags[button] = tag
     end
     if protect and not tag.vendorGuard then
@@ -266,13 +312,60 @@ local function SetBagTag(module, button, visible, protect)
   end
 end
 
-local function MatchesBagRoll(badge, link)
+local function MatchesItemRoll(badge, link)
   return not badge.suffix or (link and HasSuffix(LinkName(link), badge.suffix))
+end
+
+local function MatchesQuestReward(button)
+  if not button:IsShown() or button.objectType ~= "item" then return false end
+  local kind = button.type
+  if kind ~= "choice" and kind ~= "reward" then return false end
+  local index = button:GetID()
+  local _, _, _, _, _, id = GetQuestItemInfo(kind, index)
+  local badge = catalog.items[id]
+  return badge and (not badge.suffix or MatchesItemRoll(badge, GetQuestItemLink(kind, index)))
+end
+
+local function ClearQuestRewardTags(module)
+  if not module.questRewardTags then return end
+  for _, tag in pairs(module.questRewardTags) do tag:Hide() end
+end
+
+local function RefreshQuestRewardTags(module)
+  if not module.showBadges then return end
+  local rewards = QuestInfoRewardsFrame
+  if QuestInfoFrame.questLog or QuestInfoFrame.rewardsFrame ~= rewards or not rewards:IsVisible() then
+    ClearQuestRewardTags(module)
+    return
+  end
+
+  local tags = module.questRewardTags
+  for _, button in ipairs(rewards.RewardButtons) do
+    local matches = MatchesQuestReward(button)
+    local tag = tags[button]
+    if matches and not tag then
+      tag = CreateItemBadge(button, button.Icon)
+      tag:SetScale(1.6)
+      tags[button] = tag
+    end
+    if tag then tag:SetShown(not not matches) end
+  end
+end
+
+local function AttachQuestRewardTags(module)
+  if not module.questRewardTags then
+    module.questRewardTags = {}
+    local function Refresh() RefreshQuestRewardTags(module) end
+    -- Quest templates capture the renderer; item data updates call it by its global name.
+    hooksecurefunc("QuestInfo_Display", Refresh)
+    hooksecurefunc("QuestInfo_ShowRewards", Refresh)
+  end
+  RefreshQuestRewardTags(module)
 end
 
 local function MatchesLiveBagSlot(module, bagID, slot)
   local badge = GetBadge(module, C_Container.GetContainerItemID(bagID, slot))
-  return badge and (not badge.suffix or MatchesBagRoll(badge, C_Container.GetContainerItemLink(bagID, slot)))
+  return badge and (not badge.suffix or MatchesItemRoll(badge, C_Container.GetContainerItemLink(bagID, slot)))
 end
 
 local function RefreshBlizzardBag(module, bag)
@@ -311,7 +404,7 @@ local function ConnectBaganator(module)
       end
       local info = button.BGR
       local badge = info and GetBadge(module, info.itemID)
-      SetBagTag(module, button, badge and MatchesBagRoll(badge, info.itemLink))
+      SetBagTag(module, button, badge and MatchesItemRoll(badge, info.itemLink))
     end
     local function Watch(details)
       local button = details.region
@@ -368,7 +461,10 @@ function Module:OnEnable()
   self.active = true
   self.merchantOpen = MerchantFrame and MerchantFrame:IsShown()
   self.showBadges = select(2, UnitClass("player")) == "DRUID"
-  if self.showBadges then EnableBagTags(self) end
+  if self.showBadges then
+    EnableBagTags(self)
+    AttachQuestRewardTags(self)
+  end
   Addon:RegisterChatCommand("fffbis", function(input)
     if not input or not input:match("^%s*[Tt][Ee][Ss][Tt]%s*$") then self:Open(); return end
     self.previewBadges = not self.previewBadges
@@ -394,6 +490,7 @@ function Module:OnDisable()
   self.merchantOpen = nil
   Addon:UnregisterChatCommand("fffbis")
   ClearBagTags(self)
+  ClearQuestRewardTags(self)
   if self.window then self.window:Hide() end
   if self.details then self.details:Hide() end
 end
@@ -792,8 +889,8 @@ local function CreateCard(module, index)
   icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
   card.icon = icon
   local divider = card:CreateTexture(nil, "BORDER")
-  divider:SetPoint("TOPLEFT", card, "TOP", -25, -8)
-  divider:SetPoint("BOTTOMLEFT", card, "BOTTOM", -25, 22)
+  divider:SetPoint("TOPLEFT", card, "TOP", -50, -8)
+  divider:SetPoint("BOTTOMLEFT", card, "BOTTOM", -50, 8)
   divider:SetWidth(1)
   divider:SetColorTexture(unpack(COLOR.border))
 
@@ -804,24 +901,26 @@ local function CreateCard(module, index)
   card.name = Text(card, 15, COLOR.title)
   card.name:SetPoint("TOPLEFT", CARD_ITEM_LEFT, -9)
   card.name:SetPoint("TOPRIGHT", divider, "TOPLEFT", -12, -1)
-  card.name:SetHeight(34)
+  card.name:SetHeight(49)
   card.name:SetJustifyV("TOP")
   card.name:SetWordWrap(true)
-  card.detail = Text(card, 11, COLOR.muted)
-  card.detail:SetPoint("BOTTOMLEFT", CARD_ITEM_LEFT, 22)
-  card.detail:SetHeight(13)
+  card.faction = Text(card, 11, COLOR.muted)
+  card.faction:SetPoint("BOTTOMLEFT", CARD_ITEM_LEFT, 8)
+  card.faction:SetHeight(13)
+  card.guideBadges = CreateGuideBadgeStrip(card)
+  card.guideBadges:SetPoint("TOPRIGHT", -CARD_RIGHT_PADDING, -8)
+  Paint(card.guideBadges, COLOR.panel)
   card.sourceTitle = Text(card, 12, COLOR.accent)
   card.sourceTitle:SetPoint("TOPLEFT", divider, "TOPRIGHT", 12, 0)
-  card.sourceTitle:SetPoint("TOPRIGHT", -CARD_RIGHT_PADDING, -8)
-  card.sourceTitle:SetWordWrap(false)
+  card.sourceTitle:SetPoint("TOPRIGHT", card.guideBadges, "TOPLEFT", -8, 0)
+  card.sourceTitle:SetWordWrap(true)
+  card.sourceTitle:SetMaxLines(2)
   card.source = Text(card, 11, COLOR.text)
-  card.source:SetPoint("TOPLEFT", divider, "TOPRIGHT", 12, -16)
-  card.source:SetPoint("TOPRIGHT", -CARD_RIGHT_PADDING, -24)
-  card.source:SetHeight(CARD_HEIGHT - 45)
+  card.source:SetPoint("TOPLEFT", card.sourceTitle, "BOTTOMLEFT", 0, -3)
+  card.source:SetPoint("TOPRIGHT", card.sourceTitle, "BOTTOMRIGHT", 0, -3)
+  card.source:SetPoint("BOTTOMLEFT", divider, "BOTTOMRIGHT", 12, 0)
   card.source:SetJustifyV("TOP")
   card.source:SetWordWrap(true)
-  card.guideBadges = CreateGuideBadgeStrip(card, content:GetWidth() - CARD_ITEM_LEFT - CARD_RIGHT_PADDING)
-  card.guideBadges:SetPoint("BOTTOMLEFT", CARD_ITEM_LEFT, 6)
 
   card:SetScript("OnEnter", function(self) module:ShowItemTooltip(self, self) end)
   card:SetScript("OnLeave", function() module:HideItemTooltip() end)
@@ -850,15 +949,35 @@ end
 function Module:ShowSlot(index)
   self:HideItemTooltip()
   if self.selected then SetSelected(self.slotButtons[self.selected], false) end
+  if self.selected ~= index then self.placement = 1 end
   self.selected = index
   SetSelected(self.slotButtons[index], true)
 
   local slot = Data.slots[index]
   self.heading:SetText(slot.label)
-  self.note:SetText(slot.note)
+  local view = self.guideView
+  local wowtbc = view == "wowtbcRank" or view == "realisticRank"
+  local split = wowtbc and SPLIT_SLOTS[slot.label]
+  for lane, button in ipairs(self.placementButtons) do
+    button:SetShown(not not split)
+    if split then
+      button.label:SetText(split .. " " .. lane)
+      SetSelected(button, lane == self.placement)
+    end
+  end
+  local note = slot.note
+  if wowtbc then
+    note = "# = guide order, not a DPS rank."
+    if slot.label == "1H Weapons" or slot.label == "2H Weapons" then
+      note = "# = position in WoWTBC's combined weapon list."
+    end
+  end
+  self.note:SetText(note)
   wipe(self.rows)
   self.content:SetWidth(self.list:GetWidth())
-  local entries = catalog.slots[index]
+  local entries = catalog.slots[index][view]
+  if wowtbc then entries = entries[self.placement] end
+  self.empty:SetShown(#entries == 0)
   for position, entry in ipairs(entries) do
     local card = self.cards[position]
     if not card then
@@ -873,11 +992,13 @@ function Module:ShowSlot(index)
     if entry.companion then instructions = instructions .. "\nPair with " .. entry.companion[2] end
     card.item, card.entry = item, entry
     card.name:SetText(item[2])
-    card.detail:SetText("Item " .. id .. (item.faction and ("  ·  " .. item.faction) or ""))
+    card.faction:SetText(item.faction or "")
     card.sourceTitle:SetText(acquisition.title)
     card.source:SetText(instructions)
-    SetGuideBadges(card.guideBadges, entry)
-    card.rank:SetText("|cff" .. (RANK_COLOR[entry.rank] or RANK_COLOR.Option) .. entry.rank .. "|r")
+    SetGuideBadges(card.guideBadges, entry, true)
+    local rank = entry.rank
+    if wowtbc then rank = entry.order[view][self.placement] == 1 and "BiS" or "Alt" end
+    card.rank:SetText("|cff" .. (RANK_COLOR[rank] or RANK_COLOR.Option) .. rank .. "|r")
     self.rows[id] = card
     ResolveItem(id, card)
     card:Show()
@@ -885,7 +1006,7 @@ function Module:ShowSlot(index)
   for position = #entries + 1, #self.cards do self.cards[position]:Hide() end
   self:RefreshEquipped()
 
-  local height = #entries * (CARD_HEIGHT + CARD_GAP) - CARD_GAP
+  local height = math.max(1, #entries * (CARD_HEIGHT + CARD_GAP) - CARD_GAP)
   self.content:SetHeight(height)
   UpdateScroll(self.scroll, height - self.list:GetHeight())
 end
@@ -917,6 +1038,52 @@ local function CreateSlotList(module, surface)
   module.nav = nav
 end
 
+local function ViewButton(parent, text, width, onClick)
+  local button, label = Action(parent, text, width, 20, 10, onClick)
+  button.label = label
+  button.selection = Paint(button, COLOR.selected, "ARTWORK")
+  local marker = button:CreateTexture(nil, "ARTWORK")
+  marker:SetPoint("BOTTOMLEFT", 1, 1)
+  marker:SetPoint("BOTTOMRIGHT", -1, 1)
+  marker:SetHeight(2)
+  marker:SetColorTexture(unpack(COLOR.accent))
+  button.marker = marker
+  return button
+end
+
+local function CreateGuideViews(module, body)
+  module.guideView = "all"
+  local views, x = {}, 0
+  for index = #GUIDE_VIEWS, 1, -1 do
+    local view = GUIDE_VIEWS[index]
+    local button = ViewButton(body, view.label, view.width, function()
+      local previous = module.guideView
+      if previous == view.key then return end
+      SetSelected(views[previous], false)
+      module.guideView = view.key
+      SetSelected(views[view.key], true)
+      module:ShowSlot(module.selected)
+    end)
+    button:SetPoint("TOPRIGHT", -x, 0)
+    views[view.key] = button
+    SetSelected(button, view.key == module.guideView)
+    x = x + view.width + 4
+  end
+
+  module.placementButtons = {}
+  for lane = 1, 2 do
+    local placement = lane
+    local button = ViewButton(body, nil, 58, function()
+      if module.placement == placement then return end
+      module.placement = placement
+      module:ShowSlot(module.selected)
+    end)
+    button:SetPoint("TOPRIGHT", (lane - 2) * 62, -26)
+    button:Hide()
+    module.placementButtons[lane] = button
+  end
+end
+
 local function CreateItemList(module, surface, nav)
   local body = CreateFrame("Frame", nil, surface)
   body:SetPoint("TOPLEFT", nav, "TOPRIGHT", 18, -11)
@@ -926,6 +1093,7 @@ local function CreateItemList(module, surface, nav)
   module.note = Text(body, 11, COLOR.text)
   module.note:SetPoint("TOPLEFT", 0, -25)
   module.note:SetPoint("TOPRIGHT", 0, -25)
+  CreateGuideViews(module, body)
   module.equipped = Text(body, 11, COLOR.muted)
   module.equipped:SetPoint("TOPLEFT", 0, -58)
   module.equipped:SetPoint("TOPRIGHT", 0, -58)
@@ -933,6 +1101,8 @@ local function CreateItemList(module, surface, nav)
   local list = CreateFrame("Frame", nil, body)
   list:SetPoint("TOPLEFT", 0, -88)
   list:SetPoint("BOTTOMRIGHT", -14, 0)
+  module.empty = Text(list, 13, COLOR.muted, "No picks for this slot in this guide.")
+  module.empty:SetPoint("TOPLEFT", 10, -12)
   local content = CreateFrame("Frame", nil, list)
   content:SetPoint("TOPLEFT")
   content:SetSize(1, 1)
@@ -962,12 +1132,7 @@ local function ApplyContentScale(module, percent)
   LayoutSlotList(module)
 
   local list, content = module.list, module.content
-  local width = list:GetWidth()
-  content:SetWidth(width)
-  for _, card in ipairs(module.cards) do
-    card.guideBadges:SetWidth(width - CARD_ITEM_LEFT - CARD_RIGHT_PADDING)
-    if card:IsShown() then SetGuideBadges(card.guideBadges, card.entry) end
-  end
+  content:SetWidth(list:GetWidth())
   UpdateScroll(module.scroll, content:GetHeight() - list:GetHeight(), module.scroll:GetValue())
 
   local details = module.details
@@ -1041,8 +1206,8 @@ local function BuildWindow(module)
     ("WoW Forever  ·  Wowhead / %s  ·  Patch %s  ·  Updated %s"):format(Data.author, Data.patch, Data.updated)
   ):SetPoint("TOPLEFT", 21, -39)
   Action(header, "×", 28, 28, 17, function() window:Hide() end):SetPoint("RIGHT", -16, 0)
-  Action(header, "Wowhead", 92, 28, 12, function() module.url:SetText(Data.guide) end):SetPoint("RIGHT", -150, 0)
-  Action(header, "WoWTBC.gg", 92, 28, 12, function() module.url:SetText(WoWTBC.guide) end):SetPoint("RIGHT", -52, 0)
+  Action(header, "Wowhead link", 92, 28, 12, function() module.url:SetText(Data.guide) end):SetPoint("RIGHT", -150, 0)
+  Action(header, "WoWTBC.gg link", 92, 28, 12, function() module.url:SetText(WoWTBC.guide) end):SetPoint("RIGHT", -52, 0)
 
   local footer = CreateFrame("Frame", nil, surface)
   footer:SetPoint("BOTTOMLEFT", 1, 1)
@@ -1050,7 +1215,7 @@ local function BuildWindow(module)
   footer:SetHeight(58)
   Paint(footer, COLOR.panel)
   Text(footer, 10, COLOR.accent, "ITEM / GUIDE URL"):SetPoint("TOPLEFT", 19, -7)
-  Text(footer, 10, COLOR.muted, "Click: route & URL · Shift-click: chat link"):SetPoint("TOP", 0, -7)
+  Text(footer, 10, COLOR.muted, "# = guide order · Shift-click: chat link"):SetPoint("TOP", 0, -7)
   CreateScaleControls(module, footer)
   local url = CreateFrame("EditBox", nil, footer)
   url:SetPoint("TOPLEFT", 19, -23)

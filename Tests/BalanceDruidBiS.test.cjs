@@ -215,7 +215,7 @@ try {
     local function uncolor(text) return (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
     local function region(parent)
       local frame = setters({parent = parent, scripts = {}, points = {}, children = {}, regions = {}, shown = true},
-        "Width Height FrameStrata FrameLevel HighlightTexture Texture Text Orientation ThumbTexture ClipsChildren Scale Spacing Movable Alpha Enabled")
+        "Width Height FrameStrata FrameLevel HighlightTexture Texture Text Orientation ThumbTexture ClipsChildren Scale Spacing Movable Alpha Enabled MaxLines")
       function frame:SetSize(width, height) self.Width, self.Height = width, height end
       function frame:SetPoint(point, target, relative, x, y)
         if type(target) ~= "table" then target, relative, x, y = self.parent, point, target, relative end
@@ -236,7 +236,12 @@ try {
           xs[from[1]], ys[from[2]] = (l + w * to[1]) * ratio + anchor[3], (b + h * to[2]) * ratio + anchor[4]
         end
         local l, w = extent(xs, self.Width)
-        local b, h = extent(ys, self.Height)
+        local height = self.Height
+        if not height and self.MaxLines then
+          local lines = math.max(1, math.ceil(self:GetStringWidth() / math.max(1, w)))
+          height = math.min(self.MaxLines, lines) * self.fontSize
+        end
+        local b, h = extent(ys, height)
         return l, b, w, h
       end
       function frame:GetLeft() return self:GetRect() end
@@ -365,12 +370,62 @@ try {
       return frame
     end
     function hooksecurefunc(object, key, callback)
+      if type(object) == "string" then object, key, callback = _G, object, key end
       local original = object[key]
       object[key] = function(...)
         original(...)
         callback(...)
       end
     end
+    QuestInfoRewardsFrame = CreateFrame("Frame", nil, UIParent)
+    QuestInfoRewardsFrame:SetSize(290, 110)
+    QuestInfoRewardsFrame:SetPoint("CENTER")
+    QuestInfoRewardsFrame.RewardButtons = {}
+    QuestInfoFrame = {rewardsFrame = QuestInfoRewardsFrame}
+    questRewards = {
+      {"choice", "item", 1, 21318, "Earth Warder's Gloves"},
+      {"reward", "item", 1, 226773, "Feralheart Cowl"},
+      {"choice", "currency", 1},
+    }
+    local function questReward(kind, index)
+      for _, reward in ipairs(questRewards) do
+        if reward[1] == kind and reward[2] == "item" and reward[3] == index then return reward end
+      end
+    end
+    function GetQuestItemInfo(kind, index)
+      local reward = questReward(kind, index)
+      if reward then return reward[5], nil, 1, nil, true, reward[4] end
+    end
+    function GetQuestItemLink(kind, index)
+      local reward = questReward(kind, index)
+      if reward and reward[5] then return MakeLink(reward[4], reward[5]) end
+    end
+    function QuestInfo_ShowRewards()
+      local buttons = QuestInfoRewardsFrame.RewardButtons
+      QuestInfoRewardsFrame:SetShown(#questRewards > 0)
+      for position, reward in ipairs(questRewards) do
+        local button = buttons[position]
+        if not button then
+          button = CreateFrame("Button", nil, QuestInfoRewardsFrame)
+          button:SetPoint("TOPLEFT", 0, (1 - position) * 36)
+          button:SetSize(137, 34)
+          button.Icon = button:CreateTexture()
+          button.Icon:SetPoint("LEFT")
+          button.Icon:SetSize(34, 34)
+          button.GetID = function(self) return self.id end
+          buttons[position] = button
+        end
+        button.type, button.objectType, button.id = table.unpack(reward, 1, 3)
+        button:Show()
+      end
+      for position = #questRewards + 1, #buttons do buttons[position]:Hide() end
+    end
+    local showTemplateRewards = QuestInfo_ShowRewards
+    function QuestInfo_Display(questLog)
+      QuestInfoFrame.questLog = questLog
+      showTemplateRewards()
+    end
+    QuestInfo_Display()
     local function mockBag(name, bagID)
       local bag = CreateFrame("Frame", name, UIParent)
       bag.items = {CreateFrame("Button", nil, bag)}
@@ -467,16 +522,55 @@ try {
       local tag = bagTag(button)
       return tag and tag:IsShown() and tag.label.Text:match("|c%x%x%x%x%x%x%x%x(.-)|r")
     end
-    local function expectCenteredTag(button)
-      local x, y, w, h = button:GetRect()
-      local tx, ty, tw, th = bagTag(button):GetRect()
-      assert(tx + tw / 2 == x + w / 2 and ty + th / 2 == y + h / 2, "BIS should be centered on the icon")
-      assert(tw < w and th < h / 3, "BIS should not fill the icon")
+    local function expectCenteredTag(button, anchor)
+      local icon = anchor or button
+      local tag = bagTag(button)
+      local x, y, w, h = icon:GetRect()
+      local tx, ty, tw, th = tag:GetRect()
+      local scale = tag:GetEffectiveScale() / icon:GetEffectiveScale()
+      assert(math.abs((tx + tw / 2) * scale - (x + w / 2)) < 0.01
+        and math.abs((ty + th / 2) * scale - (y + h / 2)) < 0.01, "BIS should be centered on the icon")
+      tw, th = tw * scale, th * scale
+      if anchor then
+        assert(tw >= w * 0.7 and tw < w and th >= h * 0.4 and th < h * 0.55,
+          "Quest reward badges must be easy to spot without obscuring most of the icon")
+      else
+        assert(tw < w and th < h / 3, "Bag badges should stay compact")
+      end
     end
     assert(bagLabel(defaultSlot) == "BIS", "Enabling BiS must label items in a bag already open")
     local redBorder = bagTag(defaultSlot).regions[1].rgba
     assert(redBorder[1] > 0.8 and redBorder[2] < 0.35 and redBorder[3] < 0.35)
     expectCenteredTag(defaultSlot)
+    local rewardButtons = QuestInfoRewardsFrame.RewardButtons
+    local choice, guaranteed, currency = table.unpack(rewardButtons)
+    assert(bagLabel(choice) == "BIS" and bagLabel(guaranteed) == "BIS" and not bagLabel(currency),
+      "An open quest must label guide choices and guaranteed items, not currencies sharing their index")
+    expectCenteredTag(choice, choice.Icon)
+    expectCenteredTag(guaranteed, guaranteed.Icon)
+    local rewardTag = bagTag(choice)
+    assert(table.concat(rewardTag.regions[1].rgba, ",") == table.concat(redBorder, ","), "Quest and bag badges should share their red border")
+    assert(not rewardTag.mouseClick and not rewardTag.mouseMotion and not rewardTag.vendorGuard,
+      "A quest badge must leave reward selection and hover alone")
+    QuestInfo_Display(true)
+    assert(not bagLabel(choice) and not bagLabel(guaranteed), "NPC badges must not bleed onto reused quest-log buttons")
+    questRewards = {{"choice", "item", 1, 123, "Unlisted item"}}
+    QuestInfo_Display()
+    assert(not bagLabel(choice) and not bagLabel(guaranteed), "Selecting a different quest must clear recycled and unused badges")
+    questRewards[1][4] = nil
+    QuestInfo_ShowRewards()
+    assert(not bagLabel(choice), "Missing item data must not be tagged")
+    questRewards[1][4], questRewards[1][5] = 21318, "Earth Warder's Gloves"
+    QuestInfo_ShowRewards()
+    assert(bagLabel(choice) == "BIS" and bagTag(choice) == rewardTag, "An item update must tag newly available data without adding another overlay")
+    questRewards[1][4], questRewards[1][5] = 10250, "Master's Hat of the Owl"
+    QuestInfo_ShowRewards()
+    assert(not bagLabel(choice), "Wrong random suffix must not be tagged")
+    questRewards[1][5] = "Master's Hat of Magic"
+    QuestInfo_ShowRewards()
+    assert(bagLabel(choice) == "BIS", "The recommended random suffix must be tagged")
+    questRewards[1][4], questRewards[1][5] = 21318, "Earth Warder's Gloves"
+    QuestInfo_Display()
     LoadMockBaganator()
     events.ADDON_LOADED(Module, "ADDON_LOADED", "Baganator")
     assert(bagLabel(BaganatorSlot) == "BIS", "Enabling BiS must label items already shown by Baganator")
@@ -548,6 +642,7 @@ try {
     expectClicksOnSlots("bag")
     merchant(true)
     expectClicksOnSlots("guard")
+    assert(bagLabel(choice) == "BIS" and not rewardTag.vendorGuard, "A vendor must not block reward selection")
     assert(tryClick(combinedSlot, "RightButton") == "guard")
     assert(tryClick(cachedBaganatorSlot, "RightButton") == "bag", "Cached items cannot be sold")
     setBagItem(0, 10250, "Master's Hat of the Owl")
@@ -614,14 +709,14 @@ try {
     local iconLeft = row(1).icon:GetRect()
     local _, nextBottom, _, nextHeight = row(2):GetRect()
     assert(iconLeft - cardLeft >= 10 and cardBottom - nextBottom - nextHeight >= 6, "Cards need internal padding and vertical gaps")
-    assert(row(1).icon:GetWidth() > 26 and row(1).icon:GetWidth() < 40 and row(1).name.fontSize > row(1).detail.fontSize)
+    assert(row(1).icon:GetWidth() > 26 and row(1).icon:GetWidth() < 40)
     local rankLeft, itemLeft, sourceLeft = row(1).rank:GetRect(), row(1).name:GetRect(), row(1).source:GetRect()
     local _, _, itemWidth = row(1).name:GetRect()
     local _, _, sourceWidth = row(1).source:GetRect()
     local _, _, cardWidth = row(1):GetRect()
     assert(rankLeft < iconLeft and iconLeft < itemLeft and itemLeft + itemWidth < sourceLeft)
-    assert(sourceLeft + sourceWidth < cardLeft + cardWidth and sourceWidth > itemWidth)
-    assert(has(row(1).rank.Text, "BiS") and row(1).name.Text == "Feralheart Cowl" and has(row(1).detail.Text, "226773"))
+    assert(sourceWidth > 0 and sourceLeft + sourceWidth < cardLeft + cardWidth)
+    assert(has(row(1).rank.Text, "BiS") and row(1).name.Text == "Feralheart Cowl")
     local function expectGuideBadges(panel, ...)
       local strip, texts, right, bottom = panel.guideBadges, {}, nil, nil
       local sx, sy, sw, sh = strip:GetRect()
@@ -636,25 +731,38 @@ try {
       end
       assert(table.concat(texts, " | ") == table.concat({...}, " | "), "Wrong badges: " .. table.concat(texts, ", "))
     end
-    expectGuideBadges(row(1), "Wowhead: BiS", "WoWTBC Pre-Raid: BiS")
+    expectGuideBadges(row(1), "Wowhead #1: BiS", "WoWTBC Pre-Raid #1: BiS")
     assert(has(row(2).rank.Text, "Great") and row(2).name.Text == "Spellweaver's Turban")
-    expectGuideBadges(row(2), "Wowhead: Great", "WoWTBC Pre-Raid: Alt", "WoWTBC Realistic: BiS")
+    expectGuideBadges(row(2), "Wowhead #2: Great", "WoWTBC Pre-Raid #2: Alt", "WoWTBC Realistic #1: BiS")
     local wowheadBadge, tbcBadge, realisticBadge = table.unpack(row(2).guideBadges.children)
     local function badgeColor(badge) return table.concat(badge.label.TextColor, ",") end
     assert(badgeColor(wowheadBadge) ~= badgeColor(tbcBadge), "Each guide needs its own color")
     assert(badgeColor(tbcBadge) == badgeColor(realisticBadge), "Both WoWTBC.gg lists should use the WoWTBC.gg color")
     local function expectCompactCardBadges(card)
-      local x, y, w, h = card.guideBadges:GetRect()
-      local _, itemBottom = card.detail:GetRect()
-      local _, sourceBottom = card.source:GetRect()
-      assert(y + h < math.min(itemBottom, sourceBottom), "Badges must sit below the item ID and acquisition text")
-      assert(itemBottom + card.detail:GetHeight() < select(2, card.name:GetRect()), "Item ID overlaps a wrapped item name")
-      for _, badge in ipairs(card.guideBadges.children) do
-        if badge:IsShown() then
+      local panel = card.guideBadges
+      local x, y, w, h = panel:GetRect()
+      local left, bottom, width, height = card:GetRect()
+      local sourceLeft, sourceBottom, sourceWidth, sourceHeight = card.source:GetRect()
+      local _, titleBottom = card.sourceTitle:GetRect()
+      local _, factionBottom = card.faction:GetRect()
+      assert(sourceLeft + sourceWidth < x and x + w < left + width, "Badge panel must sit to the right of acquisition text")
+      assert(y > bottom and y + h < bottom + height, "Badge panel extends outside the card")
+      assert(sourceBottom + sourceHeight < titleBottom and sourceHeight > 0, "Acquisition title overlaps the description")
+      if card.faction.Text ~= "" then
+        assert(factionBottom + card.faction:GetHeight() < select(2, card.name:GetRect()), "Faction overlaps a wrapped item name")
+      end
+      local rowBottom, widest = y + h, 0
+      for index = 1, 3 do
+        local badge = panel.badges[index]
+        if badge and badge:IsShown() then
           local bx, by, bw, bh = badge:GetRect()
-          assert(by == y and bh == h and bx >= x and bx + bw <= x + w, "Card badges must fit on one row")
+          assert(bx > x and bx + bw < x + w and by > y, "A badge overflows the panel")
+          assert(by + bh < rowBottom and rowBottom - by - bh <= 6, "Badges must form a tight vertical stack")
+          assert(bw >= badge.label:GetStringWidth(), "A badge label was truncated")
+          rowBottom, widest = by, math.max(widest, bw)
         end
       end
+      assert(rowBottom - y <= 6 and w - widest <= 12, "Badge panel must shrink to its visible labels")
     end
     expectCompactCardBadges(row(2))
     assert(has(row(3).rank.Text, "Good") and row(3).name.Text == "Master's Hat of Magic")
@@ -691,7 +799,7 @@ try {
     assert(has(details.body.Text, "|cffffcb78Saving the Best for Last|r")
       and has(details.body.Text, "|cff8ee4acWildheart Cowl|r") and has(details.body.Text, "|cff8ee4acWildheart Vest|r")
       and has(details.body.Text, "|cff90c7ffDarkmaster Gandling|r"))
-    expectGuideBadges(details, "Wowhead: BiS", "WoWTBC Pre-Raid: BiS")
+    expectGuideBadges(details, "Wowhead #1: BiS", "WoWTBC Pre-Raid #1: BiS")
     assert(not has(details.body.Text, "Wowhead:") and has(details.body.Text, "WoWTBC.gg source: Saving the Best for Last"))
     assert(has(row(1).source.Text, "Wildheart Cowl and Vest") and not has(row(1).source.Text, "Bracers"))
     shift = true
@@ -705,7 +813,7 @@ try {
     row(2):Fire("OnClick", "LeftButton")
     assert(details:IsShown() and has(details.name.Text, "Spellweaver's Turban")
       and has(details.body.Text, "General Drakkisath") and not has(details.body.Text, "Wildheart"))
-    expectGuideBadges(details, "Wowhead: Great", "WoWTBC Pre-Raid: Alt", "WoWTBC Realistic: BiS")
+    expectGuideBadges(details, "Wowhead #2: Great", "WoWTBC Pre-Raid #2: Alt", "WoWTBC Realistic #1: BiS")
     assert(details.guideBadges.badges[1]:GetHeight() < details.guideBadges:GetHeight(), "The narrow details panel should wrap three badges")
     local stripBottom = select(2, details.guideBadges:GetRect())
     local sourceBottom = select(2, details.source:GetRect())
@@ -724,9 +832,9 @@ try {
     local leftAfterDrag, _, widthAfterDrag = details:GetRect()
     assert(leftAfterDrag >= 0 and leftAfterDrag + widthAfterDrag < window:GetRect(),
       "Dragging BiS to the right edge should move the pop-out to the left")
-    assert(pressAction(window, "Wowhead"))
+    assert(pressAction(window, "Wowhead link"))
     assert(has(Module.url.Text, "/guide/classes/druid/balance/bis-gear"))
-    assert(pressAction(window, "WoWTBC.gg"))
+    assert(pressAction(window, "WoWTBC.gg link"))
     assert(Module.url.Text == "https://wowtbc.gg/warcraftforever/bis-list/balance-druid/")
     inventory.HeadSlot = MakeLink(10250, "Master's Hat of the Owl")
     events.PLAYER_EQUIPMENT_CHANGED(Module)
@@ -825,26 +933,26 @@ try {
     ShoppingTooltip2:SetHeight(100)
     pick("Neck")
     assert(row(1).name.Text == "Orb of the Darkmoon" and has(row(1).rank.Text, "BiS"))
-    expectGuideBadges(row(1), "Wowhead: BiS", "WoWTBC Pre-Raid: Alt")
+    expectGuideBadges(row(1), "Wowhead #1: BiS", "WoWTBC Pre-Raid #2: Alt")
     assert(row(2).name.Text == "Nacreous Shell Necklace" and has(row(2).rank.Text, "Great"),
       "Wowhead's rank must win when WoWTBC.gg disagrees")
-    expectGuideBadges(row(2), "Wowhead: Great", "WoWTBC Pre-Raid: BiS", "WoWTBC Realistic: BiS")
+    expectGuideBadges(row(2), "Wowhead #2: Great", "WoWTBC Pre-Raid #1: BiS", "WoWTBC Realistic #1: BiS")
     local shoulders = pick("Shoulders")
     assert(Module.heading.Text == "Shoulders" and shoulders.marker:IsShown() and not head.marker:IsShown())
     assert(colorOf(row(1)) == uncachedColor, "An uncached item should not inherit the reused card's previous color")
-    assert(has(row(4).source.Text, "Pair with Ironfeather Breastplate") and not has(row(4).detail.Text, "Item 15066"))
+    assert(has(row(4).source.Text, "Pair with Ironfeather Breastplate"))
     pick("Wrists")
     local wristguard = assert(Module.rows[18497])
-    expectGuideBadges(wristguard, "WoWTBC Pre-Raid: Alt", "WoWTBC Realistic: BiS")
+    expectGuideBadges(wristguard, "WoWTBC Pre-Raid #4: Alt", "WoWTBC Realistic #1: BiS")
     assert(has(wristguard.rank.Text, "BiS"))
     wristguard:Fire("OnClick", "LeftButton")
-    expectGuideBadges(details, "WoWTBC Pre-Raid: Alt", "WoWTBC Realistic: BiS")
+    expectGuideBadges(details, "WoWTBC Pre-Raid #4: Alt", "WoWTBC Realistic #1: BiS")
     assert(details.source.Text == "Dire Maul" and has(details.body.Text, "Trash drop"))
     pick("Head")
     local realisticOnly = assert(Module.rows[280072])
-    expectGuideBadges(realisticOnly, "WoWTBC Realistic: Alt")
+    expectGuideBadges(realisticOnly, "WoWTBC Realistic #9: Alt")
     realisticOnly:Fire("OnClick", "LeftButton")
-    expectGuideBadges(details, "WoWTBC Realistic: Alt")
+    expectGuideBadges(details, "WoWTBC Realistic #9: Alt")
     local left, bottom, _, height = details.guideBadges:GetRect()
     local bx, by, _, bh = details.guideBadges.badges[3]:GetRect()
     assert(bx == left and by == bottom and height == bh, "A lone badge should not leave gaps")
@@ -853,8 +961,8 @@ try {
     inventory.Finger0Slot = MakeLink(12543, "Songstone of Ironforge")
     inventory.Finger1Slot = MakeLink(22339, "Rune Band of Wizardry")
     events.PLAYER_EQUIPMENT_CHANGED(Module)
-    assert(has(row(1).detail.Text, "Alliance") and row(1).equippedLabel:IsShown())
-    assert(has(row(2).detail.Text, "Horde") and not row(2).equippedLabel:IsShown())
+    assert(row(1).faction.Text == "Alliance" and row(1).equippedLabel:IsShown())
+    assert(row(2).faction.Text == "Horde" and not row(2).equippedLabel:IsShown())
     assert(row(1).sourceTitle.Text == "Dungeon quest  ·  Blackrock Depths"
       and has(row(1).source.Text, "The Princess's Surprise: Moira")
       and has(row(1).source.Text, "Royal Historian Archesonus, Ironforge")
@@ -875,9 +983,10 @@ try {
     row(4):Fire("OnClick", "LeftButton")
     assert(has(details.body.Text, "|cff90c7ff75 Undermine Reals|r") and not details.scroll:IsShown())
     assert(has(row(4).sourceTitle.Text, "Booty Bay") and has(row(4).source.Text, "75 Undermine Reals"))
-    expectGuideBadges(row(4), "Wowhead: Great", "WoWTBC Pre-Raid: BiS", "WoWTBC Realistic: BiS")
+    expectGuideBadges(row(4), "Wowhead #2: Great", "WoWTBC Pre-Raid #–/1: BiS", "WoWTBC Realistic #–/1: BiS")
     assert(has(row(5).sourceTitle.Text, "PvP vendor") and has(row(5).source.Text, "Exalted with Stormpike Guard"))
     pick("Trinkets")
+    assert(row(1).faction.Text == "" and row(2).faction.Text == "", "Reused neutral cards must not keep faction labels")
     assert(has(row(1).source.Text, "125 Undermine Reals") and has(row(2).source.Text, "General Drakkisath's Demise"))
     inventory.MainHandSlot = MakeLink(20069, "Ironbark Staff")
     pick("1H Weapons")
@@ -920,6 +1029,83 @@ try {
     end
     for id in pairs(addonTable.BalanceDruidBiSWoWTBC.items) do
       assert(seen[id], "A WoWTBC.gg pick was missing from the list: " .. id)
+    end
+    do
+      local function press(label) assert(pressAction(window, label), "Missing guide control: " .. label) end
+      local function expectOrder(ids)
+        for i, id in ipairs(ids) do
+          assert(row(i):IsShown() and row(i).item[1] == id, ("Expected item %d at row %d"):format(id, i))
+        end
+        assert(not row(#ids + 1) or not row(#ids + 1):IsShown(), "The selected view leaked picks from another list")
+      end
+      pick("Hands")
+      local earthWarder = assert(Module.rows[21318])
+      expectGuideBadges(earthWarder, "WoWTBC Pre-Raid #5: Alt", "WoWTBC Realistic #3: Alt")
+      earthWarder:Fire("OnClick", "LeftButton")
+      expectGuideBadges(details, "WoWTBC Pre-Raid #5: Alt", "WoWTBC Realistic #3: Alt")
+      press("WoWTBC Pre-Raid")
+      assert(Module.heading.Text == "Hands" and row(5).item[1] == 21318)
+      press("WoWTBC Realistic")
+      assert(row(3).item[1] == 21318 and has(row(1).rank.Text, "BiS") and not Module.rows[226777])
+      press("Wowhead")
+      expectOrder({226777, 13258, 13253, 10251})
+      press("All guides")
+      assert(row(1).item[1] == 226777 and row(7).item[1] == 21318)
+
+      press("Wowhead")
+      for _, slot in ipairs(addonTable.BalanceDruidBiSData.slots) do
+        pick(slot.label)
+        local ids = {}
+        for _, guideRow in ipairs(slot.rows) do
+          for _, item in ipairs(guideRow[3]) do ids[#ids + 1] = item[1] end
+        end
+        expectOrder(ids)
+      end
+      pick("Rings")
+      expectGuideBadges(row(1), "Wowhead #1: BiS", "WoWTBC Pre-Raid #2/2: Alt", "WoWTBC Realistic #2/2: Alt")
+      expectGuideBadges(row(2), "Wowhead #1: BiS", "WoWTBC Pre-Raid #3/3: Alt", "WoWTBC Realistic #3/3: Alt")
+      assert(not pressAction(window, "Ring 2"), "Wowhead has one Rings view")
+
+      local labels = {head = "Head", neck = "Neck", shoulder = "Shoulders", back = "Back", chest = "Chest",
+        wrist = "Wrists", hands = "Hands", waist = "Waist", legs = "Legs", feet = "Feet",
+        ["finger 1"] = "Rings", ["finger 2"] = "Rings", ["trinket 1"] = "Trinkets", ["trinket 2"] = "Trinkets",
+        ["off hand"] = "Offhands", ranged = "Idols"}
+      local source = addonTable.BalanceDruidBiSWoWTBC
+      for mode, name in ipairs({"WoWTBC Pre-Raid", "WoWTBC Realistic"}) do
+        press(name)
+        for _, group in ipairs(source.lists[mode]) do
+          local slot = group[1]
+          if slot == "weapon" then
+            local oneHanded, twoHanded = {}, {}
+            for i = 2, #group do
+              local id = group[i]
+              local ids = source.items[id].twoHanded and twoHanded or oneHanded
+              ids[#ids + 1] = id
+            end
+            pick("1H Weapons")
+            expectOrder(oneHanded)
+            pick("2H Weapons")
+            expectOrder(twoHanded)
+            assert(has(row(1).rank.Text, "Alt"), "Splitting weapons must not relabel an alternative as BiS")
+          else
+            pick(labels[slot])
+            local lane = slot:match(" (%d)$")
+            if lane then press((labels[slot] == "Rings" and "Ring " or "Trinket ") .. lane) end
+            expectOrder({table.unpack(group, 2)})
+            assert(has(row(1).rank.Text, "BiS"))
+          end
+        end
+      end
+
+      press("All guides")
+      for _ = 1, 4 do press("+") end
+      for _, slot in ipairs({"Hands", "Rings", "Trinkets"}) do
+        pick(slot)
+        for _, card in ipairs(Module.cards) do
+          if card:IsShown() then expectCompactCardBadges(card) end
+        end
+      end
+      press("120%")
     end
     pick("2H Weapons")
     assert(row(1):IsVisible() and not row(12):IsVisible())
@@ -1044,6 +1230,8 @@ try {
     Module:OnDisable()
     expectDefaultLabels(false)
     assert(not bagLabel(combinedSlot))
+    QuestInfo_ShowRewards()
+    assert(not bagLabel(choice), "Disabling the module must clear an open quest and keep later renders untagged")
     defaultBag:UpdateItems()
     expectDefaultLabels(false)
     assert(not window:IsShown() and not details:IsShown() and not chats.fffbis)
@@ -1052,6 +1240,7 @@ try {
     Module:OnEnable()
     expectDefaultLabels("BIS")
     assert(bagLabel(combinedSlot) == "BIS")
+    assert(bagLabel(choice) == "BIS" and bagTag(choice) == rewardTag, "Re-enabling must refresh an open quest without adding an overlay")
     chats.fffbis()
     assert(window:IsShown() and has(row(1).name.Text, "Ironbark Staff"))
     assert(Hover(GameTooltip, 226773, "Feralheart Cowl") == cowlWarning)
@@ -1060,6 +1249,8 @@ try {
     Module:OnEnable()
     expectDefaultLabels(false)
     assert(not bagLabel(combinedSlot))
+    QuestInfo_Display()
+    assert(not bagLabel(choice), "Real guide labels should stay off an open quest on a non-druid")
     chats.fffbis()
     assert(window:IsShown() and Hover(GameTooltip, 226773, "Feralheart Cowl") == "")
     Module.window:Hide()
@@ -1164,7 +1355,7 @@ try {
     window:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 0, 0)
     assert(RouteScreenRect() ~= x, "Docking must persist after reload")
   `, "reopen the docked route after reload");
-  console.log("Balance Druid BiS: comparison tooltip placement, content scaling, guide badges, and bag protection passed in Fengari.");
+  console.log("Balance Druid BiS: guide views, comparison tooltips, content scaling, bag protection, and quest reward badges passed in Fengari.");
   if (args.length) {
     const snapshot = fs.readFileSync(args[1] === "-" ? 0 : args[1], "utf8");
     (args[0] === "--guide" ? guideAudit : wowtbcAudit)(snapshot);

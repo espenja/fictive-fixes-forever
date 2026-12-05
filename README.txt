@@ -241,15 +241,21 @@ footer to adjust the contents from 80% to 120% without resizing either window.
 Click the percentage to reset to 100%. The setting also applies to How to Get
 It and is saved per character.
 
-Click a gear slot on the left to see both guides' picks and what you have equipped.
-Wowhead picks come first and keep
-their Wowhead rank. WoWTBC.gg adds every Pre-Raid and Realistic BiS pick and
-expanded alternative. Shared items appear once, with red Wowhead badges and
-blue WoWTBC badges on the cards and in How to Get It. WoWTBC's Pre-Raid and
-Realistic lists have separate badges. Alt means a backup pick for that list;
-the Realistic list is intended to leave out epics and BoE world drops. A pick
-can be an Alternative in one list and BiS in the other.
+Click a gear slot on the left. All guides keeps Wowhead's order and ranks
+first, then adds WoWTBC.gg's Pre-Raid and Realistic picks. Choose Wowhead,
+WoWTBC Pre-Raid, or WoWTBC Realistic above the cards to see that list alone
+in its published order. WoWTBC views have Ring 1/2 and Trinket 1/2 switches;
+one- and two-handed weapons keep their numbers from WoWTBC's combined list.
+Shared picks appear once in All guides. The red Wowhead and blue WoWTBC badges
+show each item's guide position in a compact stack to the right of its source
+on gear cards, and in How to Get It. Wowhead items on the same guide row share
+its number and keep their original rank.
+WoWTBC numbers show source order, not a DPS rank. For rings and trinkets,
+#2/3 means second for slot 1 and third for slot 2; a dash means not listed.
+Alt means a backup pick for that list. The Realistic list is intended to leave
+out epics and BoE world drops. A pick can be Alt in one list and BiS in another.
 WoWTBC.gg-only items show BiS or Alt on the left. Faction variants are labeled.
+Item IDs aren't shown on the cards; click an item to get its Wowhead URL.
 Scroll the cards to see more picks; the right column shows where to get them.
 The two Blackrock Depths ring quests also name each faction's chain starter.
 Hover over a card to see its tooltip at the left edge of the BiS window.
@@ -271,9 +277,11 @@ Click the URL field and press Ctrl+A, Ctrl+C to copy the link.
 Shift-click inserts the WoW item link into an open chat input when cached.
 For "of Magic" picks, the ID and URL identify the base item. The hover and
 chat link show the base item unless you have the recommended roll equipped.
-On a druid, listed gear gets a small red-bordered BIS badge centered on its
-icon in Blizzard bags and Baganator. The badge marks all guide picks, including
-alternatives from either guide. Hover to see the guide ranks, slot, and warning.
+On a druid, listed gear gets a red-bordered BIS badge centered on its icon in
+Blizzard bags, Baganator, and Blizzard's NPC quest window. The badge marks all
+guide picks, including alternatives from either guide. It stays small in bags
+and is larger on selectable and guaranteed quest rewards, without changing
+how you choose a reward. Hover to see the guide ranks, slot, and warning.
 Only matching "of Magic" rolls are tagged. The badge does not use a corner slot.
 While a vendor is open, mouse clicks on tagged items in your live bags are
 blocked so you can't right-click to sell or pick them up to drag to the vendor.
@@ -283,7 +291,7 @@ On any class, run /fffbis test to try the badge, warning, and vendor click guard
 with Mageweave Cloth, Gothic Shield of Strength, or Heart of Fire. These are not
 guide items. Run the same command again or reload to turn the preview off.
 
-Use the Wowhead or WoWTBC.gg button to copy that guide's link. Only Pre-Raid
+Use the Wowhead link or WoWTBC.gg link button to fill the URL field. Only Pre-Raid
 gear is included, not enchants or the separate lower-level gear lists. See
 Automated validation below to audit the two snapshots.
 
@@ -359,6 +367,9 @@ Manual validation
     should follow the active backpack and disappear when hidden/disabled.
 17. Show/hide Baganator's attached bag slots: the bar should leave room for them.
     Collapse/expand and reopen bags: results should remain without recalculation.
+18. On a druid, open Winterfall Activity at the quest NPC. Earth Warder's
+    Gloves should show BIS on the icon. Hover and select rewards normally;
+    open an unrelated quest and check that its reward icons aren't tagged.
 
 Settings rendering and client-specific behavior require verification in WoW.
 
