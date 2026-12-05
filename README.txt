@@ -288,6 +288,11 @@ You don't need to open the quest first. Prerequisite quests aren't marked unless
 they give a guide reward themselves.
 On the map, the badge sits below the quest marker. Questie shows a red
 `[BIS]` at the start of the title so it stays visible on narrow trackers.
+On a druid, a large gold notice near the top of the screen names a matching reward
+when you accept its quest, and names the guide item you actually claim at
+turn-in or loot yourself. The BiS window can stay closed. Party members' loot
+and test items don't trigger notices.
+Each notice plays WoW's loot chime through the sound effects channel.
 Only matching "of Magic" rolls are tagged. The badge does not use a corner slot.
 While a vendor is open, mouse clicks on tagged items in your live bags are
 blocked so you can't right-click to sell or pick them up to drag to the vendor.
@@ -382,6 +387,11 @@ Manual validation
     the log and check that compact rows still leave room for the badge. Track
     the quest in Blizzard's tracker, then in Questie, where `[BIS]` should
     appear before the title. Track an unrelated quest; it should not be tagged.
+20. After /reload, accept a quest with a guide reward on a druid. Check that
+    a BIS quest notice names the quest and reward. At turn-in, claim the
+    tagged item and check for a single large notice and loot chime. On a different
+    quest, choose a non-guide reward; there should be no claim notice. Check
+    that guide items you loot still alert, but a party member's loot doesn't.
 
 Settings rendering and client-specific behavior require verification in WoW.
 

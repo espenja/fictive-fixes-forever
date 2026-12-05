@@ -358,6 +358,12 @@ try {
       ShoppingTooltip2:Hide()
       TooltipComparisonManager.tooltip = nil
     end)
+    SOUNDKIT = {UI_EPICLOOT_TOAST = 1}
+    soundCount = 0
+    function PlaySound(kit, channel)
+      assert(kit == SOUNDKIT.UI_EPICLOOT_TOAST and channel == "SFX", "Use the WoW loot chime and respect the sound-effects settings")
+      soundCount = soundCount + 1
+    end
     function CreateFrame(kind, name, parent)
       local frame = region(parent)
       if kind == "EditBox" then
@@ -366,6 +372,17 @@ try {
             "EditBox:SetFont requires a font file, height, and flags")
           self.fontSize = size
         end
+      elseif kind == "MessageFrame" then
+        screenNoticeFrame = frame
+        frame.SetFading, frame.SetTimeVisible, frame.SetFadeDuration = noop, noop, noop
+        frame.SetInsertMode = noop
+        function frame:AddMessage(text)
+          assert(self:IsVisible(), "BiS notices must appear on screen")
+          assert(self.fontSize >= 30, "BiS notices must use large text")
+          screenNotices[#screenNotices + 1] = text
+          self.lastMessage = text
+        end
+        function frame:Clear() self.lastMessage = nil end
       end
       if parent then parent.children[#parent.children + 1] = frame end
       if name then _G[name] = frame end
@@ -490,6 +507,17 @@ try {
       [9003] = {choices = {{123, "Unlisted item"}}},
       [9004] = {choices = {false, {10250, "Master's Hat of the Owl"}}},
     }
+    local questTitles = {[9001] = "Winterfall Activity", [9002] = "Feralheart Quest", [9004] = "Random Roll Quest"}
+    questLoadRequests = {}
+    C_QuestLog = {
+      GetTitleForQuestID = function(id) return questTitles[id] end,
+      RequestLoadQuestByID = function(id) questLoadRequests[id] = true end,
+    }
+    screenNotices = {}
+    LOOT_ITEM_SELF = "You receive loot: %s"
+    LOOT_ITEM_SELF_MULTIPLE = "You receive loot: %sx%d"
+    LOOT_ITEM_PUSHED_SELF = "You receive item: %s"
+    LOOT_ITEM_BONUS_ROLL_SELF_MULTIPLE = "[Bonus + loot] %2$d × %1$s."
     function HaveQuestData(questID) return questTitleData[questID] and not questTitleData[questID].pending end
     function GetNumQuestLogChoices(questID, includeCurrencies)
       assert(includeCurrencies and questTitleData[questID], "Query the reward choices of the unopened quest by ID")
@@ -748,6 +776,102 @@ try {
         "Disabling BiS must clear title badges on all three surfaces")
       Module:OnEnable()
       assert(bagLabel(questTitle) == "BIS" and bagLabel(nativeTitle) == "BIS" and questieHasBadge())
+    end
+    do
+      local function fire(event, ...)
+        events[event](Module, event, ...)
+      end
+      assert(not Module.window and #screenNotices == 0, "Loading or refreshing badges must not send a quest notice")
+      fire("QUEST_ACCEPTED", 9003)
+      fire("QUEST_ACCEPTED", 9001)
+      RunQuestTimers()
+      assert(#screenNotices == 1 and has(screenNotices[1], "Winterfall Activity") and has(screenNotices[1], "Earth Warder's Gloves"),
+        "Only accepting the quest with a guide choice should show a notice, naming the quest and reward")
+      fire("QUEST_LOG_UPDATE")
+      fire("QUEST_DATA_LOAD_RESULT", 9001, true)
+      RunQuestTimers()
+      assert(#screenNotices == 1, "Repeated quest data events must not announce an accepted quest twice")
+
+      questTitleData[9002].pending = true
+      fire("QUEST_ACCEPTED", 9002)
+      RunQuestTimers()
+      assert(#screenNotices == 1 and questLoadRequests[9002], "Request uncached quest data without guessing at its rewards")
+      questTitleData[9002].pending = false
+      fire("QUEST_DATA_LOAD_RESULT", 9002, true)
+      RunQuestTimers()
+      assert(#screenNotices == 2 and has(screenNotices[2], "Feralheart Quest") and has(screenNotices[2], "Feralheart Cowl"),
+        "Announce the guaranteed reward once its quest data is ready")
+
+      questTitleData[9004].choices[2][2] = "Master's Hat of the Owl"
+      fire("QUEST_ACCEPTED", 9004)
+      RunQuestTimers()
+      assert(#screenNotices == 2, "A quest reward with the wrong suffix must not announce")
+      questTitleData[9004].choices[2][2] = nil
+      fire("QUEST_ACCEPTED", 9004)
+      RunQuestTimers()
+      assert(#screenNotices == 2, "Wait for an uncached quest reward roll")
+      questTitleData[9004].choices[2][2] = "Master's Hat of Magic"
+      fire("GET_ITEM_INFO_RECEIVED", 10250, true)
+      RunQuestTimers()
+      assert(#screenNotices == 3 and has(screenNotices[3], "Master's Hat of Magic"), "Announce the guide roll when the link loads")
+
+      for _, cancel in ipairs({"QUEST_REMOVED", "QUEST_DATA_LOAD_RESULT"}) do
+        questTitleData[9002].pending = true
+        fire("QUEST_ACCEPTED", 9002)
+        RunQuestTimers()
+        fire(cancel, 9002, false)
+        questTitleData[9002].pending = false
+        fire("QUEST_LOG_UPDATE")
+        RunQuestTimers()
+        assert(#screenNotices == 3, "Removed quests and failed data loads must not produce stale notices")
+      end
+
+      local cowl = MakeLink(226773, "Feralheart Cowl")
+      local magic = MakeLink(10250, "Master's Hat of Magic")
+      fire("CHAT_MSG_LOOT", "Party member receives loot: " .. cowl)
+      fire("CHAT_MSG_LOOT", "You create: " .. cowl .. ".")
+      fire("CHAT_MSG_LOOT", LOOT_ITEM_SELF:format(MakeLink(10250, "Master's Hat of the Owl")))
+      fire("CHAT_MSG_LOOT", LOOT_ITEM_SELF:format(MakeLink(4338, "Mageweave Cloth")))
+      RunQuestTimers()
+      assert(#screenNotices == 3, "Only personal loot of a matching guide item should alert")
+      fire("CHAT_MSG_LOOT", LOOT_ITEM_SELF:format(cowl))
+      fire("CHAT_MSG_LOOT", LOOT_ITEM_SELF_MULTIPLE:format(magic, 2))
+      fire("CHAT_MSG_LOOT", "[Bonus + loot] 3 × " .. cowl .. ".")
+      fire("CHAT_MSG_LOOT", LOOT_ITEM_PUSHED_SELF:format(cowl))
+      RunQuestTimers()
+      assert(#screenNotices == 7 and screenNotices[4] == "BIS loot: Feralheart Cowl"
+        and screenNotices[5] == "BIS loot: Master's Hat of Magic" and screenNotices[6] == screenNotices[4]
+        and screenNotices[7] == screenNotices[4], "Single, stacked, localized and delivered loot notices should show the item name once")
+
+      local gloves = MakeLink(21318, "Earth Warder's Gloves")
+      local glovesChat = LOOT_ITEM_PUSHED_SELF:format(gloves:gsub("|cffffffff", "|cnIQ2:")) .. "."
+      fire("CHAT_MSG_LOOT", glovesChat)
+      RunQuestTimers()
+      assert(#screenNotices == 8 and has(screenNotices[8], "Earth Warder's Gloves"),
+        "The turn-in's punctuated self-receipt still alerts if only chat is delivered")
+      fire("QUEST_LOOT_RECEIVED", 9001, MakeLink(123, "Unlisted choice"), 1)
+      fire("QUEST_LOOT_RECEIVED", 9004, MakeLink(10250, "Master's Hat of the Owl"), 1)
+      RunQuestTimers()
+      assert(#screenNotices == 8, "The item granted, not an available choice or a different roll, determines the alert")
+      fire("QUEST_LOOT_RECEIVED", 9001, gloves, 1)
+      RunQuestTimers()
+      local rewardNotice = "BIS quest reward: Earth Warder's Gloves"
+      assert(#screenNotices == 9 and screenNotices[9] == rewardNotice, "Receiving the chosen quest reward must alert without loot chat")
+      fire("CHAT_MSG_LOOT", glovesChat)
+      fire("QUEST_LOOT_RECEIVED", 9001, gloves, 1)
+      fire("QUEST_LOOT_RECEIVED", 9002, cowl, 1)
+      fire("CHAT_MSG_LOOT", LOOT_ITEM_PUSHED_SELF:format(cowl))
+      fire("CHAT_MSG_LOOT", LOOT_ITEM_SELF:format(cowl))
+      RunQuestTimers()
+      assert(#screenNotices == 12 and screenNotices[10] == rewardNotice
+        and screenNotices[11] == "BIS quest reward: Feralheart Cowl" and screenNotices[12] == "BIS loot: Feralheart Cowl",
+        "Coalesce the two event orders without suppressing a second acquisition of the same item")
+      fire("QUEST_LOOT_RECEIVED", 9001, gloves, 1)
+      Module:OnDisable()
+      Module:OnEnable()
+      RunQuestTimers()
+      assert(#screenNotices == 12 and soundCount == #screenNotices and not screenNoticeFrame.lastMessage,
+        "Play one chime per visible notice, not for deduplicated loot or notices canceled when BiS is disabled")
     end
     local function expectCenteredTag(button, anchor)
       local icon = anchor or button
@@ -1613,7 +1737,7 @@ try {
     window:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 0, 0)
     assert(RouteScreenRect() ~= x, "Docking must persist after reload")
   `, "reopen the docked route after reload");
-  console.log("Balance Druid BiS: guide UI, bag protection, quest rewards, and quest list and tracker badges passed in Fengari.");
+  console.log("Balance Druid BiS: guide UI, bag protection, quest badges, and quest and loot notices passed in Fengari.");
   if (args.length) {
     const snapshot = fs.readFileSync(args[1] === "-" ? 0 : args[1], "utf8");
     (args[0] === "--guide" ? guideAudit : wowtbcAudit)(snapshot);
