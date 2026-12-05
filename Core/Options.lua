@@ -75,7 +75,7 @@ end
 function Addon:CreateMinimapButton()
   -- MBB discovers named, clickable children of Minimap and manages their placement.
   local button = CreateFrame("Button", "FictiveFixesForeverMinimapButton", Minimap)
-  local bis = self:GetModule("BalanceDruidBiS")
+  local bis = self:GetModule("BiS")
   button:SetSize(31, 31)
   button:SetPoint("BOTTOMLEFT", Minimap, "BOTTOMLEFT", 7, 7)
   button:SetFrameStrata("MEDIUM")
@@ -110,7 +110,7 @@ function Addon:CreateMinimapButton()
     GameTooltip:SetText(addonName)
     GameTooltip:AddLine("Left-click to open settings.", 1, 1, 1)
     if bis.active then
-      GameTooltip:AddLine("Right-click to open Balance Druid BiS.", 1, 1, 1)
+      GameTooltip:AddLine("Right-click to open Best in Slot.", 1, 1, 1)
     end
     GameTooltip:Show()
   end)

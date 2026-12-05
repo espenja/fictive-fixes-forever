@@ -24,6 +24,10 @@ local defaults = {
 
 function Addon:OnInitialize()
   self.db = LibStub("AceDB-3.0"):New("FictiveFixesForeverDB", defaults, true)
+  local char = self.db.char
+  char.bisContentScale = char.bisContentScale or char.balanceDruidBiSContentScale
+  char.bisDetailsPosition = char.bisDetailsPosition or char.balanceDruidBiSDetailsPosition
+  char.balanceDruidBiSContentScale, char.balanceDruidBiSDetailsPosition = nil, nil
   self.db.RegisterCallback(self, "OnProfileChanged", "ApplyModuleStates")
   self.db.RegisterCallback(self, "OnProfileCopied", "ApplyModuleStates")
   self.db.RegisterCallback(self, "OnProfileReset", "ApplyModuleStates")
@@ -36,8 +40,14 @@ function Addon:OnInitialize()
 end
 
 function Addon:ApplyModuleStates()
+  local modules = self.db.profile.modules
+  local legacy = rawget(modules, "BalanceDruidBiS")
+  if legacy ~= nil then
+    if rawget(modules, "BiS") == nil then modules.BiS = legacy end
+    modules.BalanceDruidBiS = nil
+  end
   for name, module in self:IterateModules() do
-    local enabled = self.db.profile.modules[name]
+    local enabled = modules[name]
     if not self:IsEnabled() then
       module:SetEnabledState(enabled)
     elseif enabled then

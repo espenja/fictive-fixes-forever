@@ -2,7 +2,7 @@ local _, addonTable = ...
 
 -- Published WoWTBC.gg page-data: Pre-Raid and its Realistic toggle.
 -- The first item in each placement is BiS; the rest are the expandable alternatives.
-addonTable.BalanceDruidBiSWoWTBC = {
+addonTable.BiSGuides["druid-balance"].wowtbc = {
   guide = "https://wowtbc.gg/warcraftforever/bis-list/balance-druid/",
   items = {
     [2243] = {"Hand of Edward the Odd", "World drop"},

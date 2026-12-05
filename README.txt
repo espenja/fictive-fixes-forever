@@ -233,11 +233,15 @@ its original prices and scan time; always verify the current listing before
 shopping. Purchases happen manually in another addon: Gear Deals does not
 send auction searches, place bids, buy items, or push items to other addons.
 
-Balance Druid BiS (WoW Forever)
--------------------------------
+Best in Slot (WoW Forever)
+--------------------------
 Use /fffbis, right-click the FictiveFixesForever minimap gear, or open it from
-/fff > Modules > Balance Druid BiS. Use − and + beside Content scale in the
-footer to adjust the contents from 80% to 120% without resizing either window.
+/fff > Modules > Best in Slot. Use Class / Spec to choose among installed
+guides. Balance Druid is the only bundled guide. Choosing a guide for your own
+class saves that spec for this character and tracks its gear; browsing another
+class leaves your tracked gear unchanged. The header shows what is tracked.
+Use − and + beside Content scale in the footer to adjust the contents from
+80% to 120% without resizing either window.
 Click the percentage to reset to 100%. The setting also applies to How to Get
 It and is saved per character.
 
@@ -277,9 +281,9 @@ Click the URL field and press Ctrl+A, Ctrl+C to copy the link.
 Shift-click inserts the WoW item link into an open chat input when cached.
 For "of Magic" picks, the ID and URL identify the base item. The hover and
 chat link show the base item unless you have the recommended roll equipped.
-On a druid, listed gear gets a red-bordered BIS badge centered on its icon in
-Blizzard bags, Baganator, and Blizzard's quest windows. The badge marks all
-guide picks, including alternatives from either guide. It stays small in bags
+Gear in your tracked guide gets a red-bordered BIS badge centered on its icon
+in Blizzard bags, Baganator, and Blizzard's quest windows. The badge marks all
+picks in the tracked guide pack, including alternatives. It stays small in bags
 and is larger on selectable and guaranteed rewards at the NPC and in the quest
 log. Hover to see the guide ranks, slot, and warning.
 The map's quest list, Blizzard's objective tracker, and Questie's tracker also
@@ -288,10 +292,10 @@ You don't need to open the quest first. Prerequisite quests aren't marked unless
 they give a guide reward themselves.
 On the map, the badge sits below the quest marker. Questie shows a red
 `[BIS]` at the start of the title so it stays visible on narrow trackers.
-On a druid, a large gold notice near the top of the screen names a matching reward
-when you accept its quest, and names the guide item you actually claim at
-turn-in or loot yourself. The BiS window can stay closed. Party members' loot
-and test items don't trigger notices.
+For your tracked spec, a large gold notice near the top of the screen names a
+matching reward when you accept its quest, and names the guide item you actually
+claim at turn-in or loot yourself. The BiS window can stay closed. Party members'
+loot and test items don't trigger notices.
 Each notice plays WoW's loot chime through the sound effects channel.
 Only matching "of Magic" rolls are tagged. The badge does not use a corner slot.
 While a vendor is open, mouse clicks on tagged items in your live bags are
@@ -302,9 +306,10 @@ On any class, run /fffbis test to try the badge, warning, and vendor click guard
 with Mageweave Cloth, Gothic Shield of Strength, or Heart of Fire. These are not
 guide items. Run the same command again or reload to turn the preview off.
 
-Use the Wowhead link or WoWTBC.gg link button to fill the URL field. Only Pre-Raid
-gear is included, not enchants or the separate lower-level gear lists. See
-Automated validation below to audit the two snapshots.
+Use an available source link button to fill the URL field. Only Pre-Raid gear
+is included, not enchants or the separate lower-level gear lists. See
+BiSGuideImport.md for the Balance Druid evidence, source audits, and the
+procedure for adding a guide for another class or spec.
 
 Adding a feature
 ----------------
@@ -392,6 +397,10 @@ Manual validation
     tagged item and check for a single large notice and loot chime. On a different
     quest, choose a non-guide reward; there should be no claim notice. Check
     that guide items you loot still alert, but a party member's loot doesn't.
+21. Open Class / Spec at 120% content scale. Confirm the menu shows Druid >
+    Balance, both guide links are visible, and the header says Tracking:
+    Balance Druid. On a non-druid, check that Balance can be browsed without
+    enabling its bag badges, quest notices, or vendor protection.
 
 Settings rendering and client-specific behavior require verification in WoW.
 

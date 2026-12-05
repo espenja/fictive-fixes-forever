@@ -7,7 +7,8 @@
   <Script file="MBBButtonScale.lua"/>
   <Script file="GatherTracking.lua"/>
   <Script file="WellRestedQuestGuard.lua"/>
+  <Script file="BiSGuides.lua"/>
   <Script file="BalanceDruidBiSData.lua"/>
   <Script file="BalanceDruidBiSWoWTBC.lua"/>
-  <Script file="BalanceDruidBiS.lua"/>
+  <Script file="BiS.lua"/>
 </Ui>

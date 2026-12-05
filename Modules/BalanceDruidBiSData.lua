@@ -2,10 +2,7 @@ local _, addonTable = ...
 
 -- Acquisition notes supplement the guide's original source cells below.
 local acquisition = {}
-local DETAIL_COLOR = {quest = "ffffcb78", item = "ff8ee4ac", key = "ff90c7ff"}
-local function Highlight(kind, text)
-  return "|c" .. DETAIL_COLOR[kind] .. text .. "|r"
-end
+local Highlight = addonTable.BiSHighlight
 local function Quest(text) return Highlight("quest", text) end
 local function Item(text) return Highlight("item", text) end
 local function Key(text) return Highlight("key", text) end
@@ -152,14 +149,13 @@ Source("PvP vendor", "Darkspear Islands reputation",
   Key("Theramore Expeditionary Force Revered") .. ".\nBuy from " .. Key("Bryanna Embreeze") .. ", Northwatch Hold (the Barrens).", 271928)
 
 -- Pre-raid gear tables only; source names and tier labels follow this guide revision.
-addonTable.BalanceDruidBiSData = {
+local wowhead = {
   guide = "https://www.wowhead.com/forever/guide/classes/druid/balance/bis-gear",
   author = "DrWonder",
   updated = "2026-12-03",
   patch = "1.60.1",
   reals = {[272411] = 75, [272430] = 50, [272438] = 125, [272406] = 75},
   acquisition = acquisition,
-  highlight = Highlight,
   slots = {
     {
       label = "Head",
@@ -167,7 +163,7 @@ addonTable.BalanceDruidBiSData = {
       rows = {
         {"BiS", "Deliana (Alliance) or Mokvar (Horde)", {{226773, "Feralheart Cowl"}}},
         {"Great", "General Drakkisath in Blackrock Spire", {{22267, "Spellweaver's Turban"}}},
-        {"Good", "BoE world drop", {{10250, "Master's Hat of Magic"}}},
+        {"Good", "BoE world drop", {{10250, "Master's Hat of Magic", suffix = " of Magic"}}},
         {"Option", "The Unforgiven in Stratholme", {{13404, "Mask of the Unforgiven"}}},
       },
     },
@@ -186,8 +182,8 @@ addonTable.BalanceDruidBiSData = {
       note = "Arcanoweave Cloak is the guide's first Undermine Reals purchase. Its alternatives are close to one another.",
       rows = {
         {"BiS", "Pix Xizzix in Stranglethorn Vale", {{272411, "Arcanoweave Cloak"}}},
-        {"Great", "Archivist Galford in Stratholme", {{13386, "Archivist Cape of Magic"}}},
-        {"Good", "BoE world drop", {{10249, "Master's Cloak of Magic"}}},
+        {"Great", "Archivist Galford in Stratholme", {{13386, "Archivist Cape of Magic", suffix = " of Magic"}}},
+        {"Good", "BoE world drop", {{10249, "Master's Cloak of Magic", suffix = " of Magic"}}},
         {"Option", "Leatherworking: Hide of the Wild", {{18510, "Hide of the Wild"}}},
       },
     },
@@ -206,9 +202,9 @@ addonTable.BalanceDruidBiSData = {
       note = "Use Feralheart Wraps for the six-piece bonus. Outside the set, the guide treats the Great and Good rolls as equal.",
       rows = {
         {"BiS", "Deliana (Alliance) or Mokvar (Horde)", {{226775, "Feralheart Wraps"}}},
-        {"Great", "BoE world drop", {{10248, "Master's Bracers of Magic"}}},
-        {"Good", "The Unforgiven in Stratholme", {{13409, "Tearfall Bracers of Magic"}}},
-        {"Option", "Atal'alarion in The Temple of Atal'Hakkar", {{10800, "Darkwater Bracers of Magic"}}},
+        {"Great", "BoE world drop", {{10248, "Master's Bracers of Magic", suffix = " of Magic"}}},
+        {"Good", "The Unforgiven in Stratholme", {{13409, "Tearfall Bracers of Magic", suffix = " of Magic"}}},
+        {"Option", "Atal'alarion in The Temple of Atal'Hakkar", {{10800, "Darkwater Bracers of Magic", suffix = " of Magic"}}},
       },
     },
     {
@@ -216,9 +212,9 @@ addonTable.BalanceDruidBiSData = {
       note = "Use Feralheart Hands for the six-piece bonus. The other three are close, with Slaghide Gauntlets leading outside the set.",
       rows = {
         {"BiS", "Deliana (Alliance) or Mokvar (Horde)", {{226777, "Feralheart Hands"}}},
-        {"Great", "Urok Doomhowl in Blackrock Spire", {{13258, "Slaghide Gauntlets of Magic"}}},
+        {"Great", "Urok Doomhowl in Blackrock Spire", {{13258, "Slaghide Gauntlets of Magic", suffix = " of Magic"}}},
         {"Good", "Quartermaster Zigris in Blackrock Spire", {{13253, "Hands of Power"}}},
-        {"Option", "BoE world drop", {{10251, "Master's Gloves of Magic"}}},
+        {"Option", "BoE world drop", {{10251, "Master's Gloves of Magic", suffix = " of Magic"}}},
       },
     },
     {
@@ -228,7 +224,7 @@ addonTable.BalanceDruidBiSData = {
         {"BiS", "Tailoring: Belt of the Archmage", {{18405, "Belt of the Archmage"}}},
         {"Great", "Ok'thor the Breaker in Blackrock Depths", {{11662, "Ban'thok Sash"}}},
         {"Good", "Deliana (Alliance) or Mokvar (Horde)", {{226772, "Feralheart Sash"}}},
-        {"Option", "BoE world drop", {{10255, "Master's Belt of Magic"}}},
+        {"Option", "BoE world drop", {{10255, "Master's Belt of Magic", suffix = " of Magic"}}},
       },
     },
     {
@@ -236,9 +232,9 @@ addonTable.BalanceDruidBiSData = {
       note = "Prioritize crafting Ironfeather Leggings. They do not count toward the Ironfeather Armor set bonus.",
       rows = {
         {"BiS", "Leatherworking: Ironfeather Leggings", {{252486, "Ironfeather Leggings"}}},
-        {"Great", "BoE world drop", {{10252, "Master's Leggings of Magic"}}},
+        {"Great", "BoE world drop", {{10252, "Master's Leggings of Magic", suffix = " of Magic"}}},
         {"Good", "Highlord Omokk in Blackrock Spire", {{13170, "Skyshroud Leggings"}}},
-        {"Option", "BoE world drop", {{10217, "Elegant Leggings of Magic"}}},
+        {"Option", "BoE world drop", {{10217, "Elegant Leggings of Magic", suffix = " of Magic"}}},
       },
     },
     {
@@ -246,7 +242,7 @@ addonTable.BalanceDruidBiSData = {
       note = "Feralheart Galoshes are part of the six-piece set. The top-tier of Magic roll is comparable outside it.",
       rows = {
         {"BiS", "Deliana (Alliance) or Mokvar (Horde)", {{226774, "Feralheart Galoshes"}}},
-        {"Great", "BoE world drop", {{15435, "Supreme Shoes of Magic"}}},
+        {"Great", "BoE world drop", {{15435, "Supreme Shoes of Magic", suffix = " of Magic"}}},
         {"Good", "Hydrospawn in Dire Maul", {{18322, "Waterspout Boots"}}},
         {"Option", "Golem Lord Argelmach in Blackrock Depths", {{11822, "Omnicast Boots"}}},
       },
@@ -331,4 +327,8 @@ addonTable.BalanceDruidBiSData = {
       },
     },
   },
+}
+
+addonTable.BiSGuides["druid-balance"] = {
+  class = "DRUID", className = "Druid", spec = "Balance", rangedSlot = "Idols", wowhead = wowhead,
 }

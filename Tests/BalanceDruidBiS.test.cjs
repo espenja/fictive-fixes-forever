@@ -93,7 +93,7 @@ function guideAudit(html) {
   }
   assert(expected.length > 0 && reals.size > 0, "No ranked gear or Reals tables found; pass the Wowhead guide's HTML source");
   const actual = execute(`
-    local data = addonTable.BalanceDruidBiSData
+    local data = addonTable.BiSGuides["druid-balance"].wowhead
     local records = {}
     for _, slot in ipairs(data.slots) do
       for _, row in ipairs(slot.rows) do
@@ -109,13 +109,13 @@ function guideAudit(html) {
   assert.deepEqual(actual, expected, "Gear rows differ from Wowhead (slot, rank, source, ID, name, faction, per-item source, companion)");
   const vendor = execute(`
     local prices = {}
-    for id, price in pairs(addonTable.BalanceDruidBiSData.reals) do prices[#prices + 1] = id .. ":" .. price end
+    for id, price in pairs(addonTable.BiSGuides["druid-balance"].wowhead.reals) do prices[#prices + 1] = id .. ":" .. price end
     return table.concat(prices, "\\n")
   `, "read bundled Reals prices").split("\n").sort();
   assert.deepEqual(vendor, [...reals].map(([id, price]) => `${id}:${price}`).sort());
   const updated = html.match(/"dateModified"\s*:\s*"(\d{4}-\d{2}-\d{2})T/)?.[1];
   assert(updated, "No revision date found in the Wowhead guide's HTML");
-  const snapshot = execute("return addonTable.BalanceDruidBiSData.updated", "read bundled guide revision");
+  const snapshot = execute('return addonTable.BiSGuides["druid-balance"].wowhead.updated', "read bundled guide revision");
   if (updated !== snapshot) console.warn(`Guide date changed: bundled ${snapshot}, guide ${updated}. Review guide prose before updating the revision.`);
   console.log(`Wowhead ${updated}: ${actual.length} picks across ${new Set(actual.map(line => line.split("\t")[0])).size} slots and ${vendor.length} Reals prices match.`);
 }
@@ -137,7 +137,7 @@ function wowtbcAudit(json) {
         item.other_stats?.requirement !== item.source ? item.other_stats?.requirement ?? "" : ""].join("\t");
     })));
   const actual = execute(`
-    local guide = addonTable.BalanceDruidBiSWoWTBC
+    local guide = addonTable.BiSGuides["druid-balance"].wowtbc
     local rows = {}
     for mode, list in ipairs(guide.lists) do
       for _, placement in ipairs(list) do
@@ -196,6 +196,14 @@ try {
     ChatFrameUtil = {InsertLink = function(link) chat[#chat + 1] = link end}
     function IsModifiedClick() return shift end
     function UnitClass() return "Druid", playerClass or "DRUID" end
+    MenuUtil = {CreateContextMenu = function(owner, generate)
+      guideMenu = {radios = {}, titles = {}}
+      function guideMenu:CreateTitle(title) self.titles[#self.titles + 1] = title end
+      function guideMenu:CreateRadio(label, isSelected, choose, key)
+        self.radios[label] = {selected = function() return isSelected(key) end, click = function() choose(key) end}
+      end
+      generate(owner, guideMenu)
+    end}
     local function setters(widget, keys)
       for key in keys:gmatch("%S+") do
         widget["Set" .. key] = function(self, value) self[key] = value end
@@ -215,7 +223,7 @@ try {
     local function uncolor(text) return (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
     local function region(parent)
       local frame = setters({parent = parent, scripts = {}, points = {}, children = {}, regions = {}, shown = true},
-        "Width Height FrameStrata FrameLevel HighlightTexture Texture Text Orientation ThumbTexture ClipsChildren Scale Spacing Movable Alpha Enabled MaxLines")
+        "Width Height FrameStrata FrameLevel HighlightTexture Texture Text Orientation ThumbTexture ClipsChildren Scale Spacing Movable Alpha Enabled MaxLines JustifyV")
       function frame:SetSize(width, height) self.Width, self.Height = width, height end
       function frame:SetPoint(point, target, relative, x, y)
         if type(target) ~= "table" then target, relative, x, y = self.parent, point, target, relative end
@@ -315,7 +323,7 @@ try {
       end
       function frame:SetColorTexture(r, g, b, a) self.rgba = {r, g, b, a or 1} end
       frame.CreateFontString, frame.CreateMaskTexture = frame.CreateTexture, frame.CreateTexture
-      for method in ("AddMaskTexture SetTexCoord SetJustifyH SetJustifyV SetWordWrap EnableMouse EnableMouseWheel "
+      for method in ("AddMaskTexture SetTexCoord SetJustifyH SetWordWrap EnableMouse EnableMouseWheel "
           .. "SetClampedToScreen RegisterForDrag SetTextInsets SetAutoFocus ClearFocus HighlightText"):gmatch("%S+") do
         frame[method] = noop
       end
@@ -671,14 +679,15 @@ try {
     chats, events, messages = {}, {}, {}
     Addon = {
       db = {char = {}},
-      NewModule = function()
+      NewModule = function(_, name)
+        assert(name == "BiS")
         Module = {
           RegisterEvent = function(self, event, method) events[event] = self[method] end,
           UnregisterEvent = function(_, event) events[event] = nil end,
         }
         return Module
       end,
-      GetModule = function() return Module end,
+      GetModule = function(_, name) assert(name == "BiS"); return Module end,
       RegisterChatCommand = function(_, command, callback) chats[command] = callback end,
       UnregisterChatCommand = function(_, command) chats[command] = nil end,
       Print = function(_, text) messages[#messages + 1] = text end,
@@ -686,9 +695,32 @@ try {
     addonTable = {Addon = Addon}
     function LibStub() end
   `, "mock WoW frames and item APIs");
+  load("Modules/BiSGuides.lua");
   load("Modules/BalanceDruidBiSData.lua");
   load("Modules/BalanceDruidBiSWoWTBC.lua");
-  load("Modules/BalanceDruidBiS.lua");
+  execute(`
+    local packs = addonTable.BiSGuides
+    packs["druid-feral"] = {
+      class = "DRUID", className = "Druid", spec = "Feral",
+      wowhead = {
+        guide = "https://example.test/feral",
+        slots = {{label = "Hands", rows = {{"BiS", "Winterfall Activity", {{21318, "Earth Warder's Gloves"}}}}}},
+      },
+    }
+    packs["paladin-retribution"] = {
+      class = "PALADIN", className = "Paladin", spec = "Retribution", rangedSlot = "Relics",
+      wowtbc = {
+        guide = "https://example.test/retribution",
+        items = {
+          [226773] = {"Fixture Hood", "Fixture vendor"},
+          [13964] = {"Fixture Sword", "Fixture boss"},
+          [272430] = {"Fixture Libram", "Fixture quest", "Quest"},
+        },
+        lists = {[2] = {{"head", 226773}, {"weapon", 13964}, {"off hand", 13964}, {"ranged", 272430}}},
+      },
+    }
+  `, "register alternate guide fixtures");
+  load("Modules/BiS.lua");
   load("Core/Options.lua");
   execute(`
     local function has(text, value) return text:find(value, 1, true) end
@@ -1098,6 +1130,16 @@ try {
     local _, _, cardWidth = row(1):GetRect()
     assert(rankLeft < iconLeft and iconLeft < itemLeft and itemLeft + itemWidth < sourceLeft)
     assert(sourceWidth > 0 and sourceLeft + sourceWidth < cardLeft + cardWidth)
+    local function expectAlignedItem(card)
+      local function middle(region)
+        local _, y, _, h = region:GetRect()
+        return y + h / 2
+      end
+      assert(math.abs(middle(card.icon) - middle(card.rank)) < 0.01
+        and math.abs(middle(card.icon) - middle(card.name)) < 0.01
+        and card.name.JustifyV == "MIDDLE", "Rank, icon, and name must share a vertical center")
+    end
+    expectAlignedItem(row(1))
     assert(has(row(1).rank.Text, "BiS") and row(1).name.Text == "Feralheart Cowl")
     local function expectGuideBadges(panel, ...)
       local strip, texts, right, bottom = panel.guideBadges, {}, nil, nil
@@ -1344,6 +1386,9 @@ try {
     inventory.Finger1Slot = MakeLink(22339, "Rune Band of Wizardry")
     events.PLAYER_EQUIPMENT_CHANGED(Module)
     assert(row(1).faction.Text == "Alliance" and row(1).equippedLabel:IsShown())
+    expectAlignedItem(row(1))
+    assert(row(1).faction:GetTop() < row(1).name:GetBottom()
+      and row(1).equippedLabel:GetTop() < row(1).rank:GetBottom(), "Secondary labels must stay below the item line")
     assert(row(2).faction.Text == "Horde" and not row(2).equippedLabel:IsShown())
     assert(row(1).sourceTitle.Text == "Dungeon quest  ·  Blackrock Depths"
       and has(row(1).source.Text, "The Princess's Surprise: Moira")
@@ -1409,7 +1454,7 @@ try {
         end
       end
     end
-    for id in pairs(addonTable.BalanceDruidBiSWoWTBC.items) do
+    for id in pairs(addonTable.BiSGuides["druid-balance"].wowtbc.items) do
       assert(seen[id], "A WoWTBC.gg pick was missing from the list: " .. id)
     end
     do
@@ -1435,7 +1480,7 @@ try {
       assert(row(1).item[1] == 226777 and row(7).item[1] == 21318)
 
       press("Wowhead")
-      for _, slot in ipairs(addonTable.BalanceDruidBiSData.slots) do
+      for _, slot in ipairs(addonTable.BiSGuides["druid-balance"].wowhead.slots) do
         pick(slot.label)
         local ids = {}
         for _, guideRow in ipairs(slot.rows) do
@@ -1452,7 +1497,7 @@ try {
         wrist = "Wrists", hands = "Hands", waist = "Waist", legs = "Legs", feet = "Feet",
         ["finger 1"] = "Rings", ["finger 2"] = "Rings", ["trinket 1"] = "Trinkets", ["trinket 2"] = "Trinkets",
         ["off hand"] = "Offhands", ranged = "Idols"}
-      local source = addonTable.BalanceDruidBiSWoWTBC
+      local source = addonTable.BiSGuides["druid-balance"].wowtbc
       for mode, name in ipairs({"WoWTBC Pre-Raid", "WoWTBC Realistic"}) do
         press(name)
         for _, group in ipairs(source.lists[mode]) do
@@ -1512,6 +1557,7 @@ try {
     end
     for _ = 1, 5 do assert(pressAction(window, "+")) end
     checkScale(1.2)
+    expectAlignedItem(row(1))
     assert(Module.scroll:GetValue() == listOffset and details.scroll:GetValue() == routeOffset,
       "Scaling up must preserve scroll offsets when both remain in range")
     local lastTab = Module.slotButtons[#Module.slotButtons]
@@ -1520,6 +1566,7 @@ try {
     expectCompactCardBadges(row(1))
     for _ = 1, 9 do assert(pressAction(window, "−")) end
     checkScale(0.8)
+    expectAlignedItem(row(1))
     assert(row(7):IsVisible(), "Scaling down should show more rows without resizing the window")
     assert(pressAction(window, "80%"), "The scale percentage should be a reset button")
     checkScale(1)
@@ -1671,10 +1718,66 @@ try {
     expectDefaultLabels(false)
     assert(Hover(GameTooltip, 7077, "Heart of Fire") == "", "Preview should not stay active after disabling the module")
     merchant(false)
-  `, "Balance Druid BiS behaviors");
+
+    Module:OnDisable()
+    playerClass = "DRUID"
+    Addon.db.char.bisGuide = "paladin-retribution"
+    Module:OnEnable()
+    chats.fffbis()
+    pick("Head")
+    assert(Module.tracking.Text == "Tracking: Balance Druid" and row(1).item[1] == 226773, "Ignore a saved guide for another class")
+    local function chooseGuide(spec)
+      assert(pressAction(window, "Class / Spec"), "No class/spec menu")
+      assert(table.concat(guideMenu.titles, ", ") == "Druid, Paladin")
+      guideMenu.radios[spec].click()
+      assert(pressAction(window, "Class / Spec") and guideMenu.radios[spec].selected(), "The menu must reflect the current guide")
+    end
+    setBagItem(0, 226773, "Feralheart Cowl")
+    merchant(true)
+    expectDefaultLabels("BIS")
+    expectClicksOnSlots("guard")
+    row(1):Fire("OnClick", "LeftButton")
+    assert(pressAction(details, "Pin"))
+    local notices = #screenNotices
+    events.CHAT_MSG_LOOT(Module, "CHAT_MSG_LOOT", LOOT_ITEM_SELF:format(MakeLink(226773, "Feralheart Cowl")))
+    chooseGuide("Feral")
+    assert(row(1).item[1] == 21318 and Module.heading.Text == "Hands" and Module.tracking.Text == "Tracking: Feral Druid")
+    assert(not row(2):IsShown() and not Module.slotButtons[2]:IsShown() and not details:IsShown(), "Switching must clear stale cards, slots, and pinned routes")
+    assert(row(1).source.Text == "Winterfall Activity" and Module.url.Text == "https://example.test/feral")
+    assert(pressAction(window, "Wowhead link") and pressAction(window, "Wowhead"))
+    assert(not pressAction(window, "WoWTBC.gg link") and not pressAction(window, "WoWTBC Pre-Raid"))
+    expectDefaultLabels(false)
+    expectClicksOnSlots("bag")
+    assert(Hover(GameTooltip, 226773, "Feralheart Cowl") == "")
+    RunQuestTimers()
+    assert(#screenNotices == notices, "Do not show queued loot notices from a previous tracked spec")
+    setBagItem(0, 21318, "Earth Warder's Gloves")
+    expectDefaultLabels("BIS")
+    expectClicksOnSlots("guard")
+    assert(has(Hover(GameTooltip, 21318, "Earth Warder's Gloves"), "keep this for Feral Druid"))
+
+    chooseGuide("Retribution")
+    assert(has(Module.title.Text, "Retribution Paladin") and Module.tracking.Text == "Tracking: Feral Druid")
+    assert(Module.url.Text == "https://example.test/retribution" and pressAction(window, "WoWTBC.gg link"))
+    assert(not pressAction(window, "Wowhead") and not pressAction(window, "WoWTBC Pre-Raid") and pressAction(window, "WoWTBC Realistic"))
+    pick("1H Weapons")
+    assert(row(1).item[1] == 13964)
+    pick("Offhands")
+    assert(row(1).item[1] == 13964, "The same item can be ranked separately for the main and off hand")
+    pick("Relics")
+    assert(row(1).item[1] == 272430 and has(row(1).source.Text, "Fixture quest"))
+    assert(Hover(GameTooltip, 226773, "Feralheart Cowl") == "", "Browsing another class must not track it")
+    expectClicksOnSlots("guard")
+    events.CHAT_MSG_LOOT(Module, "CHAT_MSG_LOOT", LOOT_ITEM_SELF:format(MakeLink(21318, "Earth Warder's Gloves")))
+    RunQuestTimers()
+    assert(#screenNotices == notices + 1 and has(screenNotices[#screenNotices], "Earth Warder's Gloves"))
+    merchant(false)
+    Module:OnDisable()
+    playerClass = "MAGE"
+  `, "Best in Slot behaviors");
   const reload = () => {
     execute("Module:OnDisable()", "close previous module before simulated reload");
-    load("Modules/BalanceDruidBiS.lua");
+    load("Modules/BiS.lua");
     execute(`
       Module:OnEnable()
       chats.fffbis()
@@ -1737,7 +1840,44 @@ try {
     window:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 0, 0)
     assert(RouteScreenRect() ~= x, "Docking must persist after reload")
   `, "reopen the docked route after reload");
-  console.log("Balance Druid BiS: guide UI, bag protection, quest badges, and quest and loot notices passed in Fengari.");
+  execute('Module:OnDisable(); playerClass = "DRUID"', "reload on the character with the saved guide");
+  load("Modules/BiS.lua");
+  execute(`
+    Module:OnEnable()
+    chats.fffbis()
+    assert(Module.heading.Text == "Hands" and Module.cards[1].item[1] == 21318,
+      "Reload must restore the tracked guide, not the last foreign guide browsed")
+    assert(Hover(GameTooltip, 21318, "Earth Warder's Gloves"):find("keep this for Feral Druid", 1, true))
+    Module:OnDisable()
+
+    local legacyPosition = {x = 71, y = 52}
+    Addon.db.char = {balanceDruidBiSContentScale = 85, balanceDruidBiSDetailsPosition = legacyPosition}
+    Addon.db.profile = {modules = setmetatable({BalanceDruidBiS = false}, {__index = function() return true end})}
+    function Addon.db.RegisterCallback() end
+    function Addon:SetDefaultModuleLibraries() end
+    function Addon:SetDefaultModuleState() end
+    function Addon:IterateModules() return next, {BiS = Module}, nil end
+    function Addon:IsEnabled() return false end
+    function Addon:InitializeOptions() end
+    function Addon:CreateMinimapButton() end
+    function Module:SetEnabledState(enabled) self.enabled = enabled end
+    function LibStub(name)
+      if name == "AceAddon-3.0" then return {NewAddon = function() return Addon end} end
+      if name == "AceDB-3.0" then return {New = function() return Addon.db end} end
+    end
+  `, "prepare legacy saved settings");
+  load("Core/Initialize.lua");
+  execute(`
+    Addon:OnInitialize()
+    local char, modules = Addon.db.char, Addon.db.profile.modules
+    assert(char.bisContentScale == 85 and char.bisDetailsPosition.x == 71)
+    assert(not char.balanceDruidBiSContentScale and not char.balanceDruidBiSDetailsPosition)
+    assert(Module.enabled == false and rawget(modules, "BalanceDruidBiS") == nil, "An explicitly disabled legacy profile must stay disabled")
+    modules.BiS, modules.BalanceDruidBiS = true, false
+    Addon:ApplyModuleStates()
+    assert(Module.enabled == true and rawget(modules, "BalanceDruidBiS") == nil, "An existing new profile setting wins")
+  `, "migrate saved window settings and legacy profiles");
+  console.log("Best in Slot: Balance guide regressions, class/spec selection, tracking, and saved settings passed in Fengari.");
   if (args.length) {
     const snapshot = fs.readFileSync(args[1] === "-" ? 0 : args[1], "utf8");
     (args[0] === "--guide" ? guideAudit : wowtbcAudit)(snapshot);

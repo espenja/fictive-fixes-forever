@@ -1,13 +1,15 @@
 local _, addonTable = ...
 local Addon = addonTable.Addon
-local Data = addonTable.BalanceDruidBiSData
-local WoWTBC = addonTable.BalanceDruidBiSWoWTBC
-local catalog
-local Module = Addon:NewModule("BalanceDruidBiS")
-Module.displayName = "Balance Druid BiS"
-Module.description = "Compare Wowhead and WoWTBC.gg pre-raid gear by slot."
+local highlight = addonTable.BiSHighlight
+local packs, catalogs = {}, {}
+for key in pairs(addonTable.BiSGuides) do packs[#packs + 1] = key end
+table.sort(packs)
 
-local ESCAPE_FRAME = "FictiveFixesForeverBalanceDruidBiSEscapeFrame"
+local Module = Addon:NewModule("BiS")
+Module.displayName = "Best in Slot"
+Module.description = "Browse pre-raid gear guides by class and specialization."
+
+local ESCAPE_FRAME = "FictiveFixesForeverBiSEscapeFrame"
 local ITEM_URL = "https://www.wowhead.com/forever/item="
 local RANK_COLOR = {BiS = "ffd064", Great = "8ee4ac", Good = "90c7ff", Option = "c4c8d1"}
 local WINDOW_WIDTH, WINDOW_HEIGHT = 864, 600
@@ -16,6 +18,7 @@ local CONTENT_SCALE_MIN, CONTENT_SCALE_MAX, CONTENT_SCALE_STEP = 80, 120, 5
 local NAV_TOP, NAV_BOTTOM = 63, 60
 local CARD_HEIGHT, CARD_GAP = 80, 6
 local CARD_ITEM_LEFT, CARD_RIGHT_PADDING = 101, 12
+local CARD_ITEM_Y = 6 -- Leave room below the item line for secondary labels.
 local CARD_BADGE_PADDING, CARD_BADGE_GAP = 5, 2
 local GUIDE_BADGE_HEIGHT, GUIDE_BADGE_GAP = 13, 4
 local TOOLTIP_GAP, COMPARE_GAP, COMPARE_HEADER = 8, 4, 24
@@ -45,20 +48,13 @@ local INVENTORY_SLOTS = {
   Feet = {"FeetSlot"}, Neck = {"NeckSlot"}, Rings = {"Finger0Slot", "Finger1Slot"},
   Trinkets = {"Trinket0Slot", "Trinket1Slot"}, ["1H Weapons"] = {"MainHandSlot"},
   ["2H Weapons"] = {"MainHandSlot"}, Offhands = {"SecondaryHandSlot"}, Idols = {"RangedSlot"},
+  Ranged = {"RangedSlot"}, Relics = {"RangedSlot"},
 }
 
 table.insert(UISpecialFrames, ESCAPE_FRAME)
 
 local function HasSuffix(name, suffix)
   return name and name:sub(-#suffix) == suffix
-end
-
-local function IsMagicRoll(name)
-  return HasSuffix(name, " of Magic")
-end
-
-local function Matches(item, name)
-  return not IsMagicRoll(item[2]) or IsMagicRoll(name)
 end
 
 local function LinkName(link)
@@ -73,85 +69,123 @@ local WOWTBC_SLOTS = {
   head = "Head", neck = "Neck", shoulder = "Shoulders", back = "Back", chest = "Chest",
   wrist = "Wrists", hands = "Hands", waist = "Waist", legs = "Legs", feet = "Feet",
   ["finger 1"] = "Rings", ["finger 2"] = "Rings", ["trinket 1"] = "Trinkets", ["trinket 2"] = "Trinkets",
-  ["off hand"] = "Offhands", ranged = "Idols",
+  ["off hand"] = "Offhands",
 }
 
-local function BuildCatalog()
-  local slots, bySlot, items = {}, {}, {}
+local function BuildCatalog(pack)
+  local slots, bySlot, items, guideViews = {}, {}, {}, {all = true}
+  local function GetSlot(label)
+    local slot = bySlot[label]
+    if not slot then
+      slot = {label = label, all = {}, wowhead = {}, wowtbcRank = {{}, {}}, realisticRank = {{}, {}}, byItem = {}}
+      slots[#slots + 1], bySlot[label] = slot, slot
+    end
+    return slot
+  end
   local function AddEntry(slot, item)
-    local entry = {slot = slot, item = item, suffix = IsMagicRoll(item[2]) and " of Magic" or nil, order = {}}
-    local list = bySlot[slot].all
+    local id = item[1]
+    local entry = {slot = slot.label, item = item, suffix = item.suffix, order = {}}
+    local list = slot.all
     list[#list + 1] = entry
-    items[item[1]] = entry
+    slot.byItem[id] = entry
+    -- For items usable in multiple slots, badges use the first listed placement.
+    if not items[id] then items[id] = entry end
     return entry
   end
 
-  for index, slot in ipairs(Data.slots) do
-    local views = {all = {}, wowhead = {}, wowtbcRank = {{}, {}}, realisticRank = {{}, {}}}
-    slots[index], bySlot[slot.label] = views, views
-    for position, row in ipairs(slot.rows) do
-      for _, item in ipairs(row[3]) do
-        local entry = AddEntry(slot.label, item)
-        entry.wowhead, entry.companion = row[1], row.companion
-        entry.order.wowhead = position
-        views.wowhead[#views.wowhead + 1] = entry
-        entry.acquisition = Data.acquisition[item[1]]
-      end
-    end
-  end
-
-  for mode, list in ipairs(WoWTBC.lists) do
-    local rankKey = mode == 1 and "wowtbcRank" or "realisticRank"
-    for _, placement in ipairs(list) do
-      local lane = placement[1]:sub(-2) == " 2" and 2 or 1
-      for index = 2, #placement do
-        local id = placement[index]
-        local info = WoWTBC.items[id]
-        local slot = WOWTBC_SLOTS[placement[1]] or (info.twoHanded and "2H Weapons" or "1H Weapons")
-        local entry = items[id] or AddEntry(slot, {id, info[1], faction = info.faction})
-        entry.wowtbc = info
-        local entries = bySlot[slot][rankKey][lane]
-        entries[#entries + 1] = entry
-        local order = entry.order[rankKey]
-        if not order then order = {}; entry.order[rankKey] = order end
-        order[lane] = index - 1
-        if index == 2 or not entry[rankKey] then entry[rankKey] = index == 2 and "BiS" or "Alternative" end
-      end
-    end
-  end
-
-  for _, entry in pairs(items) do
-    local guides = {}
-    entry.badgeLabels = {}
-    for index, guide in ipairs(GUIDE_BADGES) do
-      local rank = entry[guide.key]
-      if rank then
-        guides[#guides + 1] = guide.name .. ": " .. rank
-        local order = entry.order[guide.key]
-        if SPLIT_SLOTS[entry.slot] and guide.key ~= "wowhead" then
-          order = (order[1] or "–") .. "/" .. (order[2] or "–")
-        elseif guide.key ~= "wowhead" then
-          order = order[1]
+  local data, wowtbc = pack.wowhead, pack.wowtbc
+  if data then
+    guideViews.wowhead = true
+    for _, source in ipairs(data.slots) do
+      local slot = GetSlot(source.label)
+      slot.note = source.note
+      for position, row in ipairs(source.rows) do
+        for _, item in ipairs(row[3]) do
+          local entry = AddEntry(slot, item)
+          entry.wowhead, entry.companion = row[1], row.companion
+          entry.order.wowhead = position
+          slot.wowhead[#slot.wowhead + 1] = entry
+          entry.price = data.reals and data.reals[item[1]]
+          entry.acquisition = data.acquisition and data.acquisition[item[1]]
+          if not entry.acquisition then
+            local sourceText = item.source or row[2]
+            entry.acquisition = {title = "Wowhead source", instructions = sourceText, detail = highlight("key", sourceText)}
+          end
         end
-        entry.badgeLabels[index] = (guide.short or guide.name) .. " #" .. order .. ": " .. (rank == "Alternative" and "Alt" or rank)
-      end
-    end
-    entry.guides = table.concat(guides, "  ·  ")
-    entry.rank = entry.wowhead or ((entry.wowtbcRank == "BiS" or entry.realisticRank == "BiS") and "BiS" or "Alt")
-    local info = entry.wowtbc
-    if info then
-      local requirement = info.requirement and ("\nRequires " .. info.requirement .. ".") or ""
-      entry.wowtbcSource = info[2] .. (info[3] and ("  ·  " .. info[3]) or "") .. requirement
-      if not entry.acquisition then
-        entry.acquisition = {
-          title = info[3] or "Acquisition",
-          instructions = info[2] .. requirement,
-          detail = Data.highlight(info[3] and info[3]:match("^Quest") and "quest" or "key", info[2]) .. requirement,
-        }
       end
     end
   end
-  return {slots = slots, items = items}
+
+  if wowtbc then
+    for mode = 1, 2 do
+      local list = wowtbc.lists[mode]
+      local rankKey = mode == 1 and "wowtbcRank" or "realisticRank"
+      if list then guideViews[rankKey] = true end
+      for _, placement in ipairs(list or {}) do
+        local position = placement[1]
+        local lane = position:sub(-2) == " 2" and 2 or 1
+        local label = position == "ranged" and (pack.rangedSlot or "Ranged") or WOWTBC_SLOTS[position]
+        if not label and position ~= "weapon" and position ~= "main hand" then
+          error("Unknown WoWTBC.gg placement: " .. position)
+        end
+        for index = 2, #placement do
+          local id = placement[index]
+          local info = wowtbc.items[id]
+          local slot = GetSlot(label or (info.twoHanded and "2H Weapons" or "1H Weapons"))
+          if position == "weapon" then slot[rankKey].combinedWeapon = true end
+          local entry = slot.byItem[id] or AddEntry(slot, {id, info[1], faction = info.faction, suffix = info.suffix})
+          entry.wowtbc = info
+          local entries = slot[rankKey][lane]
+          entries[#entries + 1] = entry
+          local order = entry.order[rankKey]
+          if not order then order = {}; entry.order[rankKey] = order end
+          order[lane] = index - 1
+          if index == 2 or not entry[rankKey] then entry[rankKey] = index == 2 and "BiS" or "Alternative" end
+        end
+      end
+    end
+  end
+
+  for _, slot in ipairs(slots) do
+    slot.byItem = nil
+    for _, entry in ipairs(slot.all) do
+      local guides = {}
+      entry.badgeLabels = {}
+      for index, guide in ipairs(GUIDE_BADGES) do
+        local rank = entry[guide.key]
+        if rank then
+          guides[#guides + 1] = guide.name .. ": " .. rank
+          local order = entry.order[guide.key]
+          if SPLIT_SLOTS[entry.slot] and guide.key ~= "wowhead" then
+            order = (order[1] or "–") .. "/" .. (order[2] or "–")
+          elseif guide.key ~= "wowhead" then
+            order = order[1]
+          end
+          entry.badgeLabels[index] = (guide.short or guide.name) .. " #" .. order .. ": " .. (rank == "Alternative" and "Alt" or rank)
+        end
+      end
+      entry.guides = table.concat(guides, "  ·  ")
+      entry.rank = entry.wowhead or ((entry.wowtbcRank == "BiS" or entry.realisticRank == "BiS") and "BiS" or "Alt")
+      local info = entry.wowtbc
+      if info then
+        local requirement = info.requirement and ("\nRequires " .. info.requirement .. ".") or ""
+        entry.wowtbcSource = info[2] .. (info[3] and ("  ·  " .. info[3]) or "") .. requirement
+        if not entry.acquisition then
+          entry.acquisition = {
+            title = info[3] or "Acquisition",
+            instructions = info[2] .. requirement,
+            detail = highlight(info[3] and info[3]:match("^Quest") and "quest" or "key", info[2]) .. requirement,
+          }
+        end
+      end
+    end
+  end
+  return {slots = slots, items = items, guideViews = guideViews, pack = pack, name = pack.spec .. " " .. pack.className}
+end
+
+local function GetCatalog(key)
+  if not catalogs[key] then catalogs[key] = BuildCatalog(addonTable.BiSGuides[key]) end
+  return catalogs[key]
 end
 
 local TEST_BADGES = {
@@ -161,7 +195,7 @@ local TEST_BADGES = {
 }
 
 local function GetBadge(module, id)
-  return (module.showBadges and catalog.items[id]) or (module.previewBadges and TEST_BADGES[id])
+  return (module.showBadges and module.trackedCatalog.items[id]) or (module.previewBadges and TEST_BADGES[id])
 end
 
 function Module:AttachTooltipBadges()
@@ -180,7 +214,7 @@ function Module:AttachTooltipBadges()
     end
     if badge.guides then
       tooltip:AddLine(badge.slot .. " · " .. badge.guides, 1, 0.78, 0.36, true)
-      tooltip:AddLine("Do not sell: keep this for Balance Druid.", 1, 0.42, 0.35)
+      tooltip:AddLine("Do not sell: keep this for " .. self.trackedCatalog.name .. ".", 1, 0.42, 0.35)
     else
       tooltip:AddLine("TEST ONLY — Do not sell warning preview (not a guide item).", 1, 0.42, 0.35, true)
     end
@@ -316,9 +350,9 @@ local function MatchesItemRoll(badge, link)
   return not badge.suffix or (link and HasSuffix(LinkName(link), badge.suffix))
 end
 
-local function MatchQuestLogReward(id, kind, index, questID)
+local function MatchQuestLogReward(items, id, kind, index, questID)
   if not id then return nil end
-  local entry = catalog.items[id]
+  local entry = items[id]
   if not entry then return false end
   if not entry.suffix then return entry end
   local link = GetQuestLogItemLink(kind, index, questID)
@@ -326,7 +360,7 @@ local function MatchQuestLogReward(id, kind, index, questID)
   return MatchesItemRoll(entry, link) and entry or false
 end
 
-local function MatchesQuestReward(button, questLog, position)
+local function MatchesQuestReward(items, button, questLog, position)
   if not button:IsShown() or button.objectType ~= "item" then return false end
   local kind = button.type
   if kind ~= "choice" and kind ~= "reward" then return false end
@@ -335,10 +369,10 @@ local function MatchesQuestReward(button, questLog, position)
     -- The choice data includes currencies; tooltip/link indexes count only items.
     local query = kind == "choice" and GetQuestLogChoiceInfo or GetQuestLogRewardInfo
     local id = select(6, query(kind == "choice" and position or index, button.questID))
-    return MatchQuestLogReward(id, kind, index, button.questID)
+    return MatchQuestLogReward(items, id, kind, index, button.questID)
   end
   local _, _, _, _, _, id = GetQuestItemInfo(kind, index)
-  local badge = catalog.items[id]
+  local badge = items[id]
   return badge and (not badge.suffix or MatchesItemRoll(badge, GetQuestItemLink(kind, index)))
 end
 
@@ -356,9 +390,9 @@ local function RefreshQuestRewardTags(module)
     return
   end
 
-  local tags = module.questRewardTags
+  local tags, items = module.questRewardTags, module.trackedCatalog.items
   for position, button in ipairs(rewards.RewardButtons) do
-    local matches = MatchesQuestReward(button, questLog, position)
+    local matches = MatchesQuestReward(items, button, questLog, position)
     local tag = tags[button]
     if matches and not tag then
       tag = CreateBadge(button)
@@ -383,21 +417,22 @@ local function AttachQuestRewardTags(module)
   RefreshQuestRewardTags(module)
 end
 
-local function FindGuideQuestReward(questID)
+local function FindGuideQuestReward(module, questID)
   if not HaveQuestData(questID) then return nil end
+  local items = module.trackedCatalog.items
   local itemIndex, pending = 0, false
   for index = 1, GetNumQuestLogChoices(questID, true) do
     if GetQuestLogChoiceInfoLootType(index, questID) == 0 then
       itemIndex = itemIndex + 1
       local id = select(6, GetQuestLogChoiceInfo(index, questID))
-      local entry = MatchQuestLogReward(id, "choice", itemIndex, questID)
+      local entry = MatchQuestLogReward(items, id, "choice", itemIndex, questID)
       if entry then return entry end
       pending = pending or entry == nil
     end
   end
   for index = 1, GetNumQuestLogRewards(questID) do
     local id = select(6, GetQuestLogRewardInfo(index, questID))
-    local entry = MatchQuestLogReward(id, "reward", index, questID)
+    local entry = MatchQuestLogReward(items, id, "reward", index, questID)
     if entry then return entry end
     pending = pending or entry == nil
   end
@@ -406,7 +441,7 @@ end
 
 local function HasGuideReward(module, questID)
   local matches = module.questTitleMatches
-  if matches[questID] == nil then matches[questID] = not not FindGuideQuestReward(questID) end
+  if matches[questID] == nil then matches[questID] = not not FindGuideQuestReward(module, questID) end
   return matches[questID]
 end
 
@@ -558,7 +593,7 @@ end
 local function NotifyAcceptedQuests(module)
   local quests = module.pendingQuestNotices
   for questID in pairs(quests) do
-    local entry = FindGuideQuestReward(questID)
+    local entry = FindGuideQuestReward(module, questID)
     if entry ~= nil then
       quests[questID] = nil
       if entry then
@@ -626,7 +661,7 @@ end
 
 function Module:OnQuestLootReceived(_, _, link)
   if issecretvalue and issecretvalue(link) then return end
-  local entry = catalog.items[tonumber(link:match("|Hitem:(%d+)"))]
+  local entry = self.trackedCatalog.items[tonumber(link:match("|Hitem:(%d+)"))]
   if entry and MatchesItemRoll(entry, link) then
     QueueLootNotice(self, entry, LinkName(link) or entry.item[2], true)
   end
@@ -634,7 +669,7 @@ end
 
 function Module:OnLootMessage(_, text)
   if issecretvalue and issecretvalue(text) then return end
-  local entry = catalog.items[tonumber(text:match("|Hitem:(%d+)"))]
+  local entry = self.trackedCatalog.items[tonumber(text:match("|Hitem:(%d+)"))]
   if not entry then return end
   text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[%w_]+:", ""):gsub("|r", "")
   for _, pattern in ipairs(self.selfLootPatterns) do
@@ -753,10 +788,23 @@ end
 
 function Module:OnEnable()
   if not self:IsAvailable() then return end
-  catalog = catalog or BuildCatalog()
+  local playerClass = select(2, UnitClass("player"))
+  local key = Addon.db.char.bisGuide
+  local saved = addonTable.BiSGuides[key]
+  if not saved or saved.class ~= playerClass then
+    key = nil
+    for _, candidate in ipairs(packs) do
+      if addonTable.BiSGuides[candidate].class == playerClass then key = candidate; break end
+    end
+  end
+  self.trackedCatalog = key and GetCatalog(key)
+  if self.playerClass ~= playerClass or not self.browseCatalog then
+    self.browseCatalog = self.trackedCatalog or GetCatalog(packs[1])
+  end
+  self.playerClass = playerClass
   self.active = true
   self.merchantOpen = MerchantFrame and MerchantFrame:IsShown()
-  self.showBadges = select(2, UnitClass("player")) == "DRUID"
+  self.showBadges = self.trackedCatalog ~= nil
   if self.showBadges then
     self.pendingQuestNotices = {}
     self.selfLootPatterns = self.selfLootPatterns or BuildSelfLootPatterns()
@@ -933,8 +981,8 @@ function Module:ShowItemTooltip(frame, state)
   AnchorItemTooltip(self.window)
   if state.equipped or state.link then
     GameTooltip:SetHyperlink(state.equipped or state.link)
-    if IsMagicRoll(item[2]) and not state.equipped then
-      GameTooltip:AddLine("Base item preview. The guide requires the 'of Magic' roll.", 1, 0.78, 0.36, true)
+    if state.entry.suffix and not state.equipped then
+      GameTooltip:AddLine("Base item preview. The guide requires the '" .. state.entry.suffix:sub(2) .. "' roll.", 1, 0.78, 0.36, true)
     end
   else
     GameTooltip:SetText(item[2])
@@ -960,7 +1008,7 @@ end
 
 function Module:OnItemInfo(_, id, success)
   if not success then return end
-  if self.showBadges and catalog.items[id] then
+  if self.showBadges and self.trackedCatalog.items[id] then
     self:OnQuestTitleDataChanged()
     if QuestInfoFrame.questLog and QuestInfoFrame.rewardsFrame:IsVisible() then RefreshQuestRewardTags(self) end
   end
@@ -973,7 +1021,7 @@ end
 
 function Module:RefreshEquipped()
   if not self.window or not self.window:IsShown() then return end
-  local slot = Data.slots[self.selected].label
+  local slot = self.browseCatalog.slots[self.selected].label
   local links, byID = {}, {}
   for _, slotName in ipairs(INVENTORY_SLOTS[slot]) do
     local slotID = GetInventorySlotInfo(slotName)
@@ -994,7 +1042,7 @@ function Module:RefreshEquipped()
   self.equipped:SetText("Equipped: " .. (#links > 0 and table.concat(links, "  /  ") or "None in this slot"))
   for id, card in pairs(self.rows) do
     local link = byID[id]
-    card.equipped = link and Matches(card.item, LinkName(link)) and link or nil
+    card.equipped = link and MatchesItemRoll(card.entry, link) and link or nil
     card.equippedLabel:SetShown(card.equipped ~= nil)
   end
 end
@@ -1100,7 +1148,7 @@ local function BuildDetails(module)
 
   local dock = Action(header, "Dock", 54, 22, 11)
   dock:SetPoint("TOPRIGHT", -102, -6)
-  local position = Addon.db.char.balanceDruidBiSDetailsPosition
+  local position = Addon.db.char.bisDetailsPosition
   if position then
     details.detached = true
     RestoreDetailsPosition(window, details, position)
@@ -1108,7 +1156,7 @@ local function BuildDetails(module)
   dock:SetShown(details.detached == true)
   dock:SetScript("OnClick", function()
     details.detached = nil
-    Addon.db.char.balanceDruidBiSDetailsPosition = nil
+    Addon.db.char.bisDetailsPosition = nil
     dock:Hide()
     if window:IsShown() then
       PlaceDetails(window, details)
@@ -1127,7 +1175,7 @@ local function BuildDetails(module)
     details:StopMovingOrSizing()
     local left, bottom, _, height = details:GetRect()
     local scale = details:GetScale()
-    Addon.db.char.balanceDruidBiSDetailsPosition = {
+    Addon.db.char.bisDetailsPosition = {
       x = left * scale,
       y = UIParent:GetHeight() - (bottom + height) * scale,
     }
@@ -1169,13 +1217,12 @@ local function ShowDetails(module, card)
   local item = card.item
   local entry = card.entry
   local acquisition = entry.acquisition
-  local highlight = Data.highlight
   local instructions = acquisition.detail
-  local price = Data.reals[item[1]]
+  local price = entry.price
   if price then instructions = instructions .. "\n\nCost: " .. highlight("key", price .. " Undermine Reals") end
   if entry.companion then instructions = instructions .. "\n\nPair with " .. highlight("item", entry.companion[2]) .. "." end
-  if IsMagicRoll(item[2]) then
-    instructions = instructions .. "\n\nCheck the suffix: the guide wants the " .. highlight("item", "of Magic") .. " roll."
+  if entry.suffix then
+    instructions = instructions .. "\n\nCheck the suffix: the guide wants the " .. highlight("item", entry.suffix:sub(2)) .. " roll."
   end
   if entry.wowhead and entry.wowtbc then
     instructions = instructions .. "\n\nWoWTBC.gg source: " .. entry.wowtbcSource
@@ -1202,7 +1249,7 @@ local function CreateCard(module, index)
 
   local icon = card:CreateTexture(nil, "ARTWORK")
   icon:SetSize(34, 34)
-  icon:SetPoint("LEFT", 55, 0)
+  icon:SetPoint("LEFT", 55, CARD_ITEM_Y)
   icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
   card.icon = icon
   local divider = card:CreateTexture(nil, "BORDER")
@@ -1212,14 +1259,14 @@ local function CreateCard(module, index)
   divider:SetColorTexture(unpack(COLOR.border))
 
   card.rank = Text(card, 11, COLOR.text)
-  card.rank:SetPoint("TOPLEFT", 10, -13)
+  card.rank:SetPoint("LEFT", 10, CARD_ITEM_Y)
   card.equippedLabel = Text(card, 10, COLOR.equipped, "Equipped")
-  card.equippedLabel:SetPoint("BOTTOMLEFT", 9, 11)
+  card.equippedLabel:SetPoint("BOTTOMLEFT", 10, 8)
   card.name = Text(card, 15, COLOR.title)
-  card.name:SetPoint("TOPLEFT", CARD_ITEM_LEFT, -9)
-  card.name:SetPoint("TOPRIGHT", divider, "TOPLEFT", -12, -1)
+  card.name:SetPoint("LEFT", CARD_ITEM_LEFT, CARD_ITEM_Y)
+  card.name:SetPoint("RIGHT", divider, "LEFT", -12, CARD_ITEM_Y)
   card.name:SetHeight(49)
-  card.name:SetJustifyV("TOP")
+  card.name:SetJustifyV("MIDDLE")
   card.name:SetWordWrap(true)
   card.faction = Text(card, 11, COLOR.muted)
   card.faction:SetPoint("BOTTOMLEFT", CARD_ITEM_LEFT, 8)
@@ -1270,7 +1317,7 @@ function Module:ShowSlot(index)
   self.selected = index
   SetSelected(self.slotButtons[index], true)
 
-  local slot = Data.slots[index]
+  local slot = self.browseCatalog.slots[index]
   self.heading:SetText(slot.label)
   local view = self.guideView
   local wowtbc = view == "wowtbcRank" or view == "realisticRank"
@@ -1285,14 +1332,14 @@ function Module:ShowSlot(index)
   local note = slot.note
   if wowtbc then
     note = "# = guide order, not a DPS rank."
-    if slot.label == "1H Weapons" or slot.label == "2H Weapons" then
+    if slot[view].combinedWeapon then
       note = "# = position in WoWTBC's combined weapon list."
     end
   end
-  self.note:SetText(note)
+  self.note:SetText(note or "")
   wipe(self.rows)
   self.content:SetWidth(self.list:GetWidth())
-  local entries = catalog.slots[index][view]
+  local entries = slot[view]
   if wowtbc then entries = entries[self.placement] end
   self.empty:SetShown(#entries == 0)
   for position, entry in ipairs(entries) do
@@ -1304,7 +1351,7 @@ function Module:ShowSlot(index)
     local item, acquisition = entry.item, entry.acquisition
     local id = item[1]
     local instructions = acquisition.instructions
-    local price = Data.reals[id]
+    local price = entry.price
     if price then instructions = instructions .. ("\nCost: %d Undermine Reals"):format(price) end
     if entry.companion then instructions = instructions .. "\nPair with " .. entry.companion[2] end
     card.item, card.entry = item, entry
@@ -1335,24 +1382,34 @@ local function CreateSlotList(module, surface)
   Paint(nav, COLOR.panel)
   Text(nav, 10, COLOR.accent, "GEAR SLOTS"):SetPoint("TOPLEFT", 18, -13)
   module.slotButtons = {}
-  for index, slot in ipairs(Data.slots) do
-    local button = CreateFrame("Button", nil, nav)
-    button.selection = Paint(button, COLOR.selected)
-    button.marker = button:CreateTexture(nil, "BORDER")
-    button.marker:SetPoint("TOPLEFT")
-    button.marker:SetPoint("BOTTOMLEFT")
-    button.marker:SetWidth(3)
-    button.marker:SetColorTexture(unpack(COLOR.accent))
-    Paint(button, COLOR.hover, "HIGHLIGHT")
-    button.label = Text(button, 12, COLOR.muted, slot.label)
-    button.label:SetPoint("LEFT", 10, 0)
-    SetSelected(button, false)
-    button:SetScript("OnClick", function()
-      if module.selected ~= index then module:ShowSlot(index) end
-    end)
-    module.slotButtons[index] = button
-  end
   module.nav = nav
+end
+
+local function UpdateSlotButtons(module)
+  local buttons, slots = module.slotButtons, module.browseCatalog.slots
+  for index, slot in ipairs(slots) do
+    local button = buttons[index]
+    if not button then
+      button = CreateFrame("Button", nil, module.nav)
+      button.selection = Paint(button, COLOR.selected)
+      button.marker = button:CreateTexture(nil, "BORDER")
+      button.marker:SetPoint("TOPLEFT")
+      button.marker:SetPoint("BOTTOMLEFT")
+      button.marker:SetWidth(3)
+      button.marker:SetColorTexture(unpack(COLOR.accent))
+      Paint(button, COLOR.hover, "HIGHLIGHT")
+      button.label = Text(button, 12, COLOR.muted)
+      button.label:SetPoint("LEFT", 10, 0)
+      button:SetScript("OnClick", function()
+        if module.selected ~= index then module:ShowSlot(index) end
+      end)
+      buttons[index] = button
+    end
+    button.label:SetText(slot.label)
+    SetSelected(button, false)
+    button:Show()
+  end
+  for index = #slots + 1, #buttons do buttons[index]:Hide() end
 end
 
 local function ViewButton(parent, text, width, onClick)
@@ -1369,10 +1426,8 @@ local function ViewButton(parent, text, width, onClick)
 end
 
 local function CreateGuideViews(module, body)
-  module.guideView = "all"
-  local views, x = {}, 0
-  for index = #GUIDE_VIEWS, 1, -1 do
-    local view = GUIDE_VIEWS[index]
+  local views = {}
+  for _, view in ipairs(GUIDE_VIEWS) do
     local button = ViewButton(body, view.label, view.width, function()
       local previous = module.guideView
       if previous == view.key then return end
@@ -1381,11 +1436,9 @@ local function CreateGuideViews(module, body)
       SetSelected(views[view.key], true)
       module:ShowSlot(module.selected)
     end)
-    button:SetPoint("TOPRIGHT", -x, 0)
     views[view.key] = button
-    SetSelected(button, view.key == module.guideView)
-    x = x + view.width + 4
   end
+  module.viewButtons = views
 
   module.placementButtons = {}
   for lane = 1, 2 do
@@ -1432,8 +1485,10 @@ end
 local function LayoutSlotList(module)
   local height = module.surface:GetHeight() - NAV_TOP - NAV_BOTTOM
   module.nav:SetHeight(height)
-  local step = math.min(26, math.floor((height - 38) / #module.slotButtons))
-  for index, button in ipairs(module.slotButtons) do
+  local count = #module.browseCatalog.slots
+  local step = math.min(26, math.floor((height - 38) / count))
+  for index = 1, count do
+    local button = module.slotButtons[index]
     local y = -32 - (index - 1) * step
     button:SetPoint("TOPLEFT", 10, y)
     button:SetPoint("TOPRIGHT", -10, y)
@@ -1444,7 +1499,7 @@ end
 local function ApplyContentScale(module, percent)
   module:HideItemTooltip()
   module.contentScale = percent
-  Addon.db.char.balanceDruidBiSContentScale = percent
+  Addon.db.char.bisContentScale = percent
   SizeSurface(module.surface, module.window, percent)
   LayoutSlotList(module)
 
@@ -1491,6 +1546,81 @@ local function CreateScaleControls(module, footer)
   Refresh()
 end
 
+local function UpdateCatalogView(module)
+  local catalog = module.browseCatalog
+  local data, wowtbc = catalog.pack.wowhead, catalog.pack.wowtbc
+  module.renderedCatalog = catalog
+  module.selected, module.guideView = nil, "all"
+  module.title:SetText(catalog.name .. " · Pre-raid BiS")
+  local credits = {"WoW Forever"}
+  if data then
+    credits[#credits + 1] = data.author and ("Wowhead / " .. data.author) or "Wowhead"
+    if data.patch then credits[#credits + 1] = "Patch " .. data.patch end
+    if data.updated then credits[#credits + 1] = "Updated " .. data.updated end
+  else
+    credits[#credits + 1] = "WoWTBC.gg"
+  end
+  module.credits:SetText(table.concat(credits, "  ·  "))
+  module.tracking:SetText(module.trackedCatalog and ("Tracking: " .. module.trackedCatalog.name) or "No guide tracked for this class")
+  module.wowheadLink:SetShown(data ~= nil)
+  module.wowtbcLink:SetShown(wowtbc ~= nil)
+  module.url:SetText((data or wowtbc).guide)
+
+  UpdateSlotButtons(module)
+  LayoutSlotList(module)
+  local x = 0
+  for index = #GUIDE_VIEWS, 1, -1 do
+    local view = GUIDE_VIEWS[index]
+    local button = module.viewButtons[view.key]
+    local available = catalog.guideViews[view.key] == true
+    button:SetShown(available)
+    if available then
+      button:ClearAllPoints()
+      button:SetPoint("TOPRIGHT", -x, 0)
+      SetSelected(button, view.key == module.guideView)
+      x = x + view.width + 4
+    end
+  end
+end
+
+local function SelectGuide(module, key)
+  local catalog = GetCatalog(key)
+  if catalog == module.browseCatalog then return end
+  module.browseCatalog = catalog
+  if catalog.pack.class == module.playerClass then
+    Addon.db.char.bisGuide = key
+    if module.trackedCatalog ~= catalog then
+      module.trackedCatalog = catalog
+      wipe(module.pendingQuestNotices)
+      module.lootNotices = nil
+      if module.noticeFrame then module.noticeFrame:Clear() end
+      ClearBagTags(module)
+      AttachBlizzardBags(module)
+      ConnectBaganator(module)
+      RefreshQuestRewardTags(module)
+      module:OnQuestTitleDataChanged()
+    end
+  end
+  if module.details then module.details:Hide() end
+  UpdateCatalogView(module)
+  module:ShowSlot(1)
+end
+
+local function ShowGuideMenu(module, owner)
+  MenuUtil.CreateContextMenu(owner, function(_, menu)
+    local class
+    for _, key in ipairs(packs) do
+      local pack = addonTable.BiSGuides[key]
+      if class ~= pack.class then
+        class = pack.class
+        menu:CreateTitle(pack.className)
+      end
+      menu:CreateRadio(pack.spec, function(id) return addonTable.BiSGuides[id] == module.browseCatalog.pack end,
+        function(id) SelectGuide(module, id) end, key)
+    end
+  end)
+end
+
 local function BuildWindow(module)
   local window = CreateFrame("Frame", ESCAPE_FRAME, UIParent)
   window:Hide()
@@ -1501,7 +1631,7 @@ local function BuildWindow(module)
   window:SetClampedToScreen(true)
   window:EnableMouse(true)
   Panel(window, COLOR.canvas)
-  module.contentScale = Addon.db.char.balanceDruidBiSContentScale or 100
+  module.contentScale = Addon.db.char.bisContentScale or 100
   local surface = CreateSurface(window, module.contentScale)
   module.surface = surface
 
@@ -1518,13 +1648,27 @@ local function BuildWindow(module)
     local details = module.details
     if details and details:IsShown() and not details.detached then PlaceDetails(window, details) end
   end)
-  Text(header, 21, COLOR.title, "Balance Druid · Pre-raid BiS"):SetPoint("TOPLEFT", 20, -10)
-  Text(header, 11, COLOR.muted,
-    ("WoW Forever  ·  Wowhead / %s  ·  Patch %s  ·  Updated %s"):format(Data.author, Data.patch, Data.updated)
-  ):SetPoint("TOPLEFT", 21, -39)
+  module.title = Text(header, 21, COLOR.title)
+  module.title:SetPoint("TOPLEFT", 20, -10)
+  module.credits = Text(header, 11, COLOR.muted)
+  module.credits:SetPoint("TOPLEFT", 21, -39)
+  module.credits:SetMaxLines(1)
+  module.tracking = Text(header, 10, COLOR.muted)
+  module.tracking:SetPoint("TOPRIGHT", -156, -39)
+  module.credits:SetPoint("TOPRIGHT", module.tracking, "TOPLEFT", -12, 0)
   Action(header, "×", 28, 28, 17, function() window:Hide() end):SetPoint("RIGHT", -16, 0)
-  Action(header, "Wowhead link", 92, 28, 12, function() module.url:SetText(Data.guide) end):SetPoint("RIGHT", -150, 0)
-  Action(header, "WoWTBC.gg link", 92, 28, 12, function() module.url:SetText(WoWTBC.guide) end):SetPoint("RIGHT", -52, 0)
+  module.wowheadLink = Action(header, "Wowhead link", 92, 24, 12, function()
+    module.url:SetText(module.browseCatalog.pack.wowhead.guide)
+  end)
+  module.wowheadLink:SetPoint("TOPRIGHT", -150, -8)
+  module.title:SetPoint("TOPRIGHT", module.wowheadLink, "TOPLEFT", -10, -2)
+  module.title:SetMaxLines(1)
+  module.wowtbcLink = Action(header, "WoWTBC.gg link", 92, 24, 12, function()
+    module.url:SetText(module.browseCatalog.pack.wowtbc.guide)
+  end)
+  module.wowtbcLink:SetPoint("TOPRIGHT", -52, -8)
+  local choose = Action(header, "Class / Spec", 94, 21, 12, function(owner) ShowGuideMenu(module, owner) end)
+  choose:SetPoint("TOPRIGHT", -52, -35)
 
   local footer = CreateFrame("Frame", nil, surface)
   footer:SetPoint("BOTTOMLEFT", 1, 1)
@@ -1543,7 +1687,6 @@ local function BuildWindow(module)
   url:SetTextColor(unpack(COLOR.text))
   url:SetTextInsets(9, 9, 0, 0)
   url:SetAutoFocus(false)
-  url:SetText(Data.guide)
   url:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
   url:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
   url:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
@@ -1555,21 +1698,21 @@ local function BuildWindow(module)
 
   module.window, module.url = window, url
   CreateSlotList(module, surface)
-  LayoutSlotList(module)
   CreateItemList(module, surface, module.nav)
 end
 
 function Module:Open()
   if not self:IsAvailable() then
-    Addon:Print("Balance Druid BiS is available only on WoW Forever.")
+    Addon:Print("Best in Slot is available only on WoW Forever.")
     return
   end
   if not self.active then
-    Addon:Print("Enable Balance Druid BiS under /fff > Modules first.")
+    Addon:Print("Enable Best in Slot under /fff > Modules first.")
     return
   end
   if not self.window then BuildWindow(self) end
   if self.window:IsShown() then return end
+  if self.renderedCatalog ~= self.browseCatalog then UpdateCatalogView(self) end
   self.window:SetScale(math.min(1, (UIParent:GetWidth() - 24) / WINDOW_WIDTH, (UIParent:GetHeight() - 24) / WINDOW_HEIGHT))
   self.window:Show()
   if self.details and self.details:IsShown() and not self.details.detached then PlaceDetails(self.window, self.details) end
@@ -1582,7 +1725,7 @@ Module.options = {
   args = {
     open = {
       type = "execute",
-      name = "Open Balance Druid BiS",
+      name = "Open Best in Slot",
       func = function() Module:Open() end,
     },
   },
