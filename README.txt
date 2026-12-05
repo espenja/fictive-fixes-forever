@@ -236,9 +236,10 @@ send auction searches, place bids, buy items, or push items to other addons.
 Best in Slot (WoW Forever)
 --------------------------
 Use /fffbis, right-click the FictiveFixesForever minimap gear, or open it from
-/fff > Modules > Best in Slot. Use Class / Spec to choose among installed
-guides. Balance Druid is the only bundled guide. Choosing a guide for your own
-class saves that spec for this character and tracks its gear; browsing another
+/fff > Modules > Best in Slot. Use Class / Spec beside the guide links in the
+header to choose among installed guides. The picker groups specs by class
+and highlights the guide you are browsing. Choosing a guide for your own
+class saves that spec for this character and tracks its gear. Browsing another
 class leaves your tracked gear unchanged. The header shows what is tracked.
 Use − and + beside Content scale in the footer to adjust the contents from
 80% to 120% without resizing either window.
@@ -254,6 +255,29 @@ Shared picks appear once in All guides. The red Wowhead and blue WoWTBC badges
 show each item's guide position in a compact stack to the right of its source
 on gear cards, and in How to Get It. Wowhead items on the same guide row share
 its number and keep their original rank.
+For Feral DPS, choose Wowhead, then use Slot rankings to switch to Recommended
+BiS, T0.5 BiS, True BiS, or Hybrid BiS. The sets preserve Wowhead's exact picks
+for each slot, including Ring 1/2 and Trinket 1/2. All guides also includes
+items found only in those sets, labeled Set pick rather than given a rank.
+For Restoration, switch from Slot rankings to Best Options or Low Effort.
+Wowhead's Restoration trinket ranks keep HP (healing power) and MP5 (mana per
+5 sec) separate.
+For Feral Tank, use Wowhead > Overall BiS for the embedded build or
+Situational Trinkets for enemy and encounter-specific picks. Slot rankings
+preserves distinctions such as Defensive, Offensive, and AoE. The ranked
+Slaghide and Atal'ai cards accept any of the six listed rolls; the overall
+build specifically shows Slaghide Gauntlets of the Champion.
+For Retribution, use Wowhead > 6-set Soulforge or 4-set Soulforge to compare
+the two builds. The Paladin Relics slot contains Libram of Fervor and Libram of
+Law; the latter is the only relic in WoWTBC Realistic.
+For Protection, choose Wowhead, then use Slot rankings to switch between its
+Defensive, Balanced, Offensive, and Budget builds. Shields are under Offhands.
+The rankings distinguish threat and survival picks. The Defender and Sorcerer
+rolls listed by Wowhead only tag items with the required suffix.
+For Holy, choose Wowhead > Overall BiS for the pre-raid build. Weapons keeps
+one- and two-handed maces in the same ranked list; shields and frills are
+under Offhands. Crownroar Chestplate appears at two ranks on Wowhead but
+only once in All guides. How to Get It shows both published entries.
 WoWTBC numbers show source order, not a DPS rank. For rings and trinkets,
 #2/3 means second for slot 1 and third for slot 2; a dash means not listed.
 Alt means a backup pick for that list. The Realistic list is intended to leave
@@ -279,8 +303,9 @@ click Unpin or × to dismiss it while BiS is closed. Click Dock to return it to
 BiS and forget the dragged position. Dock reopens BiS if it was closed.
 Click the URL field and press Ctrl+A, Ctrl+C to copy the link.
 Shift-click inserts the WoW item link into an open chat input when cached.
-For "of Magic" picks, the ID and URL identify the base item. The hover and
-chat link show the base item unless you have the recommended roll equipped.
+For random-roll gear, the hover and chat link show the base item unless you
+have the recommended roll equipped. The copied URL includes the published
+bonus ID when available (for example, Feral DPS's of the Tiger picks).
 Gear in your tracked guide gets a red-bordered BIS badge centered on its icon
 in Blizzard bags, Baganator, and Blizzard's quest windows. The badge marks all
 picks in the tracked guide pack, including alternatives. It stays small in bags
@@ -297,7 +322,7 @@ matching reward when you accept its quest, and names the guide item you actually
 claim at turn-in or loot yourself. The BiS window can stay closed. Party members'
 loot and test items don't trigger notices.
 Each notice plays WoW's loot chime through the sound effects channel.
-Only matching "of Magic" rolls are tagged. The badge does not use a corner slot.
+Only the exact recommended random roll is tagged. The badge does not use a corner slot.
 While a vendor is open, mouse clicks on tagged items in your live bags are
 blocked so you can't right-click to sell or pick them up to drag to the vendor.
 Close the vendor to move the item; use Repair All instead of clicking the item.
@@ -308,8 +333,7 @@ guide items. Run the same command again or reload to turn the preview off.
 
 Use an available source link button to fill the URL field. Only Pre-Raid gear
 is included, not enchants or the separate lower-level gear lists. See
-BiSGuideImport.md for the Balance Druid evidence, source audits, and the
-procedure for adding a guide for another class or spec.
+BiSGuideImport.md for the source evidence, audits, and import procedure.
 
 Adding a feature
 ----------------
@@ -397,10 +421,29 @@ Manual validation
     tagged item and check for a single large notice and loot chime. On a different
     quest, choose a non-guide reward; there should be no claim notice. Check
     that guide items you loot still alert, but a party member's loot doesn't.
-21. Open Class / Spec at 120% content scale. Confirm the menu shows Druid >
-    Balance, both guide links are visible, and the header says Tracking:
-    Balance Druid. On a non-druid, check that Balance can be browsed without
-    enabling its bag badges, quest notices, or vendor protection.
+21. At 120% content scale, check that Wowhead link, WoWTBC.gg link, and
+    Class / Spec share one row. Open Class / Spec and check that Druid and
+    Paladin headings and the highlighted spec are visible. Click outside to
+    dismiss it, then reopen it. Choose Feral DPS, open Wowhead > Slot rankings >
+    Recommended BiS, and check that Eye of
+    Rend is the head pick and Cutthroat's Signet and Don Julio's Band are in
+    Ring 1 and Ring 2. On a non-druid, check that the guides can be browsed
+    without enabling their bag badges, quest notices, or vendor protection.
+    For Restoration, compare Wowhead > Low Effort (Bad Hat) with WoWTBC
+    Pre-Raid (Living Crown) and Realistic (Devout Crown). Check the HP and MP5
+    trinket ranks and the Offhands slot.
+    For Feral Tank, check Wowhead > Overall BiS > Hands for the Champion roll,
+    then switch to Situational Trinkets. Compare WoWTBC Pre-Raid and Realistic
+    on Shoulders: Feralheart Pauldrons vs. Golden Mantle of the Dawn.
+    For Retribution, compare the Soulforge Breastplate in the 6-set build
+    with Timbermaw Tunic in the 4-set build. In Relics, compare WoWTBC Pre-Raid
+    (Libram of Fervor) with Realistic (Libram of Law for 50 Reals).
+    For Protection, compare The Immovable Object in Wowhead > Defensive with
+    Blackskull Shield in Offensive and Draconian Deflector in Budget. In WoWTBC
+    Realistic, check Sentinel's Libram and its 50-Reals acquisition route.
+    For Holy, compare Overall BiS > Shoulders (Horde Lamellar) with Slot
+    rankings > Shoulders (Alliance Luminous). Check Weapons, then compare
+    the WoWTBC Pre-Raid and Realistic picks for Offhands.
 
 Settings rendering and client-specific behavior require verification in WoW.
 
@@ -422,6 +465,16 @@ For WoWTBC.gg, save the published data from
 https://wowtbc.gg/page-data/warcraftforever/bis-list/balance-druid/page-data.json
 and use `--wowtbc <path-to-json>` instead. It checks every Pre-Raid and
 Realistic placement, including the expanded alternatives and their sources.
+For Feral DPS, use --feral-guide with the Wowhead Feral guide HTML and
+--feral-wowtbc with the Feral page-data JSON linked in BiSGuideImport.md.
+For Restoration, use --resto-guide and --resto-wowtbc with its two snapshots.
+The Wowhead audit includes both sets, the faction pair, and all six Reals prices.
+For Feral Tank, use --tank-guide with the rendered Wowhead guide HTML and
+--tank-wowtbc with the page-data JSON. See BiSGuideImport.md for snapshot steps.
+For Retribution, use --ret-guide with both Wowhead Gear panes loaded and
+--ret-wowtbc with the page-data JSON linked in BiSGuideImport.md.
+For Protection, use --prot-guide with all four Wowhead Gear panes loaded and
+--prot-wowtbc with the page-data JSON linked in BiSGuideImport.md.
 
 The package path can be omitted if Node can resolve "fengari" directly.
 Tooltip tests execute Auctionator's actual tooltip functions and money/count

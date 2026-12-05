@@ -3,8 +3,11 @@ const fs = require("node:fs");
 const path = require("node:path");
 const args = process.argv.slice(2);
 const { lua, lauxlib, lualib, to_luastring, to_jsstring } = require(args[0] && !args[0].startsWith("--") ? args.shift() : "fengari");
-assert(args.length === 0 || (args.length === 2 && ["--guide", "--wowtbc"].includes(args[0])),
-  "Usage: node BalanceDruidBiS.test.cjs [fengari] [--guide <Wowhead html|-> | --wowtbc <WoWTBC.gg page-data.json|->]");
+const auditOptions = ["--guide", "--wowtbc", "--feral-guide", "--feral-wowtbc", "--resto-guide", "--resto-wowtbc",
+  "--tank-guide", "--tank-wowtbc", "--ret-guide", "--ret-wowtbc", "--prot-guide", "--prot-wowtbc",
+  "--holy-guide", "--holy-wowtbc"];
+assert(args.length === 0 || (args.length === 2 && auditOptions.includes(args[0])),
+  `Usage: node BalanceDruidBiS.test.cjs [fengari] [${auditOptions.join(" | ")}] [snapshot-file | -]`);
 const addon = path.resolve(__dirname, "..");
 const state = lauxlib.luaL_newstate();
 lualib.luaL_openlibs(state);
@@ -120,11 +123,408 @@ function guideAudit(html) {
   console.log(`Wowhead ${updated}: ${actual.length} picks across ${new Set(actual.map(line => line.split("\t")[0])).size} slots and ${vendor.length} Reals prices match.`);
 }
 
-function wowtbcAudit(json) {
+function rankedGuideAudit(html, resto = false) {
+  const key = resto ? "druid-restoration" : "druid-feral-dps";
+  const spec = resto ? "Restoration" : "Feral";
+  const slots = {
+    "Head Armor": "Head", "Shoulder Armor": "Shoulders", "Back Armor": "Back", "Chest Armor": "Chest",
+    "Wrist Armor": "Wrists", "Hand Armor": "Hands", "Waist Armor": "Waist", "Leg Armor": "Legs", "Feet Armor": "Feet",
+    "Neck Jewelry": "Neck", "Ring Jewelry": "Rings", Trinkets: "Trinkets", Weapons: "2H Weapons", Idols: "Idols",
+    "One-Handed Weapons": "1H Weapons", "Two-Handed Weapons": "2H Weapons", Offhands: "Offhands",
+  };
+  const tabStart = html.indexOf(resto ? "[tabs name=gear-sets]" : "[tabs uniform=true name=talent_builds]");
+  assert(tabStart >= 0, `Missing ${spec} gear set tabs`);
+  const setTabs = html.slice(tabStart);
+  const tabPattern = resto ? /\[tab name=\\"([^"\\]+)\\"\]/g : /\[tab name=\\"([^"\\]+)\\" icon=/g;
+  const setNames = [...setTabs.matchAll(tabPattern)].slice(0, resto ? 2 : 4).map(match => match[1]);
+  const reals = [];
+  const slug = name => name.toLowerCase().replace(/'/g, "").replace(/ /g, "-");
+  const expectedRanks = [], expectedSets = [];
+  let set = 0;
+  for (const section of html.split(/<h3\b[^>]*>/i)) {
+    const heading = section.match(/^Best in Slot (.+?) for (Feral|Restoration) Druid in WoW: Forever<\/h3>/);
+    for (const table of section.matchAll(/<table\b[^>]*>([\s\S]*?)<\/table>/gi)) {
+      const [columns, ...rows] = table[1].split(/<\/tr>/i).filter(row => /<tr\b/i.test(row)).map(row =>
+        [...row.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map(cell => cell[1]));
+      const header = columns?.map(text).join("|");
+      if (header !== "Rank|Item|Source" && header !== "Slot|Name|Source" && !(resto && header === "Item|Source")) continue;
+      const isSet = header === "Slot|Name|Source";
+      if (isSet) assert(setNames[set++], "Gear table without a corresponding Wowhead set tab");
+      else assert(heading?.[2] === spec && slots[heading[1]], `Unknown ${spec} gear slot: ${heading?.[1]}`);
+      let order = 0;
+      for (const [rankOrSlot, itemCell, sourceCell] of rows) {
+        if (text(itemCell) === "-") continue;
+        const links = [...itemCell.matchAll(/item=(\d+)\/([^"?]+)(?:\?bonus=(\d+))?"[^>]*>([^<]+)<\/a>/g)];
+        assert(links.length, `No item link in ${text(itemCell)}`);
+        const source = text(sourceCell ?? "");
+        order++;
+        links.forEach(([, id, itemSlug, bonus, label], index) => {
+          const suffix = resto ? (text(itemCell).endsWith(" of Healing") ? " of Healing" : "")
+            : (bonus || text(itemCell).endsWith(" of the Tiger") ? " of the Tiger" : "");
+          const name = bonus ? itemSlug : text(label) + suffix;
+          if (isSet) {
+            const position = text(rankOrSlot);
+            const slot = ({"Ring 1": "Rings", "Ring 2": "Rings", "Trinket 1": "Trinkets", "Trinket 2": "Trinkets",
+              Wrist: "Wrists", "Main Hand": resto ? "1H Weapons" : "2H Weapons", "Off Hand": "Offhands", Ranged: "Idols"})[position] ?? position;
+            expectedSets.push([setNames[set - 1], position, slot, id, name, suffix, source]);
+          } else {
+            const itemSource = links.length === 1 ? "" : resto ? text(sourceCell.split(/<br\b[^>]*>/i)[index])
+              : source.split(/\s*\/\s*/)[index];
+            const faction = resto && links.length > 1 ? ({"Illiyana Moonblaze": "Alliance", "Kelm Hargunth": "Horde"})[itemSource] : "";
+            expectedRanks.push([slots[heading[1]], order, text(rankOrSlot), id, name, suffix, bonus ?? "",
+              bonus ? text(itemCell) : "", source, itemSource, faction]);
+            const cost = resto && source.match(/^Pix Xizzix\s*\((\d+)\s*\)$/);
+            if (cost) reals.push(`${id}:${cost[1]}`);
+          }
+        });
+      }
+    }
+  }
+  assert(expectedRanks.length && set === (resto ? 2 : 4), `Missing ranked rows or gear sets; pass the Wowhead ${spec} guide HTML source`);
+  const actualRanks = execute(`
+    local data = addonTable.BiSGuides[${JSON.stringify(key)}].wowhead
+    local records = {}
+    for _, slot in ipairs(data.slots) do
+      for position, row in ipairs(slot.rows) do
+        for _, item in ipairs(row[3]) do
+          records[#records + 1] = table.concat({slot.label, position, row[1], item[1], item[2], item.suffix or "",
+            item.bonus or "", item.publishedName or "", row[2], item.source or "", ${resto ? 'item.faction or ""' : '""'}}, "\\t")
+        end
+      end
+    end
+    return table.concat(records, "\\n")
+  `, `read ${spec} slot rankings`).split("\n").map(line => {
+    const fields = line.split("\t");
+    if (fields[6]) {
+      assert(fields[4].endsWith(fields[5]) && fields[5]);
+      fields[4] = slug(fields[4].slice(0, -fields[5].length));
+    }
+    return fields;
+  });
+  const actualSets = execute(`
+    local records = {}
+    for _, set in ipairs(addonTable.BiSGuides[${JSON.stringify(key)}].wowhead.sets) do
+      for _, pick in ipairs(set.picks) do
+        records[#records + 1] = table.concat({set.name, pick[1], pick[2], pick[3][1], pick[3][2],
+          pick[3].suffix or "", pick[4]}, "\\t")
+      end
+    end
+    return table.concat(records, "\\n")
+  `, `read ${spec} gear sets`).split("\n");
+  assert.deepEqual(actualRanks, expectedRanks.map(row => row.map(String)), `${spec} Wowhead slot ranks differ`);
+  assert.deepEqual(actualSets, expectedSets.map(row => row.join("\t")), `${spec} Wowhead set placements differ`);
+  if (resto) {
+    assert(reals.length, "Missing Wowhead Restoration Reals prices");
+    const actualReals = execute(`
+      local prices = {}
+      for id, price in pairs(addonTable.BiSGuides["druid-restoration"].wowhead.reals) do prices[#prices + 1] = id .. ":" .. price end
+      return table.concat(prices, "\\n")
+    `, "read Restoration Reals prices").split("\n");
+    assert.deepEqual(actualReals.sort(), reals.sort());
+    assert.equal(execute('return addonTable.BiSGuides["druid-restoration"].wowhead.updated', "read Restoration guide revision"),
+      html.match(/"dateModified"\s*:\s*"(\d{4}-\d{2}-\d{2})T/)?.[1]);
+  }
+  console.log(`Wowhead ${spec}: ${actualRanks.length} ranked picks, ${actualSets.length} gear-set placements, sources, and suffixes match${resto ? `; ${reals.length} Reals prices match` : ""}.`);
+}
+
+function tankGuideAudit(html) {
+  const slots = {
+    Weapons: "2H Weapons", "Head Armor": "Head", "Shoulder Armor": "Shoulders", "Back Armor": "Back",
+    "Chest Armor": "Chest", "Wrist Armor": "Wrists", "Hand Armor": "Hands", "Waist Armor": "Waist",
+    "Leg Armor": "Legs", "Feet Armor": "Feet", Rings: "Rings", "Neck Jewelry": "Neck", Idols: "Idols", Trinkets: "Trinkets",
+  };
+  const placements = {1: ["Head"], 2: ["Neck"], 3: ["Shoulders"], 5: ["Chest"], 6: ["Waist"], 7: ["Legs"],
+    8: ["Feet"], 9: ["Wrists"], 10: ["Hands"], 11: ["Ring 1", "Rings"], 12: ["Ring 2", "Rings"],
+    13: ["Trinket 1", "Trinkets"], 14: ["Trinket 2", "Trinkets"], 15: ["Back"], 16: ["Main Hand", "2H Weapons"], 18: ["Idols"]};
+  const sourceText = value => value.replace(/\s+\/\s+/g, " ");
+  const suffixText = label => ` of ${label === "Stamina" ? "" : "the "}${label}`;
+  const expectedRanks = [], expectedNiches = [], expectedSet = [], prices = [];
+  for (const section of html.split(/<h3\b[^>]*>/i)) {
+    const heading = section.match(/^Best (?:in Slot )?(.+?) for Feral Druid Tanks in WoW: Forever<\/h3>/);
+    for (const table of section.matchAll(/<table\b[^>]*>([\s\S]*?)<\/table>/gi)) {
+      const [columns, ...rows] = [...table[1].matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map(row =>
+        [...row[1].matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map(cell => cell[1]));
+      const header = columns?.map(text).join("|");
+      if (header !== "Rank|Item|Source" && header !== "Niche|Item|Source") continue;
+      const slot = slots[heading?.[1]];
+      assert(slot, `Unknown Feral Tank slot: ${heading?.[1]}`);
+      rows.forEach(([rankCell, itemCell, sourceCell], index) => {
+        const links = [...itemCell.matchAll(/href="[^"]*\/item=(\d+)\/[^"?]+(?:\?bonus=(\d+))?"[^>]*>([\s\S]*?)<\/a>/g)];
+        assert(links.length, `Missing Tank item link: ${text(itemCell)}`);
+        const source = text(sourceCell);
+        const niche = header.startsWith("Niche");
+        const [tier, ...qualifier] = text(rankCell.replace(/](?=<span)/, " ")).split(" ");
+        const rank = (tier.toUpperCase() === "BIS" ? "BiS" : tier) + (qualifier.length ? ` - ${qualifier.join(" ")}` : "");
+        for (const [linkIndex, link] of links.entries()) {
+          const [anchor, id, bonus, label] = link;
+          const name = text(label);
+          if (niche) {
+            expectedNiches.push([text(rankCell), slot, id, name, source].join("\t"));
+            continue;
+          }
+          const rolls = text(itemCell.slice(link.index + anchor.length)).match(/^\((.*)\)$/)?.[1];
+          const suffixes = rolls ? rolls.split(/,\s*/).map(suffixText).join(",") : "";
+          const itemSource = links.length > 1 ? text(sourceCell.split(/<br\b[^>]*>/i)[linkIndex]) : "";
+          const faction = /Warsong Outriders|The Defilers|Revantusk/.test(itemSource) || id === "12544" ? "Horde"
+            : /Silverwing Sentinels|The League of Arathor|Saving Sharpbeak/.test(itemSource) ? "Alliance" : "";
+          expectedRanks.push([slot, index + 1, rank, id, name, suffixes, bonus ?? "", sourceText(source), itemSource, faction].join("\t"));
+          const price = source.match(/^(\d+) Tarnished Undermine Real$/);
+          if (price) prices.push(`${id}:${price[1]}`);
+        }
+      });
+    }
+  }
+  for (const card of html.split(/<div class="wow-gear-slot"\s/).slice(1)) {
+    const item = card.match(/<a class="wow-gear-slot-name"([^>]*)>([^<]*)<\/a>/);
+    if (!item) continue;
+    const [, attributes, label] = item;
+    const id = attributes.match(/href="[^"]*\/item=(\d+)\//)?.[1];
+    if (!id) continue;
+    const number = card.match(/data-slot-id="(\d+)"/)?.[1];
+    assert(placements[number], `Unknown Feral Tank gear planner slot: ${number}`);
+    const [position, group = position] = placements[number];
+    const name = text(label);
+    const suffix = name.match(/ of the Champion$/)?.[0] ?? "";
+    const bonus = attributes.match(/bonus=(\d+)/)?.[1] ?? "";
+    expectedSet.push([position, group, id, name, suffix, bonus].join("\t"));
+  }
+  assert(expectedRanks.length && expectedSet.length && expectedNiches.length && prices.length,
+    "Save the rendered Wowhead Tank guide content after the gear planner loads");
+  const data = 'local guide = addonTable.BiSGuides["druid-feral-tank"].wowhead';
+  const actualRanks = execute(`${data}
+    local records = {}
+    for _, slot in ipairs(guide.slots) do
+      for index, row in ipairs(slot.rows) do
+        for _, item in ipairs(row[3]) do
+          records[#records + 1] = table.concat({slot.label, index, row[1], item[1], item[2],
+            item.suffix and table.concat(item.suffix, ",") or "", item.bonus or "", (row[2]:gsub(" / ", " ")),
+            item.source or "", item.faction or ""}, "\\t")
+        end
+      end
+    end
+    return table.concat(records, "\\n")
+  `, "read Feral Tank slot rankings").split("\n");
+  const actualSet = execute(`${data}
+    local records = {}
+    for _, pick in ipairs(guide.sets[1].picks) do
+      local item = pick[3]
+      records[#records + 1] = table.concat({pick[1], pick[2], item[1], item[2], item.suffix or "", item.bonus or ""}, "\\t")
+    end
+    return table.concat(records, "\\n")
+  `, "read Feral Tank overall set").split("\n");
+  const actualNiches = execute(`${data}
+    local records = {}
+    for _, pick in ipairs(guide.sets[2].picks) do
+      records[#records + 1] = table.concat({pick[1], pick[2], pick[3][1], pick[3][2], pick[4]}, "\\t")
+    end
+    return table.concat(records, "\\n")
+  `, "read Feral Tank situational trinkets").split("\n");
+  const actualPrices = execute(`${data}
+    local records = {}
+    for id, price in pairs(guide.reals) do records[#records + 1] = id .. ":" .. price end
+    return table.concat(records, "\\n")
+  `, "read Feral Tank Reals prices").split("\n");
+  assert.deepEqual(actualRanks, expectedRanks, "Feral Tank Wowhead rank, ID, suffix, faction, or source differs");
+  assert.deepEqual(actualSet, expectedSet, "Feral Tank embedded Wowhead set differs");
+  assert.deepEqual(actualNiches, expectedNiches, "Feral Tank situational Wowhead trinkets differ");
+  assert.deepEqual(actualPrices.filter(row => prices.some(price => price.split(":")[0] === row.split(":")[0])).sort(), prices.sort());
+  console.log(`Wowhead Feral Tank: ${actualRanks.length} ranked picks, ${actualSet.length} set placements, ${actualNiches.length} situational trinkets, and ${prices.length} published Reals prices match.`);
+}
+
+function paladinGuideAudit(html, spec) {
+  const protection = spec === "Protection";
+  const slots = {
+    "Head Armor": "Head", "Shoulder Armor": "Shoulders", "Back Armor": "Back", "Chest Armor": "Chest",
+    "Wrist Armor": "Wrists", "Hand Armor": "Hands", "Waist Armor": "Waist", "Leg Armor": "Legs", "Feet Armor": "Feet",
+    "Neck Jewelry": "Neck", "Ring Jewelry": "Rings", Trinkets: "Trinkets", "Two-Handed Weapons": "2H Weapons", Librams: "Relics",
+    "One-Handed Weapons": "1H Weapons", Shields: "Offhands",
+  };
+  const rankings = [], builds = [], prices = [];
+  for (const section of html.split(/<h3\b[^>]*>/i)) {
+    const heading = section.match(new RegExp(`^Best in Slot (.+?) for ${spec} Paladin in WoW: Forever</h3>`));
+    if (!heading) continue;
+    const slot = slots[heading[1]];
+    assert(slot, `Unknown ${spec} slot: ${heading[1]}`);
+    const table = section.match(/<table\b[^>]*>([\s\S]*?)<\/table>/i);
+    assert(table, `Missing ranked table for ${slot}`);
+    const [columns, ...rows] = [...table[1].matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map(row =>
+      [...row[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(cell => cell[1]));
+    assert.deepEqual(columns.map(text), ["Rank", "Item", "Source"]);
+    for (const [index, [rank, items, source]] of rows.entries()) {
+      const byItem = items.split(/<br\b[^>]*>/i);
+      const sources = source.split(/<br\b[^>]*>/i).map(text);
+      assert(byItem.length === 1 || byItem.length === sources.length);
+      byItem.forEach((cell, itemIndex) => {
+        const link = cell.match(/<a\b[^>]*href="[^"]*\/forever\/item=(\d+)\/[^"?]+"[^>]*>([\s\S]*?)<\/a>/i);
+        assert(link, `Missing ranked item in ${heading[1]} row ${index + 1}`);
+        const faction = cell.match(/side_(alliance|horde)\.gif/i)?.[1];
+        const name = text(cell);
+        const suffix = name.match(/ of the (?:Defender|Sorcerer)$/)?.[0] ?? "";
+        rankings.push([slot, index + 1, text(rank), link[1], protection ? name : text(link[2]), sources.join(" / "),
+          byItem.length > 1 ? sources[itemIndex] : "", faction ? faction[0].toUpperCase() + faction.slice(1) : "", suffix].join("\t"));
+        const cost = sources[itemIndex]?.match(/^(?:Sold by Pix Xizzix for )?(\d+)x? Tarnished Undermine Real$/);
+        if (cost) prices.push(`${link[1]}:${cost[1]}`);
+      });
+    }
+  }
+  const gearSlots = {1: "Head", 2: "Neck", 3: "Shoulders", 5: "Chest", 6: "Waist", 7: "Legs", 8: "Feet",
+    9: "Wrists", 10: "Hands", 11: "Ring 1", 12: "Ring 2", 13: "Trinket 1", 14: "Trinket 2", 15: "Back",
+    16: "Main Hand", 17: "Off Hand", 18: "Relics"};
+  const tabPrefix = protection ? /<div\b[^>]*id="tab-bis-lists-/i : /<div\b[^>]*id="tab-best-in-slot-sets-unsealed-wrath-/i;
+  const tabLabels = protection ? {defensive: "Defensive", balanced: "Balanced", offensive: "Offensive", budget: "Budget"}
+    : {"6-set-soulforge": "6-set Soulforge", "4-set-soulforge": "4-set Soulforge"};
+  const foundBuilds = [];
+  for (const tab of html.split(tabPrefix).slice(1)) {
+    const name = tabLabels[tab.slice(0, tab.indexOf('"'))];
+    if (!name) continue;
+    foundBuilds.push(name);
+    const gear = tab.match(/<section class="gear-planner"[^>]*data-tab="gear"[^>]*>/i);
+    assert(gear, `Load the ${name} Gear pane before saving HTML`);
+    const picks = [];
+    for (const card of tab.slice(gear.index + gear[0].length).split(/<div class="wow-gear-slot"\s/).slice(1)) {
+      const anchor = card.match(/<a class="wow-gear-slot-name"[^>]*href="[^"]*\/forever\/item=(\d+)\/[^"?]+"[^>]*>([^<]*)<\/a>/);
+      if (!anchor) continue;
+      const position = gearSlots[card.match(/data-slot-id="(\d+)"/)?.[1]];
+      assert(position, "Unknown Retribution gear planner position");
+      const group = position.startsWith("Ring") ? "Rings" : position.startsWith("Trinket") ? "Trinkets"
+        : position === "Main Hand" ? (protection ? "1H Weapons" : "2H Weapons") : position === "Off Hand" ? "Offhands" : position;
+      const itemName = text(anchor[2]);
+      picks.push([name, position, group, anchor[1], itemName, itemName.match(/ of the Defender$/)?.[0] ?? ""].join("\t"));
+    }
+    assert.equal(picks.length, protection ? 17 : 16, `Incomplete ${name} Gear pane in snapshot`);
+    builds.push(...picks);
+  }
+  assert.deepEqual(foundBuilds.sort(), Object.values(tabLabels).sort());
+  assert(rankings.length && prices.length, `Save the rendered ${spec} guide with all Gear panes loaded`);
+  const data = `local guide = addonTable.BiSGuides["paladin-${spec.toLowerCase()}"].wowhead`;
+  const actualRanks = execute(`${data}
+    local records = {}
+    for _, slot in ipairs(guide.slots) do
+      for index, row in ipairs(slot.rows) do
+        for _, item in ipairs(row[3]) do
+          records[#records + 1] = table.concat({slot.label, index, row[1], item[1], item[2], row[2],
+            item.source or "", ${protection ? '""' : 'item.faction or ""'}, item.suffix or ""}, "\\t")
+        end
+      end
+    end
+    return table.concat(records, "\\n")
+  `, `read ${spec} slot rankings`).split("\n");
+  const actualBuilds = execute(`${data}
+    local records = {}
+    for _, set in ipairs(guide.sets) do
+      for _, pick in ipairs(set.picks) do
+        records[#records + 1] = table.concat({set.name, pick[1], pick[2], pick[3][1], pick[3][2], pick[3].suffix or ""}, "\\t")
+      end
+    end
+    return table.concat(records, "\\n")
+  `, `read ${spec} builds`).split("\n");
+  const actualPrices = execute(`${data}
+    local rows = {}
+    for id, price in pairs(guide.reals) do rows[#rows + 1] = id .. ":" .. price end
+    return table.concat(rows, "\\n")
+  `, `read ${spec} Reals prices`).split("\n");
+  assert.deepEqual(actualRanks, rankings, `${spec} Wowhead slot ranks, faction icons, sources, or suffixes differ`);
+  assert.deepEqual(actualBuilds, builds, `${spec} Wowhead builds differ`);
+  const publishedIds = new Set(prices.map(price => price.split(":")[0]));
+  assert.deepEqual(actualPrices.filter(row => publishedIds.has(row.split(":")[0])).sort(), prices.sort());
+  console.log(`Wowhead ${spec}: ${rankings.length} ranked picks, ${builds.length} set placements, and ${prices.length} published Reals prices match.`);
+}
+
+function holyGuideAudit(html) {
+  const slots = {
+    "Head Armor": "Head", "Shoulder Armor": "Shoulders", "Back Armor": "Back", "Chest Armor": "Chest",
+    "Wrist Armor": "Wrists", "Hand Armor": "Hands", "Waist Armor": "Waist", "Leg Armor": "Legs", "Feet Armor": "Feet",
+    "Neck Jewelry": "Neck", "Ring Jewelry": "Rings", Trinkets: "Trinkets", Weapons: "Weapons", Offhands: "Offhands", Librams: "Relics",
+  };
+  function tables(section) {
+    return [...section.matchAll(/<table\b[^>]*>([\s\S]*?)<\/table>/gi)].map(table =>
+      [...table[1].matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map(row =>
+        [...row[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(cell => cell[1])));
+  }
+  function items(cell) {
+    const links = [...cell.matchAll(/<a\b[^>]*href="[^"]*\/forever\/item=(\d+)\/[^"?]+"[^>]*>([\s\S]*?)<\/a>/gi)];
+    assert(links.length, `Missing Holy gear item link: ${text(cell)}`);
+    return links.map(([, id, name]) => [id, text(name)]);
+  }
+  const ranked = [], prices = [];
+  const sections = html.split(/<h3\b[^>]*>/i);
+  for (const section of sections.slice(1)) {
+    const heading = section.match(/^Best in Slot (.+?) for Holy Paladin in WoW: Forever<\/h3>/);
+    if (!heading) continue;
+    const slot = slots[heading[1]];
+    assert(slot, `Unknown Holy ranked slot: ${heading[1]}`);
+    const [columns, ...rows] = tables(section)[0];
+    assert.deepEqual(columns.map(text), ["Rank", "Item", "Source"]);
+    for (const [index, [rank, cell, source]] of rows.entries()) {
+      for (const [id, name] of items(cell)) {
+        ranked.push([slot, index + 1, text(rank), id, name, text(source)].join("\t"));
+        const price = text(source).match(/^Pix Xizzix \(Stranglethorn Vale\): (\d+)$/);
+        if (price) prices.push(`${id}:${price[1]}`);
+      }
+    }
+  }
+  const preRaid = html.split(/<h2\b[^>]*id="pre-raid-best-in-slot-gear"[^>]*>/i)[1]?.split(/<h3\b[^>]*>Best in Slot /i, 1)[0];
+  assert(preRaid, "Save the rendered Holy Wowhead guide with the pre-raid gear pane loaded");
+  const gear = tables(preRaid).find(([header]) => header?.map(text).join("|") === "Slot|Name|Source");
+  assert(gear, "Missing Holy pre-raid Gear table");
+  const placementGroups = {Wrist: "Wrists", "Ring 1": "Rings", "Ring 2": "Rings", "Trinket 1": "Trinkets",
+    "Trinket 2": "Trinkets", "Main Hand": "Weapons", "Off Hand": "Offhands", Ranged: "Relics"};
+  const build = gear.slice(1).map(([label, cell, source]) => {
+    const position = text(label);
+    const [[id, name]] = items(cell);
+    return [position, placementGroups[position] ?? position, id, name, text(source)].join("\t");
+  });
+  const plannerPositions = {1: "Head", 2: "Neck", 3: "Shoulders", 5: "Chest", 6: "Waist", 7: "Legs", 8: "Feet",
+    9: "Wrist", 10: "Hands", 11: "Ring 1", 12: "Ring 2", 13: "Trinket 1", 14: "Trinket 2", 15: "Back",
+    16: "Main Hand", 17: "Off Hand", 18: "Ranged"};
+  const planner = preRaid.split(/<div class="wow-gear-slot"\s/).slice(1).flatMap(card => {
+    const item = card.match(/<a class="wow-gear-slot-name"[^>]*href="[^"]*\/forever\/item=(\d+)\//);
+    if (!item) return [];
+    const position = plannerPositions[card.match(/data-slot-id="(\d+)"/)?.[1]];
+    assert(position, "Unknown Holy gear planner position");
+    return [`${position}:${item[1]}`];
+  });
+  assert.deepEqual(planner.sort(), build.map(row => {
+    const [position, , id] = row.split("\t");
+    return `${position}:${id}`;
+  }).sort(), "Holy Gear table and embedded planner disagree");
+  const data = 'local guide = addonTable.BiSGuides["paladin-holy"].wowhead';
+  const actualRanks = execute(`${data}
+    local rows = {}
+    for _, slot in ipairs(guide.slots) do
+      for position, row in ipairs(slot.rows) do
+        for _, item in ipairs(row[3]) do
+          rows[#rows + 1] = table.concat({slot.label, position, row[1], item[1], item[2], row[2]}, "\\t")
+        end
+      end
+    end
+    return table.concat(rows, "\\n")
+  `, "read Holy Wowhead slot ranks").split("\n");
+  const actualBuild = execute(`${data}
+    local rows = {}
+    for _, pick in ipairs(guide.sets[1].picks) do
+      rows[#rows + 1] = table.concat({pick[1], pick[2], pick[3][1], pick[3][2], pick[4]}, "\\t")
+    end
+    return table.concat(rows, "\\n")
+  `, "read Holy Wowhead build").split("\n");
+  const actualPrices = execute(`${data}
+    local rows = {}
+    for id, price in pairs(guide.reals) do rows[#rows + 1] = id .. ":" .. price end
+    return table.concat(rows, "\\n")
+  `, "read Holy Wowhead Reals prices").split("\n");
+  assert.deepEqual(actualRanks, ranked, "Holy Wowhead rank, ID, name, or source differs");
+  assert.deepEqual(actualBuild, build, "Holy Wowhead build differs");
+  assert.deepEqual(actualPrices.sort(), prices.sort());
+  console.log(`Wowhead Holy: ${ranked.length} ranked picks, ${build.length} build placements, and ${prices.length} Reals prices match.`);
+}
+
+function wowtbcAudit(json, variant = "balance") {
   const { spec, bisList, gearData } = JSON.parse(json).result.pageContext;
-  assert.equal(spec, "balance-druid");
-  assert.equal(bisList.class, "druid");
-  assert.equal(bisList.spec, "balance");
+  const className = ["retribution", "protection", "holy"].includes(variant) ? "paladin" : "druid";
+  assert.equal(spec, `${variant.replace(" ", "-")}-${className}`);
+  assert.equal(bisList.class, className);
+  assert.equal(bisList.spec, variant);
+  const key = `${className}-${variant.replace(" ", "-")}`;
   const items = new Map(gearData.map(item => [item.id, item]));
   const ids = new Set();
   const expected = ["pre-raid", "pre-raid-realistic"].flatMap((view, mode) =>
@@ -133,11 +533,11 @@ function wowtbcAudit(json) {
       assert.equal(pick.name, item.name);
       ids.add(item.id);
       return [mode + 1, slot, pick.alternative ? "Alternative" : "BiS", item.id, item.name,
-        item.source, item.source_type ?? "", item.slot === "two-hand" ? "2H" : "",
+        item.source ?? "", item.source_type ?? "", item.slot === "two-hand" ? "2H" : "",
         item.other_stats?.requirement !== item.source ? item.other_stats?.requirement ?? "" : ""].join("\t");
     })));
   const actual = execute(`
-    local guide = addonTable.BiSGuides["druid-balance"].wowtbc
+    local guide = addonTable.BiSGuides[${JSON.stringify(key)}].wowtbc
     local rows = {}
     for mode, list in ipairs(guide.lists) do
       for _, placement in ipairs(list) do
@@ -152,7 +552,32 @@ function wowtbcAudit(json) {
     return table.concat(rows, "\\n")
   `, "read bundled WoWTBC.gg rows").split("\n");
   assert.deepEqual(actual, expected, "WoWTBC.gg gear differs in mode, placement, rank, ID, name, or acquisition");
-  console.log(`WoWTBC.gg: ${actual.length} recommendations (${ids.size} distinct items) match Pre-Raid and Realistic.`);
+  if (variant.startsWith("feral ") || className === "paladin") {
+    const wowheadIds = execute(`
+      local ids = {}
+      for _, slot in ipairs(addonTable.BiSGuides[${JSON.stringify(key)}].wowhead.slots) do
+        for _, row in ipairs(slot.rows) do
+          for _, item in ipairs(row[3]) do ids[#ids + 1] = item[1] end
+        end
+      end
+      return table.concat(ids, ",")
+    `, "identify Wowhead picks in the vendor metadata").split(",").map(Number);
+    const prices = [...new Set([...ids, ...wowheadIds])].flatMap(id => {
+      const match = items.get(id)?.source_type?.match(/^(\d+) Tarnished Undermine Real$/);
+      return match ? [`${id}:${match[1]}`] : [];
+    }).sort();
+    const bundled = execute(`
+      local prices = {}
+      for id, price in pairs(addonTable.BiSGuides[${JSON.stringify(key)}].wowhead.reals) do prices[#prices + 1] = id .. ":" .. price end
+      return table.concat(prices, "\\n")
+    `, "read bundled Reals prices").split("\n").filter(row => items.has(Number(row.split(":")[0]))).sort();
+    assert(prices.length);
+    assert.deepEqual(bundled, prices);
+    console.log(`WoWTBC.gg ${className} ${variant}: ${prices.length} Reals prices match.`);
+  }
+  const [preRaid, realistic] = ["pre-raid", "pre-raid-realistic"].map(mode =>
+    Object.values(bisList[mode].gear).reduce((count, gear) => count + gear.length, 0));
+  console.log(`WoWTBC.gg ${className} ${variant}: ${preRaid} Pre-Raid and ${realistic} Realistic placements (${ids.size} distinct items) match.`);
 }
 
 try {
@@ -161,6 +586,7 @@ try {
     function MakeLink(id, name) return "|cffffffff|Hitem:" .. id .. "|h[" .. name .. "]|h|r" end
     local items = {[226773] = {"Feralheart Cowl", 4}, [10250] = {"Master's Hat", 2}, [22267] = {"Spellweaver's Turban", 3}}
     items[20069] = {"Ironbark Staff", 4}
+    items[280027] = {"Crownroar Chestplate", 3}
     ITEM_QUALITY_COLORS = {
       [2] = {r = 0.12, g = 1, b = 0},
       [3] = {r = 0, g = 0.44, b = 0.87},
@@ -277,6 +703,12 @@ try {
           if original then original(self, ...) end
           callback(self, ...)
         end)
+      end
+      function frame:RegisterEvent(event) self.events = self.events or {}; self.events[event] = true end
+      function frame:UnregisterEvent(event) self.events[event] = nil end
+      function frame:IsMouseOver() return self.mouseOver == true end
+      function frame:DispatchEvent(event)
+        if self.events and self.events[event] then self:Fire("OnEvent", event) end
       end
       function frame:Fire(event, ...)
         if event == "OnClick" and self.Enabled == false then return end
@@ -698,25 +1130,28 @@ try {
   load("Modules/BiSGuides.lua");
   load("Modules/BalanceDruidBiSData.lua");
   load("Modules/BalanceDruidBiSWoWTBC.lua");
+  load("Modules/FeralDruidDPSBiSData.lua");
+  load("Modules/FeralDruidDPSBiSWoWTBC.lua");
+  load("Modules/RestorationDruidBiSData.lua");
+  load("Modules/RestorationDruidBiSWoWTBC.lua");
+  load("Modules/FeralDruidTankBiSData.lua");
+  load("Modules/FeralDruidTankBiSWoWTBC.lua");
+  load("Modules/RetributionPaladinBiSData.lua");
+  load("Modules/RetributionPaladinBiSWoWTBC.lua");
+  load("Modules/ProtectionPaladinBiSData.lua");
+  load("Modules/ProtectionPaladinBiSWoWTBC.lua");
+  load("Modules/HolyPaladinBiSData.lua");
+  load("Modules/HolyPaladinBiSWoWTBC.lua");
   execute(`
-    local packs = addonTable.BiSGuides
-    packs["druid-feral"] = {
-      class = "DRUID", className = "Druid", spec = "Feral",
-      wowhead = {
-        guide = "https://example.test/feral",
-        slots = {{label = "Hands", rows = {{"BiS", "Winterfall Activity", {{21318, "Earth Warder's Gloves"}}}}}},
-      },
-    }
-    packs["paladin-retribution"] = {
-      class = "PALADIN", className = "Paladin", spec = "Retribution", rangedSlot = "Relics",
+    addonTable.BiSGuides["shaman-enhancement"] = {
+      class = "SHAMAN", className = "Shaman", spec = "Enhancement",
       wowtbc = {
-        guide = "https://example.test/retribution",
+        guide = "https://example.test/enhancement",
         items = {
           [226773] = {"Fixture Hood", "Fixture vendor"},
           [13964] = {"Fixture Sword", "Fixture boss"},
-          [272430] = {"Fixture Libram", "Fixture quest", "Quest"},
         },
-        lists = {[2] = {{"head", 226773}, {"weapon", 13964}, {"off hand", 13964}, {"ranged", 272430}}},
+        lists = {[2] = {{"head", 226773}, {"weapon", 13964}, {"off hand", 13964}}},
       },
     }
   `, "register alternate guide fixtures");
@@ -1096,16 +1531,43 @@ try {
       error("Missing slot: " .. slot)
     end
     local function row(index) return Module.cards[index] end
-    local function pressAction(parent, label)
+    local function findAction(parent, label)
       for _, child in ipairs(parent.children) do
         if child:IsShown() then
-          for _, region in ipairs(child.regions) do
-            if region.Text == label then child:Fire("OnClick"); return true end
+          if child.scripts.OnClick then
+            for _, region in ipairs(child.regions) do
+              if region.Text == label then return child end
+            end
           end
-          if pressAction(child, label) then return true end
+          local button = findAction(child, label)
+          if button then return button end
         end
       end
-      return false
+    end
+    local function pressAction(parent, label)
+      local button = findAction(parent, label)
+      if not button then return false end
+      button:Fire("OnClick")
+      return true
+    end
+    local function checkHeader(hasWowhead)
+      local picker = assert(findAction(window, "Class / Spec"))
+      local wowtbc = assert(findAction(window, "WoWTBC.gg link"))
+      local wowhead = findAction(window, "Wowhead link")
+      local function sameRow(left, right)
+        local x, y, w, h = left:GetRect()
+        local rx, ry, _, rh = right:GetRect()
+        local gap = rx - x - w
+        assert(gap >= 0 and gap <= 12 and math.abs(y + h / 2 - ry - rh / 2) < 0.001,
+          "Header buttons must be adjacent on one row")
+      end
+      sameRow(wowtbc, picker)
+      sameRow(picker, assert(findAction(window, "×")))
+      assert((wowhead ~= nil) == hasWowhead)
+      if wowhead then sameRow(wowhead, wowtbc) end
+      local x, _, w = Module.title:GetRect()
+      assert(x + w < (wowhead or wowtbc):GetLeft(), "The title must end before the first available header button")
+      return picker
     end
     local head = pick("Head")
     assert(Module.heading.Text == "Head" and head.marker:IsShown())
@@ -1144,8 +1606,9 @@ try {
     local function expectGuideBadges(panel, ...)
       local strip, texts, right, bottom = panel.guideBadges, {}, nil, nil
       local sx, sy, sw, sh = strip:GetRect()
-      for _, badge in ipairs(strip.children) do
-        if badge:IsShown() then
+      for index = 1, 3 do
+        local badge = strip.badges[index]
+        if badge and badge:IsShown() then
           local x, y, w, h = badge:GetRect()
           assert(x >= sx and x + w <= sx + sw and y >= sy and y + h <= sy + sh, "A guide badge was clipped")
           assert(not bottom or y < bottom or x > right, "Guide badges overlap")
@@ -1564,6 +2027,34 @@ try {
     assert(lastTab:IsVisible() and select(2, lastTab:GetRect()) >= select(2, lastTab.parent:GetRect()),
       "The final gear slot must fit in the sidebar at maximum scale")
     expectCompactCardBadges(row(1))
+    do
+      local picker = checkHeader(true)
+      picker:Fire("OnClick")
+      local menu = Module.guideMenu
+      local x, y, w, h = menu:GetRect()
+      local px, py, pw = picker:GetRect()
+      local scale = menu:GetEffectiveScale() / window:GetEffectiveScale()
+      assert(menu:IsVisible() and math.abs(x + w - px - pw) < 0.001 and math.abs(y + h - py + 4) < 0.001,
+        "Open the menu below and right-aligned with the picker")
+      assert(x * scale >= window:GetLeft() and y * scale >= window:GetBottom(), "Keep the menu inside the window at 120%")
+      local bottomSpec = assert(findAction(menu, "Enhancement"))
+      assert(bottomSpec:IsVisible() and bottomSpec:GetBottom() >= y, "The last installed spec must fit at 120%")
+      local headings = {}
+      for _, label in ipairs(bottomSpec.parent.regions) do headings[#headings + 1] = label.Text end
+      assert(table.concat(headings, ", ") == "Druid, Paladin, Shaman", "Group installed specs under their class names")
+      menu.mouseOver = true
+      menu:DispatchEvent("GLOBAL_MOUSE_DOWN")
+      assert(menu:IsShown(), "Clicking in the menu must leave options clickable")
+      menu.mouseOver = false
+      menu:DispatchEvent("GLOBAL_MOUSE_DOWN")
+      assert(not menu:IsShown(), "Clicking outside the menu must dismiss it")
+      picker:Fire("OnClick")
+      picker.mouseOver = true
+      menu:DispatchEvent("GLOBAL_MOUSE_DOWN")
+      picker:Fire("OnClick")
+      assert(not menu:IsShown(), "Clicking the launcher again must dismiss the menu")
+      picker.mouseOver = false
+    end
     for _ = 1, 9 do assert(pressAction(window, "−")) end
     checkScale(0.8)
     expectAlignedItem(row(1))
@@ -1571,7 +2062,9 @@ try {
     assert(pressAction(window, "80%"), "The scale percentage should be a reset button")
     checkScale(1)
     row(1):Fire("OnEnter")
+    assert(pressAction(window, "Class / Spec"))
     assert(pressAction(window, "×") and not window:IsShown() and not GameTooltip.shown)
+    assert(not Module.guideMenu:IsShown(), "Closing the window must dismiss the picker")
     assert(not details:IsShown(), "Closing the main window must dismiss the pop-out")
     UIParent:SetSize(800, 580)
     chats.fffbis()
@@ -1728,9 +2221,12 @@ try {
     assert(Module.tracking.Text == "Tracking: Balance Druid" and row(1).item[1] == 226773, "Ignore a saved guide for another class")
     local function chooseGuide(spec)
       assert(pressAction(window, "Class / Spec"), "No class/spec menu")
-      assert(table.concat(guideMenu.titles, ", ") == "Druid, Paladin")
-      guideMenu.radios[spec].click()
-      assert(pressAction(window, "Class / Spec") and guideMenu.radios[spec].selected(), "The menu must reflect the current guide")
+      local menu = Module.guideMenu
+      assert(menu:IsVisible() and pressAction(menu, spec), "Missing spec: " .. spec)
+      assert(not menu:IsShown(), "Picking a spec must dismiss the menu")
+      assert(pressAction(window, "Class / Spec"))
+      assert(findAction(menu, spec).marker:IsShown(), "The picker must highlight the current guide")
+      assert(pressAction(window, "Class / Spec") and not menu:IsShown())
     end
     setBagItem(0, 226773, "Feralheart Cowl")
     merchant(true)
@@ -1740,39 +2236,320 @@ try {
     assert(pressAction(details, "Pin"))
     local notices = #screenNotices
     events.CHAT_MSG_LOOT(Module, "CHAT_MSG_LOOT", LOOT_ITEM_SELF:format(MakeLink(226773, "Feralheart Cowl")))
-    chooseGuide("Feral")
-    assert(row(1).item[1] == 21318 and Module.heading.Text == "Hands" and Module.tracking.Text == "Tracking: Feral Druid")
-    assert(not row(2):IsShown() and not Module.slotButtons[2]:IsShown() and not details:IsShown(), "Switching must clear stale cards, slots, and pinned routes")
-    assert(row(1).source.Text == "Winterfall Activity" and Module.url.Text == "https://example.test/feral")
-    assert(pressAction(window, "Wowhead link") and pressAction(window, "Wowhead"))
-    assert(not pressAction(window, "WoWTBC.gg link") and not pressAction(window, "WoWTBC Pre-Raid"))
+    chooseGuide("Feral DPS")
+    assert(row(1).item[1] == 226792 and Module.heading.Text == "Head" and Module.tracking.Text == "Tracking: Feral DPS Druid")
+    assert(not details:IsShown(), "Switching specs must close a pinned route from the previous guide")
+    assert(pressAction(window, "Wowhead link") and has(Module.url.Text, "/feral/bis-gear-dps"))
+    assert(pressAction(window, "WoWTBC.gg link") and has(Module.url.Text, "/feral-dps-druid/"))
+    assert(pressAction(window, "Wowhead"))
+    assert(row(3).item[1] == 12587 and has(row(3).rank.Text, "Alt BiS"), "Wowhead rankings must not be replaced by the set table")
+    assert(pressAction(window, "Slot rankings"))
+    guideMenu.radios["Recommended BiS"].click()
+    assert(row(1).item[1] == 12587 and not row(2):IsShown())
+    pick("Rings")
+    assert(row(1).item[1] == 272408 and has(row(1).rank.Text, "Ring 1"))
+    assert(row(2).item[1] == 19325 and has(row(2).rank.Text, "Ring 2") and not row(3):IsShown())
+    assert(pressAction(window, "Recommended BiS"))
+    guideMenu.radios["T0.5 BiS"].click()
+    pick("Feet")
+    assert(row(1).item[1] == 226794 and has(row(1).source.Text, "Wildheart Boots"))
+    assert(pressAction(window, "T0.5 BiS"))
+    guideMenu.radios["True BiS"].click()
+    assert(row(1).item[1] == 15435 and row(1).name.Text == "Supreme Shoes of the Tiger")
+    row(1):Fire("OnClick", "LeftButton")
+    assert(Module.url.Text == "https://www.wowhead.com/forever/item=15435?bonus=12727")
+    assert(has(details.body.Text, "Zone Drop (Winterspring)"), "Show the source from the selected set")
+    assert(Hover(GameTooltip, 15435, "Supreme Shoes of the Bear") == "")
+    assert(has(Hover(GameTooltip, 15435, "Supreme Shoes of the Tiger"), "keep this for Feral DPS Druid"))
+    assert(pressAction(window, "True BiS"))
+    guideMenu.radios["Hybrid BiS"].click()
+    pick("Back")
+    assert(row(1).item[1] == 13397 and has(Hover(GameTooltip, 13397, "Stoneskin Gargoyle Cape"), "Wowhead: Set pick"))
+    assert(pressAction(window, "WoWTBC Pre-Raid") and not pressAction(window, "Hybrid BiS"))
+    pick("Head")
+    assert(row(1).item[1] == 226792)
+    assert(pressAction(window, "WoWTBC Realistic"))
+    assert(row(1).item[1] == 12587, "WoWTBC modes keep their own primary picks")
     expectDefaultLabels(false)
     expectClicksOnSlots("bag")
     assert(Hover(GameTooltip, 226773, "Feralheart Cowl") == "")
     RunQuestTimers()
     assert(#screenNotices == notices, "Do not show queued loot notices from a previous tracked spec")
-    setBagItem(0, 21318, "Earth Warder's Gloves")
+    setBagItem(0, 12587, "Eye of Rend")
     expectDefaultLabels("BIS")
     expectClicksOnSlots("guard")
-    assert(has(Hover(GameTooltip, 21318, "Earth Warder's Gloves"), "keep this for Feral Druid"))
+    assert(has(Hover(GameTooltip, 12587, "Eye of Rend"), "keep this for Feral DPS Druid"))
+
+    chooseGuide("Restoration")
+    assert(Module.tracking.Text == "Tracking: Restoration Druid" and row(1).item[1] == 252561)
+    expectDefaultLabels(false)
+    expectClicksOnSlots("bag")
+    setBagItem(0, 252561, "Living Crown")
+    expectDefaultLabels("BIS")
+    expectClicksOnSlots("guard")
+    assert(pressAction(window, "Wowhead link") and has(Module.url.Text, "/restoration/bis-gear"))
+    assert(pressAction(window, "WoWTBC.gg link") and has(Module.url.Text, "/restoration-druid/"))
+    assert(pressAction(window, "Wowhead"))
+    pick("Trinkets")
+    assert(row(1).item[1] == 272439 and has(row(1).rank.Text, "|cffffd064BiS\\nHP"))
+    assert(row(3).item[1] == 11832 and has(row(3).rank.Text, "|cffffd064BiS\\nMP5"))
+    assert(has(Module.note.Text, "healing power") and has(Module.note.Text, "mana per 5 sec"))
+    expectCompactCardBadges(row(1))
+    row(1):Fire("OnClick", "LeftButton")
+    assert(has(details.body.Text, "Pix Xizzix") and has(details.body.Text, "125 Undermine Reals"))
+    pick("Back")
+    assert(row(2).item[1] == 13386 and row(2).name.Text == "Archivist Cape of Healing")
+    assert(Hover(GameTooltip, 13386, "Archivist Cape of the Owl") == "")
+    assert(has(Hover(GameTooltip, 13386, "Archivist Cape of Healing"), "keep this for Restoration Druid"))
+    assert(pressAction(window, "Slot rankings"))
+    guideMenu.radios["Low Effort"].click()
+    pick("Head")
+    assert(row(1).item[1] == 260212 and not row(2):IsShown())
+    assert(pressAction(window, "Low Effort"))
+    guideMenu.radios["Best Options"].click()
+    pick("Offhands")
+    assert(row(1).item[1] == 19312 and has(row(1).source.Text, "Exalted"))
+    assert(pressAction(window, "WoWTBC Pre-Raid"))
+    pick("Offhands")
+    assert(row(1).item[1] == 15805 and has(row(1).sourceTitle.Text, "Quest"))
+    pick("Head")
+    assert(row(1).item[1] == 252561)
+    assert(pressAction(window, "WoWTBC Realistic") and row(1).item[1] == 16693)
+    do
+      chooseGuide("Feral Tank")
+      assert(Module.tracking.Text == "Tracking: Feral Tank Druid")
+      assert(pressAction(window, "Wowhead link") and has(Module.url.Text, "/feral/bis-gear-tank"))
+      assert(pressAction(window, "WoWTBC.gg link") and has(Module.url.Text, "/feral-tank-druid/"))
+      assert(pressAction(window, "Wowhead"))
+      pick("2H Weapons")
+      assert(row(1).item[1] == 9449 and has(row(1).rank.Text, "BiS\\nAgain"))
+      assert(row(2).item[1] == 18531 and has(row(2).rank.Text, "BiS\\nDefensive"))
+      pick("Back")
+      assert(has(row(1).rank.Text, "|cffffd064BiS\\nHit, Defensive"))
+      expectCompactCardBadges(row(1))
+      pick("Hands")
+      inventory.HandsSlot = MakeLink(13258, "Slaghide Gauntlets of the Bear")
+      Module:RefreshEquipped()
+      assert(row(1).equippedLabel:IsShown(), "The ranked gauntlet accepts listed alternatives")
+      setBagItem(0, 13258, "Slaghide Gauntlets of Stamina")
+      expectDefaultLabels("BIS")
+      expectClicksOnSlots("guard")
+      assert(has(Hover(GameTooltip, 13258, "Slaghide Gauntlets of the Monkey"), "keep this for Feral Tank Druid"))
+      setBagItem(0, 13258, "Slaghide Gauntlets of the Owl")
+      expectDefaultLabels(false)
+      expectClicksOnSlots("bag")
+      assert(Hover(GameTooltip, 13258, "Slaghide Gauntlets of the Owl") == "")
+      local before = #screenNotices
+      events.CHAT_MSG_LOOT(Module, "CHAT_MSG_LOOT", LOOT_ITEM_SELF:format(MakeLink(13258, "Slaghide Gauntlets of the Owl")))
+      events.CHAT_MSG_LOOT(Module, "CHAT_MSG_LOOT", LOOT_ITEM_SELF:format(MakeLink(13258, "Slaghide Gauntlets of the Beast")))
+      RunQuestTimers()
+      assert(#screenNotices == before + 1 and has(screenNotices[#screenNotices], "of the Beast"))
+      notices = notices + 1
+      assert(pressAction(window, "Slot rankings"))
+      guideMenu.radios["Overall BiS"].click()
+      assert(row(1).name.Text == "Slaghide Gauntlets of the Champion" and not row(1).equippedLabel:IsShown())
+      inventory.HandsSlot = MakeLink(13258, "Slaghide Gauntlets of the Champion")
+      Module:RefreshEquipped()
+      assert(row(1).equippedLabel:IsShown(), "The embedded build must match the exact Champion roll")
+      inventory.HandsSlot = nil
+      row(1):Fire("OnClick", "LeftButton")
+      assert(Module.url.Text == "https://www.wowhead.com/forever/item=13258?bonus=13026" and has(details.body.Text, "Roughshod Pike"))
+      pick("Rings")
+      assert(row(1).item[1] == 260216 and has(row(1).rank.Text, "Ring 1"))
+      assert(row(2).item[1] == 15855 and has(row(2).rank.Text, "Ring 2"))
+      row(1):Fire("OnClick", "LeftButton")
+      assert(has(details.body.Text, "Blackmaw Counter-Offensive") and has(details.body.Text, "Varrox Bleakhoof"))
+      assert(pressAction(window, "Overall BiS"))
+      guideMenu.radios["Situational Trinkets"].click()
+      assert(Module.heading.Text == "Trinkets" and row(1).item[1] == 10455 and has(row(1).source.Text, "Heavy AoE, Trolls"))
+      assert(row(3).item[1] == 22321 and row(4).item[1] == 19289)
+      row(4):Fire("OnClick", "LeftButton")
+      assert(has(details.body.Text, "Aquatic") and has(details.body.Text, "intentionally disabled"))
+      assert(pressAction(window, "All guides"))
+      local wyrmthalak = 0
+      for _, card in ipairs(Module.cards) do
+        if card:IsShown() and card.item[1] == 22321 then wyrmthalak = wyrmthalak + 1 end
+      end
+      assert(wyrmthalak == 1, "A trinket in both Wowhead lists must not duplicate the All guides card")
+      assert(pressAction(window, "Wowhead"))
+      pick("Head")
+      assert(row(1).item[1] == 226801, "Entering another slot leaves the trinket-only list")
+      assert(pressAction(window, "WoWTBC Pre-Raid"))
+      pick("Shoulders")
+      assert(row(1).item[1] == 226798)
+      assert(pressAction(window, "WoWTBC Realistic") and row(1).item[1] == 19058)
+    end
+    chooseGuide("Feral DPS")
+    setBagItem(0, 12587, "Eye of Rend")
 
     chooseGuide("Retribution")
-    assert(has(Module.title.Text, "Retribution Paladin") and Module.tracking.Text == "Tracking: Feral Druid")
-    assert(Module.url.Text == "https://example.test/retribution" and pressAction(window, "WoWTBC.gg link"))
+    assert(has(Module.title.Text, "Retribution Paladin") and Module.tracking.Text == "Tracking: Feral DPS Druid")
+    assert(pressAction(window, "Wowhead link") and has(Module.url.Text, "/paladin/retribution/bis-gear"))
+    assert(pressAction(window, "WoWTBC.gg link") and has(Module.url.Text, "/retribution-paladin/"))
+    assert(pressAction(window, "Wowhead"))
+    pick("Chest")
+    assert(row(1).item[1] == 252484 and row(2).item[1] == 226973 and has(row(2).rank.Text, "BiS\\nSet"))
+    assert(pressAction(window, "Slot rankings"))
+    guideMenu.radios["6-set Soulforge"].click()
+    assert(row(1).item[1] == 226973)
+    row(1):Fire("OnClick", "LeftButton")
+    assert(has(details.body.Text, "Lightforge Helm") and has(details.body.Text, "Lightforge Breastplate"))
+    assert(pressAction(window, "6-set Soulforge"))
+    guideMenu.radios["4-set Soulforge"].click()
+    assert(row(1).item[1] == 252484)
+    pick("Rings")
+    assert(row(1).item[1] == 19325 and has(row(1).rank.Text, "Ring 1"))
+    assert(row(2).item[1] == 272406 and has(row(2).rank.Text, "Ring 2"))
+    assert(pressAction(window, "WoWTBC Pre-Raid"))
+    pick("Relics")
+    assert(row(1).item[1] == 23203 and row(2).item[1] == 272435)
+    assert(pressAction(window, "WoWTBC Realistic"))
+    assert(row(1).item[1] == 272435 and not row(2):IsShown())
+    row(1):Fire("OnClick", "LeftButton")
+    assert(has(Module.url.Text, "/item=272435") and has(details.body.Text, "50 Undermine Reals"))
+    assert(Hover(GameTooltip, 23203, "Libram of Fervor") == "", "Browsing Ret on a druid must not track Ret-only items")
+    chooseGuide("Protection")
+    assert(Module.tracking.Text == "Tracking: Feral DPS Druid")
+    assert(pressAction(window, "Wowhead link") and has(Module.url.Text, "/paladin/protection/bis-gear"))
+    assert(pressAction(window, "WoWTBC.gg link") and has(Module.url.Text, "/protection-paladin/"))
+    assert(pressAction(window, "Wowhead"))
+    pick("Waist")
+    assert(row(1).item[1] == 250573 and has(row(1).rank.Text, "|cffffd064BiS\\nDefensive"))
+    pick("Trinkets")
+    assert(row(1).item[1] == 14557 and has(row(1).rank.Text, "|cffffd064BiS\\nDefensive"))
+    pick("Offhands")
+    local previousBuild = "Slot rankings"
+    for _, build in ipairs({{"Defensive", 19321}, {"Balanced", 19321}, {"Offensive", 1169}, {"Budget", 12602}}) do
+      assert(pressAction(window, previousBuild))
+      guideMenu.radios[build[1]].click()
+      assert(row(1).item[1] == build[2] and not row(2):IsShown())
+      previousBuild = build[1]
+    end
+    pick("Rings")
+    assert(row(2).item[1] == 10795 and row(2).name.Text == "Drakeclaw Band of the Defender")
+    row(2):Fire("OnClick", "LeftButton")
+    assert(has(details.body.Text, "Weaver") and has(details.body.Text, "Check the suffix:"))
+    assert(pressAction(window, "WoWTBC Pre-Raid"))
+    pick("Offhands")
+    assert(row(1).item[1] == 19321 and row(2).item[1] == 18168)
+    assert(pressAction(window, "WoWTBC Realistic"))
+    assert(row(1).item[1] == 22336 and row(2).item[1] == 13243)
+    pick("Relics")
+    assert(row(1).item[1] == 272434 and row(2).item[1] == 272435 and not row(3):IsShown())
+    row(1):Fire("OnClick", "LeftButton")
+    assert(has(details.body.Text, "50 Undermine Reals"))
+    assert(Hover(GameTooltip, 19321, "The Immovable Object") == "", "Browsing Protection on a druid must not track it")
+    chooseGuide("Holy")
+    assert(Module.tracking.Text == "Tracking: Feral DPS Druid" and Hover(GameTooltip, 276754, "Sunderbark Vigil") == "")
+    assert(pressAction(window, "Wowhead link") and has(Module.url.Text, "/paladin/holy/bis-gear"))
+    assert(pressAction(window, "WoWTBC.gg link") and has(Module.url.Text, "/holy-paladin/"))
+    pick("Chest")
+    assert(row(1).item[1] == 280027)
+    for index = 2, #Module.cards do
+      assert(not row(index):IsShown() or row(index).item[1] ~= 280027, "All guides must merge repeated Crownroar picks")
+    end
+    row(1):Fire("OnClick", "LeftButton")
+    assert(has(details.body.Text, "Wowhead #1: BiS — Drop") and has(details.body.Text, "Wowhead #5: Great — Snowtalon"))
+    assert(pressAction(window, "Wowhead"))
+    expectGuideBadges(row(1), "Wowhead #1: BiS", "WoWTBC Pre-Raid #3: Alt", "WoWTBC Realistic #2: Alt")
+    expectGuideBadges(row(5), "Wowhead #5: Great", "WoWTBC Pre-Raid #3: Alt", "WoWTBC Realistic #2: Alt")
+    do
+      local chest = MakeLink(280027, "Crownroar Chestplate")
+      row(1):Fire("OnEnter")
+      cached[280027] = true
+      events.GET_ITEM_INFO_RECEIVED(Module, "GET_ITEM_INFO_RECEIVED", 280027, true)
+      assert(GameTooltip.link == chest and colorOf(row(1)) == "0,0.44,0.87" and colorOf(row(5)) == colorOf(row(1)))
+      inventory.ChestSlot = chest
+      Module:RefreshEquipped()
+      assert(row(1).equippedLabel:IsShown() and row(5).equippedLabel:IsShown(), "Both Wowhead rows must mark equipped")
+      inventory.ChestSlot = nil
+    end
+    pick("Shoulders")
+    assert(row(1).item[1] == 272855 and row(1).faction.Text == "Alliance")
+    assert(pressAction(window, "Slot rankings"))
+    guideMenu.radios["Overall BiS"].click()
+    assert(row(1).item[1] == 274247 and row(1).faction.Text == "Horde")
+    pick("Offhands")
+    assert(Module.empty:IsShown() and not row(1):IsShown(), "The two-handed Wowhead build has no off-hand pick")
+    pick("Weapons")
+    assert(row(1).item[1] == 18717 and not row(2):IsShown())
+    assert(pressAction(window, "Overall BiS"))
+    guideMenu.radios["Slot rankings"].click()
+    assert(row(1).item[1] == 18717 and row(2).item[1] == 276404 and row(3).item[1] == 22333)
+    assert(pressAction(window, "WoWTBC Pre-Raid"))
+    assert(row(1).item[1] == 22315 and row(3).item[1] == 276404 and row(5).item[1] == 18717)
+    assert(pressAction(window, "WoWTBC Realistic"))
+    assert(row(1).item[1] == 22315 and row(2).item[1] == 276404 and row(3).item[1] == 18717)
+    pick("Offhands")
+    assert(row(1).item[1] == 22319 and row(9).faction.Text == "Alliance")
+    pick("Relics")
+    assert(row(1).item[1] == 272436 and row(2).item[1] == 228175)
+    row(2):Fire("OnClick", "LeftButton")
+    assert(has(details.body.Text, "240 Merchant's Favor") and has(details.body.Text, "live stock is unconfirmed"))
+    assert(pressAction(window, "WoWTBC Pre-Raid"))
+    pick("Head")
+    assert(row(1).item[1] == 252561 and row(5).item[1] == 21517)
+    row(5):Fire("OnClick", "LeftButton")
+    assert(has(details.source.Text, "Raid-gated") and has(details.body.Text, "Onyxia and Ragnaros"))
+    chooseGuide("Enhancement")
+    assert(Module.url.Text == "https://example.test/enhancement" and pressAction(window, "WoWTBC.gg link"))
+    checkHeader(false)
     assert(not pressAction(window, "Wowhead") and not pressAction(window, "WoWTBC Pre-Raid") and pressAction(window, "WoWTBC Realistic"))
     pick("1H Weapons")
     assert(row(1).item[1] == 13964)
     pick("Offhands")
     assert(row(1).item[1] == 13964, "The same item can be ranked separately for the main and off hand")
-    pick("Relics")
-    assert(row(1).item[1] == 272430 and has(row(1).source.Text, "Fixture quest"))
     assert(Hover(GameTooltip, 226773, "Feralheart Cowl") == "", "Browsing another class must not track it")
     expectClicksOnSlots("guard")
-    events.CHAT_MSG_LOOT(Module, "CHAT_MSG_LOOT", LOOT_ITEM_SELF:format(MakeLink(21318, "Earth Warder's Gloves")))
+    events.CHAT_MSG_LOOT(Module, "CHAT_MSG_LOOT", LOOT_ITEM_SELF:format(MakeLink(12587, "Eye of Rend")))
     RunQuestTimers()
-    assert(#screenNotices == notices + 1 and has(screenNotices[#screenNotices], "Earth Warder's Gloves"))
+    assert(#screenNotices == notices + 1 and has(screenNotices[#screenNotices], "Eye of Rend"))
     merchant(false)
     Module:OnDisable()
+    playerClass = "PALADIN"
+    Module:OnEnable()
+    chats.fffbis()
+    assert(Module.tracking.Text == "Tracking: Retribution Paladin")
+    setBagItem(0, 23203, "Libram of Fervor")
+    expectDefaultLabels("BIS")
+    merchant(true)
+    expectClicksOnSlots("guard")
+    assert(has(Hover(GameTooltip, 23203, "Libram of Fervor"), "keep this for Retribution Paladin"))
+    events.CHAT_MSG_LOOT(Module, "CHAT_MSG_LOOT", LOOT_ITEM_SELF:format(MakeLink(23203, "Libram of Fervor")))
+    RunQuestTimers()
+    assert(#screenNotices == notices + 2 and has(screenNotices[#screenNotices], "Libram of Fervor"))
+    chooseGuide("Protection")
+    assert(Module.tracking.Text == "Tracking: Protection Paladin")
+    setBagItem(0, 10795, "Drakeclaw Band of the Eagle")
+    expectDefaultLabels(false)
+    expectClicksOnSlots("bag")
+    assert(Hover(GameTooltip, 10795, "Drakeclaw Band of the Eagle") == "")
+    setBagItem(0, 10795, "Drakeclaw Band of the Defender")
+    expectDefaultLabels("BIS")
+    expectClicksOnSlots("guard")
+    assert(has(Hover(GameTooltip, 10795, "Drakeclaw Band of the Defender"), "keep this for Protection Paladin"))
+    assert(Hover(GameTooltip, 12640, "Lionheart Helm") == "", "Switching to Protection must stop tracking Ret-only items")
+    assert(pressAction(window, "WoWTBC Pre-Raid"))
+    pick("Head")
+    row(1):Fire("OnClick", "LeftButton")
+    assert(has(details.body.Text, "Divine Will Helm and Chestpiece Set") and has(details.body.Text, "Mokvar"))
+    Module:OnDisable()
+    Module:OnEnable()
+    chats.fffbis()
+    assert(Module.tracking.Text == "Tracking: Protection Paladin" and Addon.db.char.bisGuide == "paladin-protection")
+    chooseGuide("Holy")
+    setBagItem(0, 276754, "Sunderbark Vigil")
+    expectDefaultLabels("BIS")
+    expectClicksOnSlots("guard")
+    assert(has(Hover(GameTooltip, 276754, "Sunderbark Vigil"), "keep this for Holy Paladin"))
+    assert(Hover(GameTooltip, 12640, "Lionheart Helm") == "")
+    Module:OnDisable()
+    Module:OnEnable()
+    chats.fffbis()
+    assert(Module.tracking.Text == "Tracking: Holy Paladin" and Addon.db.char.bisGuide == "paladin-holy")
+    merchant(false)
+    Module:OnDisable()
+    Addon.db.char.bisGuide = "druid-feral-dps"
     playerClass = "MAGE"
   `, "Best in Slot behaviors");
   const reload = () => {
@@ -1845,9 +2622,9 @@ try {
   execute(`
     Module:OnEnable()
     chats.fffbis()
-    assert(Module.heading.Text == "Hands" and Module.cards[1].item[1] == 21318,
+    assert(Module.heading.Text == "Head" and Module.cards[1].item[1] == 226792,
       "Reload must restore the tracked guide, not the last foreign guide browsed")
-    assert(Hover(GameTooltip, 21318, "Earth Warder's Gloves"):find("keep this for Feral Druid", 1, true))
+    assert(Hover(GameTooltip, 12587, "Eye of Rend"):find("keep this for Feral DPS Druid", 1, true))
     Module:OnDisable()
 
     local legacyPosition = {x = 71, y = 52}
@@ -1877,10 +2654,16 @@ try {
     Addon:ApplyModuleStates()
     assert(Module.enabled == true and rawget(modules, "BalanceDruidBiS") == nil, "An existing new profile setting wins")
   `, "migrate saved window settings and legacy profiles");
-  console.log("Best in Slot: Balance guide regressions, class/spec selection, tracking, and saved settings passed in Fengari.");
+  console.log("Best in Slot: Druid and Paladin guide regressions, class/spec selection, tracking, and saved settings passed in Fengari.");
   if (args.length) {
     const snapshot = fs.readFileSync(args[1] === "-" ? 0 : args[1], "utf8");
-    (args[0] === "--guide" ? guideAudit : wowtbcAudit)(snapshot);
+    if (args[0] === "--guide") guideAudit(snapshot);
+    else if (args[0] === "--feral-guide" || args[0] === "--resto-guide") rankedGuideAudit(snapshot, args[0] === "--resto-guide");
+    else if (args[0] === "--tank-guide") tankGuideAudit(snapshot);
+    else if (args[0] === "--ret-guide" || args[0] === "--prot-guide") paladinGuideAudit(snapshot, args[0] === "--prot-guide" ? "Protection" : "Retribution");
+    else if (args[0] === "--holy-guide") holyGuideAudit(snapshot);
+    else wowtbcAudit(snapshot, ({"--feral-wowtbc": "feral dps", "--resto-wowtbc": "restoration", "--tank-wowtbc": "feral tank",
+      "--ret-wowtbc": "retribution", "--prot-wowtbc": "protection", "--holy-wowtbc": "holy"})[args[0]]);
   }
 } finally {
   lua.lua_close(state);

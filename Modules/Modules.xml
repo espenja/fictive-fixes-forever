@@ -10,5 +10,17 @@
   <Script file="BiSGuides.lua"/>
   <Script file="BalanceDruidBiSData.lua"/>
   <Script file="BalanceDruidBiSWoWTBC.lua"/>
+  <Script file="FeralDruidDPSBiSData.lua"/>
+  <Script file="FeralDruidDPSBiSWoWTBC.lua"/>
+  <Script file="RestorationDruidBiSData.lua"/>
+  <Script file="RestorationDruidBiSWoWTBC.lua"/>
+  <Script file="FeralDruidTankBiSData.lua"/>
+  <Script file="FeralDruidTankBiSWoWTBC.lua"/>
+  <Script file="RetributionPaladinBiSData.lua"/>
+  <Script file="RetributionPaladinBiSWoWTBC.lua"/>
+  <Script file="ProtectionPaladinBiSData.lua"/>
+  <Script file="ProtectionPaladinBiSWoWTBC.lua"/>
+  <Script file="HolyPaladinBiSData.lua"/>
+  <Script file="HolyPaladinBiSWoWTBC.lua"/>
   <Script file="BiS.lua"/>
 </Ui>
