@@ -5,6 +5,12 @@ or Retribution Paladin. The input is one or more **WoW Forever pre-raid gear**
 guides for the same class and spec. A second source is optional. Do not mix in
 raid phases, lower-level lists, enchants, or gear from another WoW client.
 
+For an omp-assisted import, start omp in `FictiveFixesForever` (or launch it
+from `AddOns` with `omp --cwd FictiveFixesForever`), then invoke
+`/skill:import-bis-spec <Wowhead URL> <WoWTBC.gg URL>`. Either URL can be
+omitted if you only have one guide. The [skill](.omp/skills/import-bis-spec/SKILL.md)
+uses this playbook for extraction, acquisition research, and source audits.
+
 ## Balance Druid: sources and provenance
 
 | Source | Snapshot | What was captured |
