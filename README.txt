@@ -236,15 +236,27 @@ send auction searches, place bids, buy items, or push items to other addons.
 Balance Druid BiS (WoW Forever)
 -------------------------------
 Use /fffbis, right-click the FictiveFixesForever minimap gear, or open it from
-/fff > Modules > Balance Druid BiS. Click a gear slot on the left to see the
-Wowhead guide's BiS, Great, Good, and Option picks and what you have equipped.
-Scroll the item cards on the right to see more picks for that slot.
-Both faction variants are labeled; the rings and trinkets include paired picks.
-Each card shows the guide rank on the left and the item name in its WoW
-quality color. The right column describes how to get it: dungeon and boss,
-quest giver and turn-in, vendor and cost or reputation, or crafting and drops.
+/fff > Modules > Balance Druid BiS. Use − and + beside Content scale in the
+footer to adjust the contents from 80% to 120% without resizing either window.
+Click the percentage to reset to 100%. The setting also applies to How to Get
+It and is saved per character.
+
+Click a gear slot on the left to see both guides' picks and what you have equipped.
+Wowhead picks come first and keep
+their Wowhead rank. WoWTBC.gg adds every Pre-Raid and Realistic BiS pick and
+expanded alternative. Shared items appear once, with red Wowhead badges and
+blue WoWTBC badges on the cards and in How to Get It. WoWTBC's Pre-Raid and
+Realistic lists have separate badges. Alt means a backup pick for that list;
+the Realistic list is intended to leave out epics and BoE world drops. A pick
+can be an Alternative in one list and BiS in the other.
+WoWTBC.gg-only items show BiS or Alt on the left. Faction variants are labeled.
+Scroll the cards to see more picks; the right column shows where to get them.
 The two Blackrock Depths ring quests also name each faction's chain starter.
 Hover over a card to see its tooltip at the left edge of the BiS window.
+Equipped comparisons appear to its left when there is room. In tighter space,
+they can stack or shrink temporarily. If the left margin is too narrow to keep
+text readable, comparisons appear to the right of the hovered tooltip.
+Tooltips outside the BiS window are unchanged.
 Click a card to fill the Wowhead URL field and open a separate How to Get It
 panel. Its title uses the item's WoW quality color. Instructions highlight
 quests in gold, referenced items in green, and NPCs, costs and requirements in
@@ -261,7 +273,7 @@ For "of Magic" picks, the ID and URL identify the base item. The hover and
 chat link show the base item unless you have the recommended roll equipped.
 On a druid, listed gear gets a small red-bordered BIS badge centered on its
 icon in Blizzard bags and Baganator. The badge marks all guide picks, including
-alternatives. Hover to see the actual rank and slot plus a Do not sell warning.
+alternatives from either guide. Hover to see the guide ranks, slot, and warning.
 Only matching "of Magic" rolls are tagged. The badge does not use a corner slot.
 While a vendor is open, mouse clicks on tagged items in your live bags are
 blocked so you can't right-click to sell or pick them up to drag to the vendor.
@@ -271,9 +283,9 @@ On any class, run /fffbis test to try the badge, warning, and vendor click guard
 with Mageweave Cloth, Gothic Shield of Strength, or Heart of Fire. These are not
 guide items. Run the same command again or reload to turn the preview off.
 
-The window identifies the guide revision and lets you copy the guide URL.
-The list covers the guide's pre-raid gear tables, not its separate enchant list.
-See Automated validation below for a row-by-row comparison to the guide.
+Use the Wowhead or WoWTBC.gg button to copy that guide's link. Only Pre-Raid
+gear is included, not enchants or the separate lower-level gear lists. See
+Automated validation below to audit the two snapshots.
 
 Adding a feature
 ----------------
@@ -361,10 +373,13 @@ With Node.js, the local Auctionator addon, and an existing Fengari installation:
   node Tests\GearDeals.test.cjs <path-to-installed-fengari-package>
   node Tests\BalanceDruidBiS.test.cjs <path-to-installed-fengari-package>
 
-To audit the Balance Druid BiS list, save the page source (HTML) of the guide
-shown in its window. Run the same test with `--guide <path-to-html>` after the
-Fengari path. It compares every slot, row rank, source, item ID, item name,
-faction, paired reference, and Reals price, and reports any revision change.
+To audit the Wowhead snapshot, save the guide's page source (HTML) and run the
+BiS test with `--guide <path-to-html>` after the Fengari path. It checks every
+ranked row, source, ID, name, faction, paired reference, and Reals price.
+For WoWTBC.gg, save the published data from
+https://wowtbc.gg/page-data/warcraftforever/bis-list/balance-druid/page-data.json
+and use `--wowtbc <path-to-json>` instead. It checks every Pre-Raid and
+Realistic placement, including the expanded alternatives and their sources.
 
 The package path can be omitted if Node can resolve "fengari" directly.
 Tooltip tests execute Auctionator's actual tooltip functions and money/count

@@ -2,8 +2,9 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const args = process.argv.slice(2);
-const { lua, lauxlib, lualib, to_luastring, to_jsstring } = require(args[0] && args[0] !== "--guide" ? args.shift() : "fengari");
-assert(args.length === 0 || (args.length === 2 && args[0] === "--guide"), "Usage: node BalanceDruidBiS.test.cjs [fengari] [--guide <html|->]");
+const { lua, lauxlib, lualib, to_luastring, to_jsstring } = require(args[0] && !args[0].startsWith("--") ? args.shift() : "fengari");
+assert(args.length === 0 || (args.length === 2 && ["--guide", "--wowtbc"].includes(args[0])),
+  "Usage: node BalanceDruidBiS.test.cjs [fengari] [--guide <Wowhead html|-> | --wowtbc <WoWTBC.gg page-data.json|->]");
 const addon = path.resolve(__dirname, "..");
 const state = lauxlib.luaL_newstate();
 lualib.luaL_openlibs(state);
@@ -119,6 +120,41 @@ function guideAudit(html) {
   console.log(`Wowhead ${updated}: ${actual.length} picks across ${new Set(actual.map(line => line.split("\t")[0])).size} slots and ${vendor.length} Reals prices match.`);
 }
 
+function wowtbcAudit(json) {
+  const { spec, bisList, gearData } = JSON.parse(json).result.pageContext;
+  assert.equal(spec, "balance-druid");
+  assert.equal(bisList.class, "druid");
+  assert.equal(bisList.spec, "balance");
+  const items = new Map(gearData.map(item => [item.id, item]));
+  const ids = new Set();
+  const expected = ["pre-raid", "pre-raid-realistic"].flatMap((view, mode) =>
+    Object.entries(bisList[view].gear).flatMap(([slot, gear]) => gear.map(pick => {
+      const item = items.get(pick.id);
+      assert.equal(pick.name, item.name);
+      ids.add(item.id);
+      return [mode + 1, slot, pick.alternative ? "Alternative" : "BiS", item.id, item.name,
+        item.source, item.source_type ?? "", item.slot === "two-hand" ? "2H" : "",
+        item.other_stats?.requirement !== item.source ? item.other_stats?.requirement ?? "" : ""].join("\t");
+    })));
+  const actual = execute(`
+    local guide = addonTable.BalanceDruidBiSWoWTBC
+    local rows = {}
+    for mode, list in ipairs(guide.lists) do
+      for _, placement in ipairs(list) do
+        for index = 2, #placement do
+          local id = placement[index]
+          local item = guide.items[id]
+          rows[#rows + 1] = table.concat({mode, placement[1], index == 2 and "BiS" or "Alternative",
+            id, item[1], item[2], item[3] or "", item.twoHanded and "2H" or "", item.requirement or ""}, "\\t")
+        end
+      end
+    end
+    return table.concat(rows, "\\n")
+  `, "read bundled WoWTBC.gg rows").split("\n");
+  assert.deepEqual(actual, expected, "WoWTBC.gg gear differs in mode, placement, rank, ID, name, or acquisition");
+  console.log(`WoWTBC.gg: ${actual.length} recommendations (${ids.size} distinct items) match Pre-Raid and Realistic.`);
+}
+
 try {
   execute(`
     local function noop() end
@@ -148,23 +184,6 @@ try {
       assert(not extra)
       return inventory[slot]
     end
-    local function tooltip()
-      return {
-        SetOwner = function(self, owner, anchor) self.owner, self.anchor, self.lines = owner, anchor, {} end,
-        ClearAllPoints = function(self) self.points = {} end,
-        SetPoint = function(self, ...) self.points[#self.points + 1] = {...} end,
-        SetText = function(self, value) self.title = value end,
-        SetHyperlink = function(self, value) self.link = value end,
-        AddLine = function(self, value) self.lines[#self.lines + 1] = value end,
-        IsOwned = function(self, owner) return self.owner == owner end,
-        GetItem = function(self) return self.name end,
-        GetPrimaryTooltipData = function(self) return self.primary end,
-        IsForbidden = function(self) return self.forbidden end,
-        Hide = function(self) self.shown = false end,
-        Show = function(self) self.shown = true end,
-      }
-    end
-    GameTooltip, ItemRefTooltip = tooltip(), tooltip()
     Enum = {TooltipDataType = {Item = 1}}
     callbacks = {}
     TooltipDataProcessor = {AddTooltipPostCall = function(_, callback) callbacks[#callbacks + 1] = callback end}
@@ -185,7 +204,7 @@ try {
     end
     local origin = {
       TOPLEFT = {0, 1}, TOPRIGHT = {1, 1}, BOTTOMLEFT = {0, 0}, BOTTOMRIGHT = {1, 0},
-      LEFT = {0, 0.5}, RIGHT = {1, 0.5}, CENTER = {0.5, 0.5},
+      LEFT = {0, 0.5}, RIGHT = {1, 0.5}, CENTER = {0.5, 0.5}, TOP = {0.5, 1}, BOTTOM = {0.5, 0},
     }
     local function extent(coords, size)
       if coords[0] and coords[1] then return coords[0], coords[1] - coords[0] end
@@ -196,7 +215,7 @@ try {
     local function uncolor(text) return (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
     local function region(parent)
       local frame = setters({parent = parent, scripts = {}, points = {}, children = {}, regions = {}, shown = true},
-        "Width Height FrameStrata FrameLevel HighlightTexture Texture Text Orientation ThumbTexture ClipsChildren Scale Spacing Movable")
+        "Width Height FrameStrata FrameLevel HighlightTexture Texture Text Orientation ThumbTexture ClipsChildren Scale Spacing Movable Alpha Enabled")
       function frame:SetSize(width, height) self.Width, self.Height = width, height end
       function frame:SetPoint(point, target, relative, x, y)
         if type(target) ~= "table" then target, relative, x, y = self.parent, point, target, relative end
@@ -220,10 +239,13 @@ try {
         local b, h = extent(ys, self.Height)
         return l, b, w, h
       end
+      function frame:GetLeft() return self:GetRect() end
+      function frame:GetTop() local _, bottom, _, height = self:GetRect(); return bottom + height end
       function frame:GetWidth() local _, _, w = self:GetRect(); return w end
       function frame:GetHeight() local _, _, _, h = self:GetRect(); return h end
       function frame:GetSize() return self:GetWidth(), self:GetHeight() end
       function frame:SetFont(_, size) self.fontSize = size end
+      function frame:GetStringWidth() return #uncolor(self.Text) * self.fontSize * 0.6 end
       function frame:GetStringHeight()
         local width, height = self:GetWidth(), 0
         for line in (uncolor(self.Text) .. "\\n"):gmatch("([^\\n]*)\\n") do
@@ -234,7 +256,17 @@ try {
       function frame:SetTextColor(r, g, b) self.TextColor = {r, g, b} end
       function frame:GetTextColor() return table.unpack(self.TextColor) end
       function frame:SetScript(event, callback) self.scripts[event] = callback end
-      function frame:Fire(event, ...) if self.scripts[event] then self.scripts[event](self, ...) end end
+      function frame:HookScript(event, callback)
+        local original = self.scripts[event]
+        self:SetScript(event, function(self, ...)
+          if original then original(self, ...) end
+          callback(self, ...)
+        end)
+      end
+      function frame:Fire(event, ...)
+        if event == "OnClick" and self.Enabled == false then return end
+        if self.scripts[event] then self.scripts[event](self, ...) end
+      end
       function frame:RegisterForClicks(...) self.clicks = {...} end
       function frame:SetMouseClickEnabled(enabled) self.mouseClick = enabled end
       function frame:SetMouseMotionEnabled(enabled) self.mouseMotion = enabled end
@@ -284,6 +316,41 @@ try {
     end
     UIParent = region()
     UIParent:SetSize(1200, 900)
+    local function tooltip(width, height)
+      local frame = region(UIParent)
+      frame:SetSize(width, height)
+      frame:Hide()
+      function frame:SetOwner(owner, anchor)
+        self.owner, self.anchor, self.lines = owner, anchor, {}
+        self:ClearAllPoints()
+      end
+      function frame:SetText(value) self.title = value end
+      function frame:SetHyperlink(value) self.link = value end
+      function frame:AddLine(value) self.lines[#self.lines + 1] = value end
+      function frame:IsOwned(owner) return self.owner == owner end
+      function frame:GetItem() return self.name end
+      function frame:GetPrimaryTooltipData() return self.primary end
+      function frame:IsForbidden() return self.forbidden end
+      return frame
+    end
+    GameTooltip, ItemRefTooltip = tooltip(250, 140), tooltip(250, 140)
+    ShoppingTooltip1, ShoppingTooltip2 = tooltip(190, 100), tooltip(165, 100)
+    GameTooltip.shoppingTooltips = {ShoppingTooltip1, ShoppingTooltip2}
+    TooltipComparisonManager = {}
+    function TooltipComparisonManager:AnchorShoppingTooltips(primaryShown, secondaryShown)
+      local first, second = table.unpack(self.tooltip.shoppingTooltips)
+      first:SetShown(primaryShown)
+      second:SetShown(secondaryShown)
+      first:ClearAllPoints()
+      first:SetPoint("TOPLEFT", self.tooltip, "TOPRIGHT")
+      second:ClearAllPoints()
+      second:SetPoint("TOPLEFT", first, "TOPRIGHT")
+    end
+    GameTooltip:SetScript("OnHide", function()
+      ShoppingTooltip1:Hide()
+      ShoppingTooltip2:Hide()
+      TooltipComparisonManager.tooltip = nil
+    end)
     function CreateFrame(kind, name, parent)
       local frame = region(parent)
       if kind == "EditBox" then
@@ -380,6 +447,7 @@ try {
     function LibStub() end
   `, "mock WoW frames and item APIs");
   load("Modules/BalanceDruidBiSData.lua");
+  load("Modules/BalanceDruidBiSWoWTBC.lua");
   load("Modules/BalanceDruidBiS.lua");
   load("Core/Options.lua");
   execute(`
@@ -486,6 +554,12 @@ try {
     expectClicksOnSlots("bag")
     setBagItem(0, 10250, "Master's Hat of Magic")
     expectClicksOnSlots("guard")
+    setBagItem(0, 18727, "Crimson Felt Hat")
+    expectDefaultLabels("BIS")
+    expectClicksOnSlots("guard")
+    local tbcTooltip = Hover(GameTooltip, 18727, "Crimson Felt Hat")
+    assert(has(tbcTooltip, "WoWTBC.gg Pre-Raid: Alternative") and has(tbcTooltip, "WoWTBC.gg Realistic: Alternative")
+      and has(tbcTooltip, "Do not sell") and not has(tbcTooltip, "Wowhead:"))
     setBagItem(0, 123, "Unlisted item")
     -- Simulate a live bag update before Baganator refreshes the icon's cached metadata.
     bagItems[0] = {itemID = 226773, itemLink = MakeLink(226773, "Feralheart Cowl")}
@@ -548,7 +622,41 @@ try {
     assert(rankLeft < iconLeft and iconLeft < itemLeft and itemLeft + itemWidth < sourceLeft)
     assert(sourceLeft + sourceWidth < cardLeft + cardWidth and sourceWidth > itemWidth)
     assert(has(row(1).rank.Text, "BiS") and row(1).name.Text == "Feralheart Cowl" and has(row(1).detail.Text, "226773"))
+    local function expectGuideBadges(panel, ...)
+      local strip, texts, right, bottom = panel.guideBadges, {}, nil, nil
+      local sx, sy, sw, sh = strip:GetRect()
+      for _, badge in ipairs(strip.children) do
+        if badge:IsShown() then
+          local x, y, w, h = badge:GetRect()
+          assert(x >= sx and x + w <= sx + sw and y >= sy and y + h <= sy + sh, "A guide badge was clipped")
+          assert(not bottom or y < bottom or x > right, "Guide badges overlap")
+          texts[#texts + 1] = badge.label.Text
+          right, bottom = x + w, y
+        end
+      end
+      assert(table.concat(texts, " | ") == table.concat({...}, " | "), "Wrong badges: " .. table.concat(texts, ", "))
+    end
+    expectGuideBadges(row(1), "Wowhead: BiS", "WoWTBC Pre-Raid: BiS")
     assert(has(row(2).rank.Text, "Great") and row(2).name.Text == "Spellweaver's Turban")
+    expectGuideBadges(row(2), "Wowhead: Great", "WoWTBC Pre-Raid: Alt", "WoWTBC Realistic: BiS")
+    local wowheadBadge, tbcBadge, realisticBadge = table.unpack(row(2).guideBadges.children)
+    local function badgeColor(badge) return table.concat(badge.label.TextColor, ",") end
+    assert(badgeColor(wowheadBadge) ~= badgeColor(tbcBadge), "Each guide needs its own color")
+    assert(badgeColor(tbcBadge) == badgeColor(realisticBadge), "Both WoWTBC.gg lists should use the WoWTBC.gg color")
+    local function expectCompactCardBadges(card)
+      local x, y, w, h = card.guideBadges:GetRect()
+      local _, itemBottom = card.detail:GetRect()
+      local _, sourceBottom = card.source:GetRect()
+      assert(y + h < math.min(itemBottom, sourceBottom), "Badges must sit below the item ID and acquisition text")
+      assert(itemBottom + card.detail:GetHeight() < select(2, card.name:GetRect()), "Item ID overlaps a wrapped item name")
+      for _, badge in ipairs(card.guideBadges.children) do
+        if badge:IsShown() then
+          local bx, by, bw, bh = badge:GetRect()
+          assert(by == y and bh == h and bx >= x and bx + bw <= x + w, "Card badges must fit on one row")
+        end
+      end
+    end
+    expectCompactCardBadges(row(2))
     assert(has(row(3).rank.Text, "Good") and row(3).name.Text == "Master's Hat of Magic")
     assert(row(2).sourceTitle.Text == "Dungeon drop  ·  Upper Blackrock Spire" and has(row(2).source.Text, "General Drakkisath"))
     assert(has(row(3).sourceTitle.Text, "World drop") and has(row(3).source.Text, "Auction House"))
@@ -562,8 +670,8 @@ try {
     assert(has(GameTooltip.lines[1], "not cached") and row(1).icon.Texture == 133153)
     local function assertLeftTooltip(card)
       assert(GameTooltip.shown and GameTooltip:IsOwned(card) and GameTooltip.anchor == "ANCHOR_NONE")
-      local point, relative, edge, x = table.unpack(GameTooltip.points[1])
-      assert(#GameTooltip.points == 1 and point == "TOPRIGHT" and relative == window and edge == "TOPLEFT" and x < 0,
+      local relative, edge, x = table.unpack(assert(GameTooltip.points.TOPRIGHT))
+      assert(next(GameTooltip.points, "TOPRIGHT") == nil and relative == window and edge == "TOPLEFT" and x < 0,
         "The card tooltip must sit outside the left edge of the main BiS window")
     end
     assertLeftTooltip(row(1))
@@ -583,6 +691,8 @@ try {
     assert(has(details.body.Text, "|cffffcb78Saving the Best for Last|r")
       and has(details.body.Text, "|cff8ee4acWildheart Cowl|r") and has(details.body.Text, "|cff8ee4acWildheart Vest|r")
       and has(details.body.Text, "|cff90c7ffDarkmaster Gandling|r"))
+    expectGuideBadges(details, "Wowhead: BiS", "WoWTBC Pre-Raid: BiS")
+    assert(not has(details.body.Text, "Wowhead:") and has(details.body.Text, "WoWTBC.gg source: Saving the Best for Last"))
     assert(has(row(1).source.Text, "Wildheart Cowl and Vest") and not has(row(1).source.Text, "Bracers"))
     shift = true
     row(2):Fire("OnClick", "LeftButton")
@@ -595,6 +705,11 @@ try {
     row(2):Fire("OnClick", "LeftButton")
     assert(details:IsShown() and has(details.name.Text, "Spellweaver's Turban")
       and has(details.body.Text, "General Drakkisath") and not has(details.body.Text, "Wildheart"))
+    expectGuideBadges(details, "Wowhead: Great", "WoWTBC Pre-Raid: Alt", "WoWTBC Realistic: BiS")
+    assert(details.guideBadges.badges[1]:GetHeight() < details.guideBadges:GetHeight(), "The narrow details panel should wrap three badges")
+    local stripBottom = select(2, details.guideBadges:GetRect())
+    local sourceBottom = select(2, details.source:GetRect())
+    assert(sourceBottom + details.source:GetHeight() < stripBottom, "Wrapped details badges must not overlap the acquisition heading")
     assert(colorOf(details) == "0,0.44,0.87", "Switching to a Rare item must replace the Epic title color")
     row(3):Fire("OnClick", "LeftButton")
     pick("Shoulders")
@@ -605,12 +720,14 @@ try {
     pick("Head")
     window:ClearAllPoints()
     window:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -12, -20)
-    window.children[1]:Fire("OnDragStop")
+    Module.surface.children[1]:Fire("OnDragStop")
     local leftAfterDrag, _, widthAfterDrag = details:GetRect()
     assert(leftAfterDrag >= 0 and leftAfterDrag + widthAfterDrag < window:GetRect(),
       "Dragging BiS to the right edge should move the pop-out to the left")
-    assert(pressAction(window, "Guide URL"))
+    assert(pressAction(window, "Wowhead"))
     assert(has(Module.url.Text, "/guide/classes/druid/balance/bis-gear"))
+    assert(pressAction(window, "WoWTBC.gg"))
+    assert(Module.url.Text == "https://wowtbc.gg/warcraftforever/bis-list/balance-druid/")
     inventory.HeadSlot = MakeLink(10250, "Master's Hat of the Owl")
     events.PLAYER_EQUIPMENT_CHANGED(Module)
     assert(not row(3).equippedLabel:IsShown())
@@ -632,15 +749,106 @@ try {
     assert(GameTooltip.shown and GameTooltip:IsOwned(otherOwner) and GameTooltip.anchor == "ANCHOR_CURSOR")
     assert(Hover(GameTooltip, 10250, "Master's Hat of the Owl") == "")
     local warning = ", Do not sell: keep this for Balance Druid."
-    assert(Hover(GameTooltip, 10250, "Master's Hat of Magic") == "Balance Druid pre-raid: Good (Head)" .. warning)
+    assert(Hover(GameTooltip, 10250, "Master's Hat of Magic") == "Head · Wowhead: Good" .. warning)
     assert(GameTooltip:IsOwned(otherOwner) and GameTooltip.anchor == "ANCHOR_CURSOR", "Tooltip badges must not move ordinary item tooltips")
-    assert(Hover(ItemRefTooltip, 226773, "Feralheart Cowl") == "Balance Druid pre-raid: BiS (Head)" .. warning)
+    local cowlWarning = "Head · Wowhead: BiS  ·  WoWTBC.gg Pre-Raid: BiS" .. warning
+    assert(Hover(ItemRefTooltip, 226773, "Feralheart Cowl") == cowlWarning)
     assert(Hover(GameTooltip, 226773, "Feralheart Cowl", true) == "")
     assert(Hover(GameTooltip, 123, "Unlisted item") == "")
+    local function tooltipBounds(frame)
+      local x, y, w, h = frame:GetRect()
+      local scale = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
+      return x * scale, y * scale, (x + w) * scale, (y + h) * scale
+    end
+    local function compare(dual)
+      TooltipComparisonManager.tooltip = GameTooltip
+      TooltipComparisonManager:AnchorShoppingTooltips(true, dual)
+    end
+    local function assertComparisonsFit(dual)
+      local left, bottom, right, top = tooltipBounds(GameTooltip)
+      assert(left >= 0 and bottom >= 0 and right < tooltipBounds(window) and top <= UIParent:GetHeight())
+      for i = 1, dual and 2 or 1 do
+        local x, y, r, t = tooltipBounds(GameTooltip.shoppingTooltips[i])
+        assert(x >= 0 and y >= 0 and r < tooltipBounds(window) and t <= UIParent:GetHeight(), "Comparison is off-screen or overlaps BiS")
+        assert(r < left or t < bottom, "The comparison must not cover the previous tooltip")
+        left, bottom = x, y
+      end
+    end
+    UIParent:SetSize(1600, 900)
+    window:SetScale(0.9)
+    row(2):Fire("OnEnter")
+    compare(false)
+    assertComparisonsFit(false)
+    assert(GameTooltip:GetScale() == 1 and ShoppingTooltip1:GetScale() == 1)
+    compare(true)
+    assertComparisonsFit(true)
+    assert(ShoppingTooltip2.points.TOPRIGHT[1] == ShoppingTooltip1 and ShoppingTooltip2.points.TOPRIGHT[2] == "TOPLEFT")
+
+    UIParent:SetSize(1200, 900)
+    window:SetScale(1)
+    compare(false)
+    assertComparisonsFit(false)
+    assert(GameTooltip:GetScale() == 1 and ShoppingTooltip1.points.TOPRIGHT[2] == "BOTTOMRIGHT",
+      "A short pair should stack at normal size when the left margin cannot fit both horizontally")
+    GameTooltip:SetHeight(720)
+    ShoppingTooltip1:SetHeight(360)
+    ShoppingTooltip2:SetHeight(280)
+    compare(true)
+    assertComparisonsFit(true)
+    assert(GameTooltip:GetScale() < 1 and ShoppingTooltip1:GetScale() < 1,
+      "Tall tooltips must shrink together instead of overlapping BiS")
+    ShoppingTooltip1:Hide()
+    ShoppingTooltip2:Hide()
+    assert(GameTooltip:GetScale() == 1 and ShoppingTooltip1:GetScale() == 1 and ShoppingTooltip2:GetScale() == 1)
+    assertLeftTooltip(row(2))
+
+    compare(true)
+    GameTooltip:SetOwner(otherOwner, "ANCHOR_CURSOR")
+    compare(false)
+    assert(GameTooltip:GetScale() == 1 and ShoppingTooltip1:GetScale() == 1 and ShoppingTooltip2:GetScale() == 1
+      and ShoppingTooltip1.points.TOPLEFT[1] == GameTooltip, "Ordinary tooltips must use Blizzard's scale and anchors")
+    row(2):Fire("OnLeave")
+    GameTooltip:Hide()
+
+    window:ClearAllPoints()
+    window:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 20, -20)
+    row(2):Fire("OnEnter")
+    compare(false)
+    assert(GameTooltip:GetScale() == 1 and ShoppingTooltip1.points.TOPLEFT[1] == GameTooltip,
+      "If the window is against the screen edge, avoid making comparison text unreadably small")
+    row(2):Fire("OnLeave")
+    assert(not ShoppingTooltip1:IsShown() and not ShoppingTooltip2:IsShown())
+    window:ClearAllPoints()
+    window:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -12, -20)
+    GameTooltip:SetHeight(140)
+    ShoppingTooltip1:SetHeight(100)
+    ShoppingTooltip2:SetHeight(100)
+    pick("Neck")
+    assert(row(1).name.Text == "Orb of the Darkmoon" and has(row(1).rank.Text, "BiS"))
+    expectGuideBadges(row(1), "Wowhead: BiS", "WoWTBC Pre-Raid: Alt")
+    assert(row(2).name.Text == "Nacreous Shell Necklace" and has(row(2).rank.Text, "Great"),
+      "Wowhead's rank must win when WoWTBC.gg disagrees")
+    expectGuideBadges(row(2), "Wowhead: Great", "WoWTBC Pre-Raid: BiS", "WoWTBC Realistic: BiS")
     local shoulders = pick("Shoulders")
     assert(Module.heading.Text == "Shoulders" and shoulders.marker:IsShown() and not head.marker:IsShown())
     assert(colorOf(row(1)) == uncachedColor, "An uncached item should not inherit the reused card's previous color")
     assert(has(row(4).source.Text, "Pair with Ironfeather Breastplate") and not has(row(4).detail.Text, "Item 15066"))
+    pick("Wrists")
+    local wristguard = assert(Module.rows[18497])
+    expectGuideBadges(wristguard, "WoWTBC Pre-Raid: Alt", "WoWTBC Realistic: BiS")
+    assert(has(wristguard.rank.Text, "BiS"))
+    wristguard:Fire("OnClick", "LeftButton")
+    expectGuideBadges(details, "WoWTBC Pre-Raid: Alt", "WoWTBC Realistic: BiS")
+    assert(details.source.Text == "Dire Maul" and has(details.body.Text, "Trash drop"))
+    pick("Head")
+    local realisticOnly = assert(Module.rows[280072])
+    expectGuideBadges(realisticOnly, "WoWTBC Realistic: Alt")
+    realisticOnly:Fire("OnClick", "LeftButton")
+    expectGuideBadges(details, "WoWTBC Realistic: Alt")
+    local left, bottom, _, height = details.guideBadges:GetRect()
+    local bx, by, _, bh = details.guideBadges.badges[3]:GetRect()
+    assert(bx == left and by == bottom and height == bh, "A lone badge should not leave gaps")
+    assert(has(details.body.Text, "Unbound Spirit") and Module.url.Text == "https://www.wowhead.com/forever/item=280072")
     pick("Rings")
     inventory.Finger0Slot = MakeLink(12543, "Songstone of Ironforge")
     inventory.Finger1Slot = MakeLink(22339, "Rune Band of Wizardry")
@@ -667,23 +875,27 @@ try {
     row(4):Fire("OnClick", "LeftButton")
     assert(has(details.body.Text, "|cff90c7ff75 Undermine Reals|r") and not details.scroll:IsShown())
     assert(has(row(4).sourceTitle.Text, "Booty Bay") and has(row(4).source.Text, "75 Undermine Reals"))
+    expectGuideBadges(row(4), "Wowhead: Great", "WoWTBC Pre-Raid: BiS", "WoWTBC Realistic: BiS")
     assert(has(row(5).sourceTitle.Text, "PvP vendor") and has(row(5).source.Text, "Exalted with Stormpike Guard"))
     pick("Trinkets")
     assert(has(row(1).source.Text, "125 Undermine Reals") and has(row(2).source.Text, "General Drakkisath's Demise"))
     inventory.MainHandSlot = MakeLink(20069, "Ironbark Staff")
     pick("1H Weapons")
+    assert(Module.rows[272683] and not Module.rows[272603], "A staff must not appear in the one-handed list")
     assert(has(Module.equipped.Text, "None in this slot"))
     pick("2H Weapons")
+    local lastStaff = assert(Module.rows[272603])
+    assert(not Module.rows[272683], "A dagger must not appear in the two-handed list")
     assert(row(1).equippedLabel:IsShown() and not row(2).equippedLabel:IsShown())
-    assert(Module.scroll:IsShown() and row(1):IsVisible() and not row(12):IsVisible())
+    assert(Module.scroll:IsShown() and row(1):IsVisible() and not lastStaff:IsVisible())
     local _, firstBottom = row(1):GetRect()
     Module.list:Fire("OnMouseWheel", -1)
     local _, scrolledBottom = row(1):GetRect()
     assert(scrolledBottom > firstBottom)
     for _ = 1, 20 do Module.list:Fire("OnMouseWheel", -1) end
-    local _, lastBottom = row(12):GetRect()
+    local _, lastBottom = lastStaff:GetRect()
     local _, paneBottom = Module.list:GetRect()
-    assert(row(12):IsVisible() and not row(1):IsVisible() and lastBottom == paneBottom,
+    assert(lastStaff:IsVisible() and not row(1):IsVisible() and lastBottom == paneBottom,
       "Scrolling must reveal the final card without moving the viewport")
     local idol = pick("Idols")
     local _, navBottom = idol.parent:GetRect()
@@ -691,18 +903,58 @@ try {
     assert(idolBottom >= navBottom and idol.marker:IsShown() and row(1).name.Text == "Swarming Idol")
     assert(row(1):IsVisible() and not row(12):IsVisible() and not Module.scroll:IsShown())
     assert(row(1).icon.Texture ~= 133153, "Reused cards must not retain an unrelated icon")
+    local seen = {}
     for _, tab in ipairs(Module.slotButtons) do
       tab:Fire("OnClick")
       for _, card in ipairs(Module.cards) do
         if card:IsShown() then
+          local id = card.item[1]
+          assert(not seen[id], "Expected one card per item, including duplicate ring and trinket placements: " .. id)
+          seen[id] = true
           assert(card.sourceTitle.Text ~= "" and card.source.Text ~= "")
+          expectCompactCardBadges(card)
           card:Fire("OnClick", "LeftButton")
           assert(has(details.name.Text, card.name.Text) and details.body.Text ~= "" and has(details.body.Text, "|c"))
         end
       end
     end
+    for id in pairs(addonTable.BalanceDruidBiSWoWTBC.items) do
+      assert(seen[id], "A WoWTBC.gg pick was missing from the list: " .. id)
+    end
     pick("2H Weapons")
     assert(row(1):IsVisible() and not row(12):IsVisible())
+    pick("Rings")
+    row(1):Fire("OnClick", "LeftButton")
+    local routeName, routeURL = details.name.Text, Module.url.Text
+    pick("2H Weapons")
+    Module.list:Fire("OnMouseWheel", -1)
+    details.view:Fire("OnMouseWheel", -1)
+    local listOffset, routeOffset = Module.scroll:GetValue(), details.scroll:GetValue()
+    assert(listOffset > 0 and routeOffset > 0 and not row(7):IsVisible())
+    local function bounds(frame) return table.concat({frame:GetScale(), frame:GetRect()}, ",") end
+    local windowBounds, detailBounds = bounds(window), bounds(details)
+    local function checkScale(scale)
+      assert(bounds(window) == windowBounds and bounds(details) == detailBounds, "Scaling content must not resize or move either window")
+      assert(math.abs(row(1).icon:GetEffectiveScale() / window:GetEffectiveScale() - scale) < 0.001
+        and math.abs(Module.url:GetEffectiveScale() / window:GetEffectiveScale() - scale) < 0.001
+        and math.abs(details.body:GetEffectiveScale() / details:GetEffectiveScale() - scale) < 0.001,
+        "Cards, footer, and instructions must scale together")
+      assert(Module.heading.Text == "2H Weapons" and details.name.Text == routeName and Module.url.Text == routeURL,
+        "Scaling must retain the selected slot, open item, and URL")
+    end
+    for _ = 1, 5 do assert(pressAction(window, "+")) end
+    checkScale(1.2)
+    assert(Module.scroll:GetValue() == listOffset and details.scroll:GetValue() == routeOffset,
+      "Scaling up must preserve scroll offsets when both remain in range")
+    local lastTab = Module.slotButtons[#Module.slotButtons]
+    assert(lastTab:IsVisible() and select(2, lastTab:GetRect()) >= select(2, lastTab.parent:GetRect()),
+      "The final gear slot must fit in the sidebar at maximum scale")
+    expectCompactCardBadges(row(1))
+    for _ = 1, 9 do assert(pressAction(window, "−")) end
+    checkScale(0.8)
+    assert(row(7):IsVisible(), "Scaling down should show more rows without resizing the window")
+    assert(pressAction(window, "80%"), "The scale percentage should be a reset button")
+    checkScale(1)
     row(1):Fire("OnEnter")
     assert(pressAction(window, "×") and not window:IsShown() and not GameTooltip.shown)
     assert(not details:IsShown(), "Closing the main window must dismiss the pop-out")
@@ -710,6 +962,7 @@ try {
     chats.fffbis()
     assert(window:GetWidth() * window.Scale <= UIParent:GetWidth() and window:GetHeight() * window.Scale <= UIParent:GetHeight())
     assert(not details:IsShown(), "Reopening the main window must not show the previous item")
+    expectCompactCardBadges(row(1))
     window:ClearAllPoints()
     window:SetPoint("CENTER")
     row(1):Fire("OnClick", "LeftButton")
@@ -726,7 +979,7 @@ try {
     chats.fffbis()
     assert(pressAction(details, "Unpin") and details:IsVisible(), "Unpinning with BiS open must leave details visible")
     local function dragDetails()
-      local detailHeader = details.children[1]
+      local detailHeader = details.surface.children[1]
       detailHeader:Fire("OnDragStart")
       assert(details.moving, "Dragging the detail header should move the detail window")
       details:ClearAllPoints()
@@ -749,7 +1002,7 @@ try {
     assertDetailsStayedPut()
     window:ClearAllPoints()
     window:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -12, -12)
-    window.children[1]:Fire("OnDragStop")
+    Module.surface.children[1]:Fire("OnDragStop")
     assertDetailsStayedPut()
     assert(pressAction(details, "Dock") and details:GetRect() ~= movedLeft)
     assert(not pressAction(details, "Dock"))
@@ -783,8 +1036,9 @@ try {
     assert(dockedLeft ~= movedLeft and not pressAction(details, "Dock"))
     window:ClearAllPoints()
     window:SetPoint("CENTER")
-    window.children[1]:Fire("OnDragStop")
+    Module.surface.children[1]:Fire("OnDragStop")
     assert(details:GetRect() ~= dockedLeft, "The docked panel should follow the main window again")
+    for _ = 1, 3 do assert(pressAction(window, "−")) end
     closeMain()
     assert(details:IsVisible(), "Docking must not clear the pin")
     Module:OnDisable()
@@ -800,7 +1054,7 @@ try {
     assert(bagLabel(combinedSlot) == "BIS")
     chats.fffbis()
     assert(window:IsShown() and has(row(1).name.Text, "Ironbark Staff"))
-    assert(Hover(GameTooltip, 226773, "Feralheart Cowl") == "Balance Druid pre-raid: BiS (Head)" .. warning)
+    assert(Hover(GameTooltip, 226773, "Feralheart Cowl") == cowlWarning)
     Module:OnDisable()
     playerClass = "MAGE"
     Module:OnEnable()
@@ -819,7 +1073,7 @@ try {
     expectDefaultLabels("BIS")
     expectClicksOnSlots("guard")
     local preview = Hover(GameTooltip, 4338, "Mageweave Cloth")
-    assert(has(preview, "TEST ONLY") and has(preview, "Do not sell") and not has(preview, "Balance Druid pre-raid"))
+    assert(has(preview, "TEST ONLY") and has(preview, "Do not sell") and not has(preview, "Wowhead:") and not has(preview, "WoWTBC.gg:"))
     assert(Hover(GameTooltip, 226773, "Feralheart Cowl") == "", "Preview must not enable real warnings on a mage")
     setBagItem(0, 7537, "Gothic Shield of the Bear")
     expectDefaultLabels(false)
@@ -851,9 +1105,14 @@ try {
     execute(`
       Module:OnEnable()
       chats.fffbis()
+      assert(Module.cards[1].icon:GetEffectiveScale() / Module.window:GetEffectiveScale() == 0.85,
+        "Reload must restore the saved scale before displaying the cards")
       assert(Hover(GameTooltip, 7077, "Heart of Fire") == "", "Reload must start with preview mode off")
       assert(not Module.details, "Reload must not reopen an old route automatically")
       Module.cards[1]:Fire("OnClick", "LeftButton")
+      local details = Module.details
+      assert(math.abs(details.body:GetEffectiveScale() / details:GetEffectiveScale() - 0.85) < 0.001,
+        "A route opened after reload must inherit the saved content scale")
     `, "open fresh BiS window with saved settings");
   };
   execute(`
@@ -869,7 +1128,7 @@ try {
   reload();
   execute(`
     local details = Module.details
-    local header = details.children[1]
+    local header = details.surface.children[1]
     header:Fire("OnDragStart")
     details:ClearAllPoints()
     details:SetPoint("TOPLEFT", UIParent, "TOPLEFT", SavedRouteX / details:GetScale(), -SavedRouteY / details:GetScale())
@@ -888,7 +1147,7 @@ try {
     local x, y, w, h = RouteScreenRect()
     assert(math.abs(x + w - UIParent:GetWidth()) < 0.001 and math.abs(y + h - UIParent:GetHeight()) < 0.001,
       "A saved route must stay reachable after reducing the screen size")
-    for _, button in ipairs(Module.details.children[1].children) do
+    for _, button in ipairs(Module.details.surface.children[1].children) do
       if button:IsShown() and button.regions[#button.regions].Text == "Dock" then
         button:Fire("OnClick")
         return
@@ -905,8 +1164,11 @@ try {
     window:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 0, 0)
     assert(RouteScreenRect() ~= x, "Docking must persist after reload")
   `, "reopen the docked route after reload");
-  console.log("Balance Druid BiS: badge placement and border, vendor click guards, test previews, sell warnings, and window behavior passed in Fengari.");
-  if (args.length) guideAudit(fs.readFileSync(args[1] === "-" ? 0 : args[1], "utf8"));
+  console.log("Balance Druid BiS: comparison tooltip placement, content scaling, guide badges, and bag protection passed in Fengari.");
+  if (args.length) {
+    const snapshot = fs.readFileSync(args[1] === "-" ? 0 : args[1], "utf8");
+    (args[0] === "--guide" ? guideAudit : wowtbcAudit)(snapshot);
+  }
 } finally {
   lua.lua_close(state);
 }

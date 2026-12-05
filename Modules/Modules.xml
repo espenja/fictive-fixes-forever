@@ -8,5 +8,6 @@
   <Script file="GatherTracking.lua"/>
   <Script file="WellRestedQuestGuard.lua"/>
   <Script file="BalanceDruidBiSData.lua"/>
+  <Script file="BalanceDruidBiSWoWTBC.lua"/>
   <Script file="BalanceDruidBiS.lua"/>
 </Ui>
