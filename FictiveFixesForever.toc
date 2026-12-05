@@ -2,7 +2,7 @@
 ## Title: FictiveFixesForever
 ## Notes: A personal collection of small fixes and useful features.
 ## Version: 0.1.0
-## OptionalDeps: Ace3, Auctionator, Baganator, Syndicator
+## OptionalDeps: Ace3, Auctionator, Baganator, Syndicator, Questie
 ## SavedVariables: FictiveFixesForeverDB
 
 Libs\embeds.xml

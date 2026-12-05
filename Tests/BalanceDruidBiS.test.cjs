@@ -245,10 +245,12 @@ try {
         return l, b, w, h
       end
       function frame:GetLeft() return self:GetRect() end
+      function frame:GetBottom() local _, bottom = self:GetRect(); return bottom end
       function frame:GetTop() local _, bottom, _, height = self:GetRect(); return bottom + height end
       function frame:GetWidth() local _, _, w = self:GetRect(); return w end
       function frame:GetHeight() local _, _, _, h = self:GetRect(); return h end
       function frame:GetSize() return self:GetWidth(), self:GetHeight() end
+      function frame:GetText() return self.Text end
       function frame:SetFont(_, size) self.fontSize = size end
       function frame:GetStringWidth() return #uncolor(self.Text) * self.fontSize * 0.6 end
       function frame:GetStringHeight()
@@ -475,6 +477,112 @@ try {
       showTemplateRewards()
     end
     QuestInfo_Display()
+    local timers = {}
+    C_Timer = {After = function(_, callback) timers[#timers + 1] = callback end}
+    function RunQuestTimers()
+      local pending = timers
+      timers = {}
+      for _, callback in ipairs(pending) do callback() end
+    end
+    questTitleData = {
+      [9001] = {choices = {false, {21318, "Earth Warder's Gloves"}}},
+      [9002] = {reward = {226773, "Feralheart Cowl"}, pending = true},
+      [9003] = {choices = {{123, "Unlisted item"}}},
+      [9004] = {choices = {false, {10250, "Master's Hat of the Owl"}}},
+    }
+    function HaveQuestData(questID) return questTitleData[questID] and not questTitleData[questID].pending end
+    function GetNumQuestLogChoices(questID, includeCurrencies)
+      assert(includeCurrencies and questTitleData[questID], "Query the reward choices of the unopened quest by ID")
+      return #(questTitleData[questID].choices or {})
+    end
+    function GetQuestLogChoiceInfoLootType(index, questID)
+      return questTitleData[questID].choices[index] and 0 or 1
+    end
+    function GetNumQuestLogRewards(questID) return questTitleData[questID].reward and 1 or 0 end
+    local logChoiceInfo, logRewardInfo, logItemLink = GetQuestLogChoiceInfo, GetQuestLogRewardInfo, GetQuestLogItemLink
+    function GetQuestLogChoiceInfo(index, questID)
+      local data = questTitleData[questID]
+      if not data then return logChoiceInfo(index, questID) end
+      local reward = assert(data.choices[index], "A currency is not an item")
+      return reward[2], nil, 1, nil, true, reward[1]
+    end
+    function GetQuestLogRewardInfo(index, questID)
+      local data = questTitleData[questID]
+      if not data then return logRewardInfo(index, questID) end
+      local reward = data.reward
+      if index == 1 and reward then return reward[2], nil, 1, nil, true, reward[1] end
+    end
+    function GetQuestLogItemLink(kind, index, questID)
+      local data = questTitleData[questID]
+      if not data then return logItemLink(kind, index, questID) end
+      local reward = kind == "choice" and data.choices[2] or data.reward
+      if index == 1 and reward and reward[2] then return MakeLink(reward[1], reward[2]) end
+    end
+    local function questTitleRow(text, y, inset)
+      local row = CreateFrame("Button", nil, UIParent)
+      row:SetSize(250, 22)
+      row:SetPoint("TOPLEFT", 100, -y)
+      local label = row:CreateFontString()
+      label:SetPoint("TOPLEFT", inset, -3)
+      label:SetSize(200, 12)
+      label:SetText(text)
+      return row, label
+    end
+    questTitle, questTitleText = questTitleRow("Winterfall Activity", 50, 31)
+    questTitle.Text = questTitleText
+    questTitle:SetHeight(46)
+    questMarker = CreateFrame("Button", nil, UIParent)
+    questMarker:SetSize(18, 18)
+    questMarker:SetPoint("TOPLEFT", questTitle, "TOPLEFT", 6, -4)
+    local nextQuestRow = questTitleRow("Another quest", 0, 31)
+    local contents = {
+      FindButtonByQuestID = function(_, id) assert(id == questTitle.questID); return questMarker end,
+      Layout = function()
+        nextQuestRow:SetPoint("TOPLEFT", questTitle, "BOTTOMLEFT", 0, 6 - (questTitle.bottomPadding or 0))
+      end,
+    }
+    nextMapQuest = nextQuestRow
+    local function questRows(_, previous)
+      if not previous then return questTitle end
+    end
+    QuestScrollFrame = {Contents = contents, titleFramePool = {EnumerateActive = function() return questRows end}}
+    function QuestLogQuests_Update(questID, height)
+      questTitle.questID = questID
+      if height then questTitle:SetHeight(height) end
+      contents:Layout()
+    end
+    QuestLogQuests_Update(9001)
+    nativeTitle, nativeTitleText = questTitleRow("Guaranteed reward quest", 90, 0)
+    nativeTitle.HeaderText, nativeTitle.poiQuestID = nativeTitleText, 9002
+    nativeMarker = CreateFrame("Button", nil, UIParent)
+    nativeMarker:SetSize(18, 18)
+    nativeMarker:SetPoint("TOPRIGHT", nativeTitleText, "TOPLEFT", -7, 5)
+    nativeTitle.poiButton = nativeMarker
+    QuestObjectiveTracker = {firstBlock = nativeTitle, EndLayout = noop}
+    questieTitle, questieTitleText = questTitleRow("Winterfall Activity", 130, 23)
+    questieTitle.label, questieTitle.Quest, questieTitle.mode = questieTitleText, {Id = 9001}, "quest"
+    local builder = {AddTitle = function(options) questieTitleText:SetText(options.text) end}
+    local combatJobs = {}
+    function InCombatLockdown() return inCombat end
+    function FinishCombat()
+      inCombat = nil
+      for _, job in ipairs(combatJobs) do job() end
+      combatJobs = {}
+    end
+    local questieModules = {
+      QuestieTracker = {Update = function(_, id, mode)
+        questieTitle.Quest.Id = id or questieTitle.Quest.Id
+        assert(not inCombat, "Questie may only redraw quest lines outside combat")
+        questieTitle.mode = mode or questieTitle.mode
+        builder.AddTitle({text = "|cff88ff88Winterfall Activity|r", clickMode = questieTitle.mode, target = questieTitle.Quest})
+      end},
+      TrackerLinePool = {ForEachQuestTitleLine = function(callback)
+        if questieTitle.mode == "quest" then callback(questieTitle) end
+      end},
+      LineBuilder = builder,
+      QuestieCombatQueue = {Queue = function(_, job) combatJobs[#combatJobs + 1] = job; return true end},
+    }
+    QuestieLoader = {ImportModule = function(_, name) return questieModules[name] end}
     local function mockBag(name, bagID)
       local bag = CreateFrame("Frame", name, UIParent)
       bag.items = {CreateFrame("Button", nil, bag)}
@@ -570,6 +678,76 @@ try {
     local function bagLabel(button)
       local tag = bagTag(button)
       return tag and tag:IsShown() and tag.label.Text:match("|c%x%x%x%x%x%x%x%x(.-)|r")
+    end
+    do
+      local tracker = QuestieLoader:ImportModule("QuestieTracker")
+      local function questieHasBadge()
+        local r, g, b = questieTitleText.Text:match("^|cff(%x%x)(%x%x)(%x%x)%[BIS%]|r |cff88ff88Winterfall Activity|r$")
+        return r ~= nil and tonumber(r, 16) > 1.5 * math.max(tonumber(g, 16), tonumber(b, 16))
+      end
+      assert(bagLabel(questTitle) == "BIS" and questieHasBadge(),
+        "Match the unopened quest on the map and put the Questie badge inline without changing the title color")
+      assert(not bagLabel(nativeTitle), "An uncached quest must wait for actual reward data")
+      local function expectBesideTitle(row, text)
+        local tag = assert(bagTag(row))
+        local x, _, width, height = tag:GetRect()
+        assert(width > 18 and height > 10 and tag.label.fontSize > 8,
+          "Make quest title badges more readable than the item badge")
+        assert(x + width < text:GetLeft() and not tag.mouseClick and not tag.mouseMotion,
+          "Quest title badges must stay out of the quest text and leave the row clickable")
+      end
+      local function expectUnderMarker()
+        local tag = assert(bagTag(questTitle))
+        assert(tag:GetTop() < questMarker:GetBottom(), "Keep the whole badge below the map question mark")
+        assert(tag:GetBottom() >= nextMapQuest:GetTop(), "Leave room under the badge for the next row")
+        expectBesideTitle(questTitle, questTitleText)
+      end
+      expectUnderMarker()
+      QuestLogQuests_Update(9001, 25)
+      expectUnderMarker()
+      questMarker:Hide()
+      QuestLogQuests_Update(9001)
+      expectBesideTitle(questTitle, questTitleText)
+      assert(nextMapQuest:GetTop() == questTitle:GetBottom() + 6, "A hidden marker must not leave a gap between rows")
+      questMarker:Show()
+      QuestLogQuests_Update(9001)
+      expectUnderMarker()
+      tracker:Update(9002)
+      assert(not questieHasBadge(), "Uncached rewards must not tag the Questie title")
+      inCombat = true
+      questTitleData[9002].pending = false
+      events.QUEST_DATA_LOAD_RESULT(Module, "QUEST_DATA_LOAD_RESULT", 9002, true)
+      RunQuestTimers()
+      assert(bagLabel(nativeTitle) == "BIS", "The native tracker must update when a guaranteed reward loads")
+      expectBesideTitle(nativeTitle, nativeTitleText)
+      assert(bagTag(nativeTitle):GetLeft() + bagTag(nativeTitle):GetWidth() < nativeMarker:GetLeft(),
+        "The larger Blizzard tracker badge must not cover the quest marker")
+      assert(not questieHasBadge(), "Do not redraw protected Questie rows in combat")
+      FinishCombat()
+      assert(questieHasBadge(), "Show the newly loaded Questie badge after combat")
+      QuestLogQuests_Update(9003)
+      assert(not bagLabel(questTitle) and questieHasBadge(), "Recycling a list row must not keep the previous quest's badge")
+      assert(nextMapQuest:GetTop() == questTitle:GetBottom() + 6, "Recycled map rows must not retain badge padding")
+      tracker:Update(9001, "objective")
+      assert(not questieHasBadge(), "Questie objective and zone rows must not inherit quest title badges")
+      nativeTitle.poiQuestID = 9003
+      QuestObjectiveTracker:EndLayout()
+      assert(not bagLabel(nativeTitle), "Recycled native tracker blocks must not retain old badges")
+      QuestLogQuests_Update(9004)
+      assert(not bagLabel(questTitle), "An unlisted suffix with a matching base ID must not mark the quest")
+      questTitleData[9004].choices[2][2] = "Master's Hat of Magic"
+      events.GET_ITEM_INFO_RECEIVED(Module, "GET_ITEM_INFO_RECEIVED", 10250, true)
+      RunQuestTimers()
+      assert(bagLabel(questTitle) == "BIS", "Reward refresh must use the item-only link index for suffix checks")
+      QuestLogQuests_Update(9001)
+      tracker:Update(9001, "quest")
+      nativeTitle.poiQuestID = 9002
+      QuestObjectiveTracker:EndLayout()
+      Module:OnDisable()
+      assert(not bagLabel(questTitle) and not bagLabel(nativeTitle) and not questieHasBadge(),
+        "Disabling BiS must clear title badges on all three surfaces")
+      Module:OnEnable()
+      assert(bagLabel(questTitle) == "BIS" and bagLabel(nativeTitle) == "BIS" and questieHasBadge())
     end
     local function expectCenteredTag(button, anchor)
       local icon = anchor or button
@@ -1435,7 +1613,7 @@ try {
     window:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 0, 0)
     assert(RouteScreenRect() ~= x, "Docking must persist after reload")
   `, "reopen the docked route after reload");
-  console.log("Balance Druid BiS: guide views, comparison tooltips, content scaling, bag protection, and NPC and quest log reward badges passed in Fengari.");
+  console.log("Balance Druid BiS: guide UI, bag protection, quest rewards, and quest list and tracker badges passed in Fengari.");
   if (args.length) {
     const snapshot = fs.readFileSync(args[1] === "-" ? 0 : args[1], "utf8");
     (args[0] === "--guide" ? guideAudit : wowtbcAudit)(snapshot);

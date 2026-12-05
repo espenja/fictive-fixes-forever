@@ -276,13 +276,12 @@ local function SetGuideBadges(strip, entry, stacked)
   end
 end
 
-local function CreateItemBadge(parent, icon)
+local function CreateBadge(parent, width, height, fontSize)
   local tag = CreateFrame("Frame", nil, parent)
-  tag:SetSize(18, 10)
-  tag:SetPoint("CENTER", icon, "CENTER")
+  tag:SetSize(width or 18, height or 10)
   tag:SetFrameLevel(parent:GetFrameLevel() + 4)
   Panel(tag, COLOR.canvas, COLOR.badgeBorder)
-  tag.label = Text(tag, 8, COLOR.title, "|cff" .. RANK_COLOR.BiS .. "BIS|r")
+  tag.label = Text(tag, fontSize or 8, COLOR.title, "|cff" .. RANK_COLOR.BiS .. "BIS|r")
   tag.label:SetPoint("CENTER")
   return tag
 end
@@ -291,7 +290,8 @@ local function SetBagTag(module, button, visible, protect)
   local tag = module.bagTags[button]
   if visible then
     if not tag then
-      tag = CreateItemBadge(button.widgetContainer or button, button)
+      tag = CreateBadge(button.widgetContainer or button)
+      tag:SetPoint("CENTER", button, "CENTER")
       module.bagTags[button] = tag
     end
     if protect and not tag.vendorGuard then
@@ -352,7 +352,8 @@ local function RefreshQuestRewardTags(module)
     local matches = MatchesQuestReward(button, questLog, position)
     local tag = tags[button]
     if matches and not tag then
-      tag = CreateItemBadge(button, button.Icon)
+      tag = CreateBadge(button)
+      tag:SetPoint("CENTER", button.Icon, "CENTER")
       tag:SetScale(button.smallItemButton and 1.4 or 1.6)
       tags[button] = tag
     end
@@ -371,6 +372,167 @@ local function AttachQuestRewardTags(module)
     hooksecurefunc("QuestInfo_ShowRewards", Refresh)
   end
   RefreshQuestRewardTags(module)
+end
+
+local function QuestHasGuideReward(questID)
+  if not HaveQuestData(questID) then return false end
+  local itemIndex = 0
+  for index = 1, GetNumQuestLogChoices(questID, true) do
+    if GetQuestLogChoiceInfoLootType(index, questID) == 0 then
+      itemIndex = itemIndex + 1
+      local id = select(6, GetQuestLogChoiceInfo(index, questID))
+      local badge = catalog.items[id]
+      if badge and (not badge.suffix or MatchesItemRoll(badge, GetQuestLogItemLink("choice", itemIndex, questID))) then return true end
+    end
+  end
+  for index = 1, GetNumQuestLogRewards(questID) do
+    local id = select(6, GetQuestLogRewardInfo(index, questID))
+    local badge = catalog.items[id]
+    if badge and (not badge.suffix or MatchesItemRoll(badge, GetQuestLogItemLink("reward", index, questID))) then return true end
+  end
+  return false
+end
+
+local function HasGuideReward(module, questID)
+  local matches = module.questTitleMatches
+  if matches[questID] == nil then matches[questID] = QuestHasGuideReward(questID) end
+  return matches[questID]
+end
+
+local function SetMapBadgePadding(row, tag, padding)
+  local oldPadding = tag.mapPadding or 0
+  if oldPadding == padding then return end
+  local bottomPadding = (row.bottomPadding or 0) - oldPadding + padding
+  row.bottomPadding = bottomPadding ~= 0 and bottomPadding or nil
+  tag.mapPadding = padding
+  return true
+end
+
+local function RefreshQuestTitleTags(module)
+  local tags = module.questTitleTags
+  local contents = QuestScrollFrame.Contents
+  local needsLayout
+
+  local function Mark(row, title, marker, inMap)
+    local tag = tags[row]
+    if not tag then
+      tag = CreateBadge(row, 22, 12, 10)
+      tags[row] = tag
+    end
+    local anchor = marker or title
+    if tag.anchor ~= anchor then
+      tag:ClearAllPoints()
+      if marker and inMap then
+        tag:SetPoint("TOP", marker, "BOTTOM", 0, -1)
+      elseif marker then
+        tag:SetPoint("RIGHT", marker, "LEFT", -2, 0)
+      else
+        tag:SetPoint("TOPRIGHT", title, "TOPLEFT", -3, 0)
+      end
+      tag.anchor = anchor
+    end
+    tag.currentQuestRow = true
+    tag:Show()
+    return tag
+  end
+
+  if module.showBadges then
+    for row in QuestScrollFrame.titleFramePool:EnumerateActive() do
+      if HasGuideReward(module, row.questID) then
+        local marker = contents:FindButtonByQuestID(row.questID)
+        if marker and not marker:IsShown() then marker = nil end
+        local tag = Mark(row, row.Text, marker, true)
+        local rowBottom, badgeBottom = row:GetBottom(), tag:GetBottom()
+        -- Native rows can overlap by up to 6 pixels. Reserve room in compact rows.
+        local padding = marker and rowBottom and badgeBottom and math.max(0, rowBottom - badgeBottom + 6) or 0
+        if SetMapBadgePadding(row, tag, padding) then needsLayout = true end
+      end
+    end
+    -- Follow laid-out blocks only; the tracker's pool also contains auto-quest alerts.
+    local block = QuestObjectiveTracker.firstBlock
+    while block do
+      if block.poiQuestID and HasGuideReward(module, block.poiQuestID) then
+        Mark(block, block.HeaderText, block.poiButton)
+      end
+      block = block.nextBlock
+    end
+  end
+  for row, tag in pairs(tags) do
+    if not tag.currentQuestRow then
+      tag:Hide()
+      if SetMapBadgePadding(row, tag, 0) then needsLayout = true end
+    end
+    tag.currentQuestRow = nil
+  end
+  if needsLayout then contents:Layout() end
+end
+
+local QUESTIE_BIS_PREFIX = "|cffff696d[BIS]|r "
+
+local function RefreshQuestieTitles(module)
+  local refresh = module.refreshQuestieTitles
+  if refresh then refresh() end
+end
+
+local function AttachQuestieTitleBadges(module)
+  if not QuestieLoader then return end
+  local builder = QuestieLoader:ImportModule("LineBuilder")
+  local tracker = QuestieLoader:ImportModule("QuestieTracker")
+  local lines = QuestieLoader:ImportModule("TrackerLinePool")
+  if not (builder.AddTitle and tracker.Update and lines.ForEachQuestTitleLine) then return end
+
+  local addTitle = builder.AddTitle
+  -- Put the badge in the title before Questie measures and wraps it.
+  builder.AddTitle = function(options)
+    if module.showBadges and options.clickMode == "quest" and HasGuideReward(module, options.target.Id) then
+      options.text = QUESTIE_BIS_PREFIX .. options.text
+    end
+    return addTitle(options)
+  end
+
+  local combatQueue = QuestieLoader:ImportModule("QuestieCombatQueue")
+  local redrawQueued
+  module.refreshQuestieTitles = function()
+    local needsRedraw
+    lines.ForEachQuestTitleLine(function(line)
+      if needsRedraw then return end
+      local tagged = line.label:GetText():sub(1, #QUESTIE_BIS_PREFIX) == QUESTIE_BIS_PREFIX
+      needsRedraw = tagged ~= (module.showBadges and HasGuideReward(module, line.Quest.Id) or false)
+    end)
+    if not needsRedraw or redrawQueued then return end
+    if InCombatLockdown() then
+      redrawQueued = combatQueue:Queue(function()
+        redrawQueued = nil
+        tracker:Update()
+      end)
+    else
+      tracker:Update()
+    end
+  end
+end
+
+local function AttachQuestTitleTags(module)
+  if not module.questTitleTags then
+    module.questTitleTags, module.questTitleMatches = {}, {}
+    local function Refresh() RefreshQuestTitleTags(module) end
+    hooksecurefunc("QuestLogQuests_Update", Refresh)
+    hooksecurefunc(QuestObjectiveTracker, "EndLayout", Refresh)
+    AttachQuestieTitleBadges(module)
+  end
+  RefreshQuestTitleTags(module)
+  RefreshQuestieTitles(module)
+end
+
+function Module:OnQuestTitleDataChanged()
+  if self.questTitleRefreshPending then return end
+  self.questTitleRefreshPending = true
+  C_Timer.After(0, function()
+    self.questTitleRefreshPending = nil
+    if not self.showBadges then return end
+    wipe(self.questTitleMatches)
+    RefreshQuestTitleTags(self)
+    RefreshQuestieTitles(self)
+  end)
 end
 
 local function MatchesLiveBagSlot(module, bagID, slot)
@@ -474,6 +636,9 @@ function Module:OnEnable()
   if self.showBadges then
     EnableBagTags(self)
     AttachQuestRewardTags(self)
+    AttachQuestTitleTags(self)
+    self:RegisterEvent("QUEST_LOG_UPDATE", "OnQuestTitleDataChanged")
+    self:RegisterEvent("QUEST_DATA_LOAD_RESULT", "OnQuestTitleDataChanged")
   end
   Addon:RegisterChatCommand("fffbis", function(input)
     if not input or not input:match("^%s*[Tt][Ee][Ss][Tt]%s*$") then self:Open(); return end
@@ -501,6 +666,11 @@ function Module:OnDisable()
   Addon:UnregisterChatCommand("fffbis")
   ClearBagTags(self)
   ClearQuestRewardTags(self)
+  if self.questTitleTags then
+    RefreshQuestTitleTags(self)
+    wipe(self.questTitleMatches)
+    RefreshQuestieTitles(self)
+  end
   if self.window then self.window:Hide() end
   if self.details then self.details:Hide() end
 end
@@ -657,8 +827,9 @@ end
 
 function Module:OnItemInfo(_, id, success)
   if not success then return end
-  if self.showBadges and QuestInfoFrame.questLog and catalog.items[id] and QuestInfoFrame.rewardsFrame:IsVisible() then
-    RefreshQuestRewardTags(self)
+  if self.showBadges and catalog.items[id] then
+    self:OnQuestTitleDataChanged()
+    if QuestInfoFrame.questLog and QuestInfoFrame.rewardsFrame:IsVisible() then RefreshQuestRewardTags(self) end
   end
   local card = self.window and self.window:IsShown() and self.rows[id]
   local details = self.details

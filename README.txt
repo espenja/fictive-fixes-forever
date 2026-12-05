@@ -282,6 +282,12 @@ Blizzard bags, Baganator, and Blizzard's quest windows. The badge marks all
 guide picks, including alternatives from either guide. It stays small in bags
 and is larger on selectable and guaranteed rewards at the NPC and in the quest
 log. Hover to see the guide ranks, slot, and warning.
+The map's quest list, Blizzard's objective tracker, and Questie's tracker also
+mark quest titles when at least one of the quest's own rewards is a guide pick.
+You don't need to open the quest first. Prerequisite quests aren't marked unless
+they give a guide reward themselves.
+On the map, the badge sits below the quest marker. Questie shows a red
+`[BIS]` at the start of the title so it stays visible on narrow trackers.
 Only matching "of Magic" rolls are tagged. The badge does not use a corner slot.
 While a vendor is open, mouse clicks on tagged items in your live bags are
 blocked so you can't right-click to sell or pick them up to drag to the vendor.
@@ -371,6 +377,11 @@ Manual validation
     Earth Warder's Gloves should show BIS on its icon in both places. Hover
     and select rewards normally; switch to an unrelated quest and check that
     its reward icons aren't tagged.
+19. Before opening the quest details, check that Winterfall Activity has BIS
+    below its question mark in the map quest list. Hide quest objectives in
+    the log and check that compact rows still leave room for the badge. Track
+    the quest in Blizzard's tracker, then in Questie, where `[BIS]` should
+    appear before the title. Track an unrelated quest; it should not be tagged.
 
 Settings rendering and client-specific behavior require verification in WoW.
 
