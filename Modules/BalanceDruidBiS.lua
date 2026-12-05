@@ -316,11 +316,18 @@ local function MatchesItemRoll(badge, link)
   return not badge.suffix or (link and HasSuffix(LinkName(link), badge.suffix))
 end
 
-local function MatchesQuestReward(button)
+local function MatchesQuestReward(button, questLog, position)
   if not button:IsShown() or button.objectType ~= "item" then return false end
   local kind = button.type
   if kind ~= "choice" and kind ~= "reward" then return false end
   local index = button:GetID()
+  if questLog then
+    -- The choice data includes currencies; tooltip/link indexes count only items.
+    local query = kind == "choice" and GetQuestLogChoiceInfo or GetQuestLogRewardInfo
+    local id = select(6, query(kind == "choice" and position or index, button.questID))
+    local badge = catalog.items[id]
+    return badge and (not badge.suffix or MatchesItemRoll(badge, GetQuestLogItemLink(kind, index, button.questID)))
+  end
   local _, _, _, _, _, id = GetQuestItemInfo(kind, index)
   local badge = catalog.items[id]
   return badge and (not badge.suffix or MatchesItemRoll(badge, GetQuestItemLink(kind, index)))
@@ -333,19 +340,20 @@ end
 
 local function RefreshQuestRewardTags(module)
   if not module.showBadges then return end
-  local rewards = QuestInfoRewardsFrame
-  if QuestInfoFrame.questLog or QuestInfoFrame.rewardsFrame ~= rewards or not rewards:IsVisible() then
+  local rewards, questLog = QuestInfoFrame.rewardsFrame, QuestInfoFrame.questLog
+  -- Log details render before their containing window is opened.
+  if not rewards:IsShown() or (not questLog and not rewards:IsVisible()) then
     ClearQuestRewardTags(module)
     return
   end
 
   local tags = module.questRewardTags
-  for _, button in ipairs(rewards.RewardButtons) do
-    local matches = MatchesQuestReward(button)
+  for position, button in ipairs(rewards.RewardButtons) do
+    local matches = MatchesQuestReward(button, questLog, position)
     local tag = tags[button]
     if matches and not tag then
       tag = CreateItemBadge(button, button.Icon)
-      tag:SetScale(1.6)
+      tag:SetScale(button.smallItemButton and 1.4 or 1.6)
       tags[button] = tag
     end
     if tag then tag:SetShown(not not matches) end
@@ -357,7 +365,9 @@ local function AttachQuestRewardTags(module)
     module.questRewardTags = {}
     local function Refresh() RefreshQuestRewardTags(module) end
     -- Quest templates capture the renderer; item data updates call it by its global name.
-    hooksecurefunc("QuestInfo_Display", Refresh)
+    hooksecurefunc("QuestInfo_Display", function(template)
+      if template ~= QUEST_TEMPLATE_MAP_DETAILS then Refresh() end
+    end)
     hooksecurefunc("QuestInfo_ShowRewards", Refresh)
   end
   RefreshQuestRewardTags(module)
@@ -647,6 +657,9 @@ end
 
 function Module:OnItemInfo(_, id, success)
   if not success then return end
+  if self.showBadges and QuestInfoFrame.questLog and catalog.items[id] and QuestInfoFrame.rewardsFrame:IsVisible() then
+    RefreshQuestRewardTags(self)
+  end
   local card = self.window and self.window:IsShown() and self.rows[id]
   local details = self.details
   if details and (not details:IsShown() or details.itemID ~= id) then details = nil end

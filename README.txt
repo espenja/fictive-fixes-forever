@@ -278,10 +278,10 @@ Shift-click inserts the WoW item link into an open chat input when cached.
 For "of Magic" picks, the ID and URL identify the base item. The hover and
 chat link show the base item unless you have the recommended roll equipped.
 On a druid, listed gear gets a red-bordered BIS badge centered on its icon in
-Blizzard bags, Baganator, and Blizzard's NPC quest window. The badge marks all
+Blizzard bags, Baganator, and Blizzard's quest windows. The badge marks all
 guide picks, including alternatives from either guide. It stays small in bags
-and is larger on selectable and guaranteed quest rewards, without changing
-how you choose a reward. Hover to see the guide ranks, slot, and warning.
+and is larger on selectable and guaranteed rewards at the NPC and in the quest
+log. Hover to see the guide ranks, slot, and warning.
 Only matching "of Magic" rolls are tagged. The badge does not use a corner slot.
 While a vendor is open, mouse clicks on tagged items in your live bags are
 blocked so you can't right-click to sell or pick them up to drag to the vendor.
@@ -367,9 +367,10 @@ Manual validation
     should follow the active backpack and disappear when hidden/disabled.
 17. Show/hide Baganator's attached bag slots: the bar should leave room for them.
     Collapse/expand and reopen bags: results should remain without recalculation.
-18. On a druid, open Winterfall Activity at the quest NPC. Earth Warder's
-    Gloves should show BIS on the icon. Hover and select rewards normally;
-    open an unrelated quest and check that its reward icons aren't tagged.
+18. On a druid, open Winterfall Activity in the quest log and at the quest NPC.
+    Earth Warder's Gloves should show BIS on its icon in both places. Hover
+    and select rewards normally; switch to an unrelated quest and check that
+    its reward icons aren't tagged.
 
 Settings rendering and client-specific behavior require verification in WoW.
 

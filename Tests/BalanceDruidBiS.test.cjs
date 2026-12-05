@@ -377,10 +377,22 @@ try {
         callback(...)
       end
     end
-    QuestInfoRewardsFrame = CreateFrame("Frame", nil, UIParent)
-    QuestInfoRewardsFrame:SetSize(290, 110)
-    QuestInfoRewardsFrame:SetPoint("CENTER")
-    QuestInfoRewardsFrame.RewardButtons = {}
+    local function mockRewardsFrame(parent)
+      local rewards = CreateFrame("Frame", nil, parent)
+      rewards:SetSize(290, 130)
+      rewards:SetPoint("CENTER")
+      rewards.RewardButtons = {}
+      return rewards
+    end
+    questDetails = CreateFrame("Frame", nil, UIParent)
+    questDetails:SetSize(300, 150)
+    questDetails:SetPoint("CENTER")
+    QuestInfoRewardsFrame = mockRewardsFrame(questDetails)
+    mapQuestDetails = CreateFrame("Frame", nil, UIParent)
+    mapQuestDetails:SetSize(300, 150)
+    mapQuestDetails:SetPoint("CENTER")
+    mapQuestDetails:Hide()
+    MapQuestInfoRewardsFrame = mockRewardsFrame(mapQuestDetails)
     QuestInfoFrame = {rewardsFrame = QuestInfoRewardsFrame}
     questRewards = {
       {"choice", "item", 1, 21318, "Earth Warder's Gloves"},
@@ -400,29 +412,66 @@ try {
       local reward = questReward(kind, index)
       if reward and reward[5] then return MakeLink(reward[4], reward[5]) end
     end
+    QUEST_TEMPLATE_MAP_DETAILS = {questLog = true}
+    QUEST_TEMPLATE_MAP_REWARDS = {questLog = true, map = true}
+    QUEST_TEMPLATE_LOG = {questLog = true}
+    questLogRewards = {
+      {"choice", "currency", 1},
+      {"choice", "item", 1, 21318, "Earth Warder's Gloves"},
+      {"reward", "item", 1, 226773, "Feralheart Cowl"},
+    }
+    function GetQuestLogChoiceInfo(position, questID)
+      assert(questID == 9000)
+      local reward = questLogRewards[position]
+      if reward and reward[1] == "choice" and reward[2] == "item" then return reward[5], nil, 1, nil, true, reward[4] end
+    end
+    local function logRewardItem(kind, index, questID)
+      assert(questID == 9000)
+      for _, reward in ipairs(questLogRewards) do
+        if reward[1] == kind and reward[2] == "item" and reward[3] == index then return reward end
+      end
+    end
+    function GetQuestLogRewardInfo(index, questID)
+      local reward = logRewardItem("reward", index, questID)
+      if reward then return reward[5], nil, 1, nil, true, reward[4] end
+    end
+    function GetQuestLogItemLink(kind, index, questID)
+      local reward = logRewardItem(kind, index, questID)
+      if reward and reward[5] then return MakeLink(reward[4], reward[5]) end
+    end
     function QuestInfo_ShowRewards()
-      local buttons = QuestInfoRewardsFrame.RewardButtons
-      QuestInfoRewardsFrame:SetShown(#questRewards > 0)
-      for position, reward in ipairs(questRewards) do
+      local rewards = QuestInfoFrame.rewardsFrame
+      local buttons = rewards.RewardButtons
+      local entries = QuestInfoFrame.questLog and questLogRewards or questRewards
+      rewards:SetShown(#entries > 0)
+      for position, reward in ipairs(entries) do
         local button = buttons[position]
         if not button then
-          button = CreateFrame("Button", nil, QuestInfoRewardsFrame)
-          button:SetPoint("TOPLEFT", 0, (1 - position) * 36)
-          button:SetSize(137, 34)
+          local compact = rewards == MapQuestInfoRewardsFrame
+          local size = compact and 30 or 39
+          button = CreateFrame("Button", nil, rewards)
+          button.smallItemButton = compact
+          button:SetPoint("TOPLEFT", 0, (1 - position) * (size + 3))
+          button:SetSize(137, size)
           button.Icon = button:CreateTexture()
           button.Icon:SetPoint("LEFT")
-          button.Icon:SetSize(34, 34)
+          button.Icon:SetSize(size, size)
           button.GetID = function(self) return self.id end
           buttons[position] = button
         end
         button.type, button.objectType, button.id = table.unpack(reward, 1, 3)
+        button.questID = QuestInfoFrame.questLog and 9000 or nil
         button:Show()
       end
-      for position = #questRewards + 1, #buttons do buttons[position]:Hide() end
+      for position = #entries + 1, #buttons do buttons[position]:Hide() end
     end
     local showTemplateRewards = QuestInfo_ShowRewards
-    function QuestInfo_Display(questLog)
-      QuestInfoFrame.questLog = questLog
+    function QuestInfo_Display(template)
+      QuestInfoFrame.questLog = template and template.questLog
+      local rewards = template and template.map and MapQuestInfoRewardsFrame or QuestInfoRewardsFrame
+      if QuestInfoFrame.rewardsFrame ~= rewards then QuestInfoFrame.rewardsFrame:Hide() end
+      QuestInfoFrame.rewardsFrame = rewards
+      if template == QUEST_TEMPLATE_MAP_DETAILS then return end
       showTemplateRewards()
     end
     QuestInfo_Display()
@@ -552,11 +601,42 @@ try {
     assert(table.concat(rewardTag.regions[1].rgba, ",") == table.concat(redBorder, ","), "Quest and bag badges should share their red border")
     assert(not rewardTag.mouseClick and not rewardTag.mouseMotion and not rewardTag.vendorGuard,
       "A quest badge must leave reward selection and hover alone")
-    QuestInfo_Display(true)
-    assert(not bagLabel(choice) and not bagLabel(guaranteed), "NPC badges must not bleed onto reused quest-log buttons")
+    do
+      QuestInfo_Display(QUEST_TEMPLATE_MAP_DETAILS)
+      QuestInfo_Display(QUEST_TEMPLATE_MAP_REWARDS)
+      mapQuestDetails:Show()
+      local logCurrency, logChoice, logGuaranteed = table.unpack(MapQuestInfoRewardsFrame.RewardButtons)
+      assert(not bagLabel(logCurrency) and bagLabel(logChoice) == "BIS" and bagLabel(logGuaranteed) == "BIS",
+        "The map quest log must tag both reward types even when a currency precedes the first item choice")
+      assert(bagTag(logChoice):IsVisible(), "Log badges must appear when the quest details open after rendering")
+      expectCenteredTag(logChoice, logChoice.Icon)
+      expectCenteredTag(logGuaranteed, logGuaranteed.Icon)
+      local logTag = bagTag(logChoice)
+      assert(not logTag.mouseClick and not logTag.mouseMotion and not logTag.vendorGuard)
+      questLogRewards[2][4], questLogRewards[2][5] = 123, "Unlisted item"
+      QuestInfo_Display(QUEST_TEMPLATE_MAP_REWARDS)
+      assert(not bagLabel(logChoice) and bagLabel(logGuaranteed) == "BIS", "Changing quests must remove an obsolete badge")
+      questLogRewards[2][4], questLogRewards[2][5] = 10250, nil
+      QuestInfo_Display(QUEST_TEMPLATE_MAP_REWARDS)
+      assert(not bagLabel(logChoice), "Do not tag a random roll before its link is available")
+      questLogRewards[2][5] = "Master's Hat of Magic"
+      events.GET_ITEM_INFO_RECEIVED(Module, "GET_ITEM_INFO_RECEIVED", 10250, true)
+      assert(bagLabel(logChoice) == "BIS" and bagTag(logChoice) == logTag,
+        "Loaded data must update the same icon using the item-only link index")
+      questLogRewards[2][4], questLogRewards[2][5] = 21318, "Earth Warder's Gloves"
+      mapQuestDetails:Hide()
+      questDetails:Hide()
+      QuestInfo_Display(QUEST_TEMPLATE_LOG)
+      questDetails:Show()
+      assert(not bagLabel(choice) and bagLabel(guaranteed) == "BIS" and bagLabel(currency) == "BIS",
+        "The popup log must refresh shared NPC reward buttons for the current quest")
+      assert(bagTag(guaranteed):IsVisible())
+      expectCenteredTag(guaranteed, guaranteed.Icon)
+    end
     questRewards = {{"choice", "item", 1, 123, "Unlisted item"}}
     QuestInfo_Display()
     assert(not bagLabel(choice) and not bagLabel(guaranteed), "Selecting a different quest must clear recycled and unused badges")
+    assert(not bagLabel(currency), "Leaving the popup log must clear badges from unused NPC reward buttons")
     questRewards[1][4] = nil
     QuestInfo_ShowRewards()
     assert(not bagLabel(choice), "Missing item data must not be tagged")
@@ -1355,7 +1435,7 @@ try {
     window:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 0, 0)
     assert(RouteScreenRect() ~= x, "Docking must persist after reload")
   `, "reopen the docked route after reload");
-  console.log("Balance Druid BiS: guide views, comparison tooltips, content scaling, bag protection, and quest reward badges passed in Fengari.");
+  console.log("Balance Druid BiS: guide views, comparison tooltips, content scaling, bag protection, and NPC and quest log reward badges passed in Fengari.");
   if (args.length) {
     const snapshot = fs.readFileSync(args[1] === "-" ? 0 : args[1], "utf8");
     (args[0] === "--guide" ? guideAudit : wowtbcAudit)(snapshot);
