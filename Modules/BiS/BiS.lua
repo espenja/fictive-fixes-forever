@@ -13,12 +13,15 @@ Module.description = "Browse pre-raid gear guides by class and specialization."
 local ESCAPE_FRAME = "FictiveFixesForeverBiSEscapeFrame"
 local ITEM_URL = "https://www.wowhead.com/forever/item="
 local RANK_COLOR = {BiS = "ffd064", ["Alternative BiS"] = "ffd064", Great = "8ee4ac", Good = "90c7ff", Option = "c4c8d1"}
-local WINDOW_WIDTH, WINDOW_HEIGHT = 864, 600
+local WINDOW_WIDTH, WINDOW_HEIGHT = 920, 600
+local MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT = 900, 500
 local DETAIL_WIDTH, DETAIL_HEIGHT, DETAIL_GAP = 300, 382, 10
 local CONTENT_SCALE_MIN, CONTENT_SCALE_MAX, CONTENT_SCALE_STEP = 80, 120, 5
 local NAV_TOP, NAV_BOTTOM = 63, 60
 local CARD_HEIGHT, CARD_GAP = 80, 6
-local CARD_ITEM_LEFT, CARD_RIGHT_PADDING = 101, 12
+local CARD_RANK_LEFT, CARD_RANK_WIDTH = 10, 88
+local CARD_ICON_LEFT, CARD_ICON_SIZE = CARD_RANK_LEFT + CARD_RANK_WIDTH + 10, 34
+local CARD_ITEM_LEFT, CARD_RIGHT_PADDING = CARD_ICON_LEFT + CARD_ICON_SIZE + 12, 12
 local CARD_ITEM_Y = 6 -- Leave room below the item line for secondary labels.
 local CARD_BADGE_PADDING, CARD_BADGE_GAP = 5, 2
 local GUIDE_BADGE_HEIGHT, GUIDE_BADGE_GAP = 13, 4
@@ -1326,22 +1329,23 @@ local function CreateCard(module, index)
   Paint(card, COLOR.hover, "HIGHLIGHT")
 
   local icon = card:CreateTexture(nil, "ARTWORK")
-  icon:SetSize(34, 34)
-  icon:SetPoint("LEFT", 55, CARD_ITEM_Y)
+  icon:SetSize(CARD_ICON_SIZE, CARD_ICON_SIZE)
+  icon:SetPoint("LEFT", CARD_ICON_LEFT, CARD_ITEM_Y)
   icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
   card.icon = icon
   local divider = card:CreateTexture(nil, "BORDER")
-  divider:SetPoint("TOPLEFT", card, "TOP", -50, -8)
-  divider:SetPoint("BOTTOMLEFT", card, "BOTTOM", -50, 8)
+  divider:SetPoint("TOP", 0, -8)
+  divider:SetPoint("BOTTOM", 0, 8)
   divider:SetWidth(1)
   divider:SetColorTexture(unpack(COLOR.border))
 
   card.rank = Text(card, 10, COLOR.text)
-  card.rank:SetPoint("LEFT", 10, CARD_ITEM_Y)
-  card.rank:SetWidth(44)
+  card.rank:SetPoint("LEFT", CARD_RANK_LEFT, CARD_ITEM_Y)
+  card.rank:SetSize(CARD_RANK_WIDTH, 44)
+  card.rank:SetJustifyV("MIDDLE")
   card.rank:SetWordWrap(true)
   card.equippedLabel = Text(card, 10, COLOR.equipped, "Equipped")
-  card.equippedLabel:SetPoint("BOTTOMLEFT", 10, 8)
+  card.equippedLabel:SetPoint("BOTTOMLEFT", CARD_RANK_LEFT, 8)
   card.name = Text(card, 15, COLOR.title)
   card.name:SetPoint("LEFT", CARD_ITEM_LEFT, CARD_ITEM_Y)
   card.name:SetPoint("RIGHT", divider, "LEFT", -12, CARD_ITEM_Y)
@@ -1635,16 +1639,20 @@ local function LayoutSlotList(module)
   end
 end
 
-local function ApplyContentScale(module, percent)
-  module:HideItemTooltip()
-  module.contentScale = percent
-  Addon.db.char.bisContentScale = percent
-  SizeSurface(module.surface, module.window, percent)
+local function LayoutWindowContents(module)
+  SizeSurface(module.surface, module.window, module.contentScale)
   LayoutSlotList(module)
 
   local list, content = module.list, module.content
   content:SetWidth(list:GetWidth())
   UpdateScroll(module.scroll, content:GetHeight() - list:GetHeight(), module.scroll:GetValue())
+end
+
+local function ApplyContentScale(module, percent)
+  module:HideItemTooltip()
+  module.contentScale = percent
+  Addon.db.char.bisContentScale = percent
+  LayoutWindowContents(module)
 
   local details = module.details
   if details then
@@ -1688,6 +1696,7 @@ end
 local function UpdateCatalogView(module)
   local catalog = module.browseCatalog
   local data, wowtbc = catalog.pack.wowhead, catalog.pack.wowtbc
+  if module.exportPopup then module.exportPopup:Hide() end
   module.renderedCatalog = catalog
   module.selected, module.guideView, module.wowheadSet = nil, "all", nil
   module.title:SetText(catalog.name .. " · Pre-raid BiS")
@@ -1817,6 +1826,110 @@ local function ToggleGuideMenu(module, owner)
   menu:Show()
 end
 
+local function FitWindow(window)
+  local width, height = UIParent:GetSize()
+  width, height = width - 24, height - 24
+  local scale = math.min(1, width / WINDOW_WIDTH, height / WINDOW_HEIGHT)
+  local maxWidth, maxHeight = width / scale, height / scale
+  local size = Addon.db.char.bisWindowSize
+  window:SetScale(scale)
+  window:SetResizeBounds(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT, maxWidth, maxHeight)
+  window:SetSize(math.min(size and size.width or WINDOW_WIDTH, maxWidth),
+    math.min(size and size.height or WINDOW_HEIGHT, maxHeight))
+end
+
+local function CreateResizeHandle(module, window)
+  local handle = CreateFrame("Frame", nil, window)
+  handle:SetPoint("BOTTOMRIGHT", -2, 2)
+  handle:SetSize(13, 13)
+  handle:SetFrameLevel(window:GetFrameLevel() + 6)
+  handle:EnableMouse(true)
+  local grip = handle:CreateTexture(nil, "ARTWORK")
+  grip:SetAllPoints()
+  grip:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+  handle:SetScript("OnEnter", function() grip:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight") end)
+  handle:SetScript("OnLeave", function() grip:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up") end)
+
+  local width, height
+  handle:SetScript("OnMouseDown", function(_, button)
+    if button ~= "LeftButton" then return end
+    module:HideItemTooltip()
+    width, height = window:GetSize()
+    window:StartSizing("BOTTOMRIGHT")
+  end)
+  local function StopResize()
+    if not width then return end
+    window:StopMovingOrSizing()
+    local newWidth, newHeight = window:GetSize()
+    if newWidth ~= width or newHeight ~= height then
+      Addon.db.char.bisWindowSize = {width = newWidth, height = newHeight}
+      local details = module.details
+      if window:IsShown() and details and details:IsShown() and not details.detached then PlaceDetails(window, details) end
+    end
+    width, height = nil, nil
+  end
+  handle:SetScript("OnMouseUp", function(_, button)
+    if button == "LeftButton" then StopResize() end
+  end)
+  return StopResize
+end
+
+local function CreateExportPopup(module)
+  local popup = CreateFrame("Frame", nil, module.surface)
+  popup:Hide()
+  popup:SetPoint("CENTER")
+  popup:SetSize(448, 108)
+  popup:SetFrameLevel(module.window:GetFrameLevel() + 20)
+  popup:EnableMouse(true)
+  Panel(popup, COLOR.panel)
+
+  popup.title = Text(popup, 16, COLOR.title)
+  popup.title:SetPoint("TOPLEFT", 14, -12)
+  Action(popup, "Close", 52, 22, 11, function() popup:Hide() end):SetPoint("TOPRIGHT", -12, -9)
+  Text(popup, 11, COLOR.muted, "Ctrl+C to copy. Paste beside Add IDs in Baganator."):SetPoint("TOPLEFT", 14, -39)
+
+  local box = CreateFrame("EditBox", nil, popup)
+  box:SetPoint("TOPLEFT", 14, -62)
+  box:SetPoint("TOPRIGHT", -14, -62)
+  box:SetHeight(28)
+  Panel(box, COLOR.canvas)
+  box:SetFont(STANDARD_TEXT_FONT, 11, "")
+  box:SetTextColor(unpack(COLOR.text))
+  box:SetTextInsets(9, 9, 0, 0)
+  box:SetAutoFocus(false)
+  box:SetMaxLetters(0)
+  box:SetScript("OnEscapePressed", function() popup:Hide() end)
+  box:SetScript("OnTextChanged", function(self, userInput)
+    if userInput then
+      self:SetText(popup.ids)
+      self:HighlightText()
+    end
+  end)
+  popup:SetScript("OnHide", function() box:ClearFocus() end)
+  popup.box = box
+  return popup
+end
+
+local function ShowItemExport(module)
+  if module.guideMenu then module.guideMenu:Hide() end
+  module:HideItemTooltip()
+  local popup = module.exportPopup
+  if not popup then
+    popup = CreateExportPopup(module)
+    module.exportPopup = popup
+  end
+  local catalog = module.browseCatalog
+  local ids = {}
+  for id in pairs(catalog.items) do ids[#ids + 1] = id end
+  table.sort(ids)
+  popup.ids = table.concat(ids, ",")
+  popup.title:SetText(catalog.name .. " · " .. #ids .. " item IDs")
+  popup.box:SetText(popup.ids)
+  popup:Show()
+  popup.box:SetFocus()
+  popup.box:HighlightText()
+end
+
 local function BuildWindow(module)
   local window = CreateFrame("Frame", ESCAPE_FRAME, UIParent)
   window:Hide()
@@ -1824,6 +1937,7 @@ local function BuildWindow(module)
   window:SetPoint("CENTER")
   window:SetFrameStrata("DIALOG")
   window:SetMovable(true)
+  window:SetResizable(true)
   window:SetClampedToScreen(true)
   window:EnableMouse(true)
   Panel(window, COLOR.canvas)
@@ -1850,7 +1964,9 @@ local function BuildWindow(module)
   module.credits:SetPoint("TOPLEFT", 21, -39)
   module.credits:SetMaxLines(1)
   module.tracking = Text(header, 10, COLOR.muted)
-  module.tracking:SetPoint("TOPRIGHT", -16, -39)
+  local export = Action(header, "Export IDs", 76, 22, 11, function() ShowItemExport(module) end)
+  export:SetPoint("TOPRIGHT", -16, -35)
+  module.tracking:SetPoint("TOPRIGHT", export, "TOPLEFT", -10, -4)
   module.credits:SetPoint("TOPRIGHT", module.tracking, "TOPLEFT", -12, 0)
   local close = Action(header, "×", 28, 28, 17, function() window:Hide() end)
   close:SetPoint("TOPRIGHT", -16, -6)
@@ -1887,8 +2003,11 @@ local function BuildWindow(module)
   url:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
   url:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
   url:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+  local stopResize = CreateResizeHandle(module, window)
   window:SetScript("OnHide", function()
+    stopResize()
     if module.guideMenu then module.guideMenu:Hide() end
+    if module.exportPopup then module.exportPopup:Hide() end
     module:HideItemTooltip()
     if module.details and not module.details.pinned then module.details:Hide() end
     url:ClearFocus()
@@ -1897,6 +2016,9 @@ local function BuildWindow(module)
   module.window, module.url = window, url
   CreateSlotList(module, surface)
   CreateItemList(module, surface, module.nav)
+  window:SetScript("OnSizeChanged", function()
+    if window:IsShown() then LayoutWindowContents(module) end
+  end)
 end
 
 function Module:Open()
@@ -1910,8 +2032,13 @@ function Module:Open()
   end
   if not self.window then BuildWindow(self) end
   if self.window:IsShown() then return end
-  if self.renderedCatalog ~= self.browseCatalog then UpdateCatalogView(self) end
-  self.window:SetScale(math.min(1, (UIParent:GetWidth() - 24) / WINDOW_WIDTH, (UIParent:GetHeight() - 24) / WINDOW_HEIGHT))
+  FitWindow(self.window)
+  SizeSurface(self.surface, self.window, self.contentScale)
+  if self.renderedCatalog ~= self.browseCatalog then
+    UpdateCatalogView(self)
+  else
+    LayoutSlotList(self)
+  end
   self.window:Show()
   if self.details and self.details:IsShown() and not self.details.detached then PlaceDetails(self.window, self.details) end
   self:ShowSlot(self.selected or 1)

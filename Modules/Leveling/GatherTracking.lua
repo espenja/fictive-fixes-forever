@@ -5,6 +5,7 @@ local Module = Addon:NewModule("FindHerbsWarning")
 Module.displayName = "Reminders"
 Module.description = "Show warnings for missing gathering tracking, Well Rested, and bonus XP food."
 
+local COZY_SLEEPING_BAG = 211527
 local WELL_RESTED = 429959
 local WELL_FED_XP_BOOST = 1243969
 local XP_FOOD_TOOLTIP = "FictiveFixesForeverXPFoodTooltip"
@@ -42,7 +43,7 @@ Module.options = {
       type = "toggle",
       order = 2,
       name = "Remind me about Well Rested",
-      desc = "Warn outside combat when the sleeping bag buff is missing below level 60.",
+      desc = "Warn outside combat below level 60 when you carry a Cozy Sleeping Bag but lack Well Rested.",
       get = function() return Addon.db.char.remindWellRested end,
       set = function(_, value)
         Addon.db.char.remindWellRested = value
@@ -245,6 +246,7 @@ function Module:UpdateWarning(event, newLevel)
   -- The aura lookup can return nil in combat even when the buff is active.
   local wellRested = canCheckBuffs and settings.remindWellRested
     and not InCombatLockdown()
+    and C_Item.GetItemCount(COZY_SLEEPING_BAG, false) > 0
     and not C_UnitAuras.GetPlayerAuraBySpellID(WELL_RESTED)
     and "Well Rested is missing (Sleeping Bag)"
   local warnings = {}

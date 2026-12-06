@@ -5,7 +5,7 @@ const { lua, lauxlib, lualib, to_luastring, to_jsstring } = require(process.argv
 
 const addonPath = path.resolve(__dirname, "..");
 const auctionatorPath = path.resolve(addonPath, "..", "Auctionator");
-const modulePath = path.join(addonPath, "Modules", "TooltipPriceDifference.lua");
+const modulePath = path.join(addonPath, "Modules", "Economy", "TooltipPriceDifference.lua");
 
 const mocks = `
   messages, hookCount, shiftDown = {}, 0, false
@@ -212,5 +212,5 @@ run("missing, late-loaded and incompatible Auctionator", `
   assert(hookCount == 2 and #messages == 2)
 `);
 
-assert(fs.readFileSync(path.join(addonPath, "Modules", "Modules.xml"), "utf8").includes('file="TooltipPriceDifference.lua"'));
+assert(fs.readFileSync(path.join(addonPath, "Modules", "Modules.xml"), "utf8").includes('file="Economy\\TooltipPriceDifference.lua"'));
 console.log("All tooltip comparison tests passed using the installed Fengari runtime.");

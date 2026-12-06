@@ -650,7 +650,11 @@ try {
     local function region(parent)
       local frame = setters({parent = parent, scripts = {}, points = {}, children = {}, regions = {}, shown = true},
         "Width Height FrameStrata FrameLevel HighlightTexture Texture Text Orientation ThumbTexture ClipsChildren Scale Spacing Movable Alpha Enabled MaxLines JustifyV")
-      function frame:SetSize(width, height) self.Width, self.Height = width, height end
+      function frame:SetSize(width, height)
+        if self.Width == width and self.Height == height then return end
+        self.Width, self.Height = width, height
+        self:Fire("OnSizeChanged", width, height)
+      end
       function frame:SetPoint(point, target, relative, x, y)
         if type(target) ~= "table" then target, relative, x, y = self.parent, point, target, relative end
         self.points[point] = {target, relative, x or 0, y or 0}
@@ -718,7 +722,15 @@ try {
       function frame:SetMouseClickEnabled(enabled) self.mouseClick = enabled end
       function frame:SetMouseMotionEnabled(enabled) self.mouseMotion = enabled end
       function frame:StartMoving() assert(self.Movable); self.moving = true end
-      function frame:StopMovingOrSizing() self.moving = false end
+      function frame:SetResizable(value) self.resizable = value end
+      function frame:SetResizeBounds(...) self.resizeBounds = {...} end
+      function frame:StartSizing(point) assert(self.resizable); self.sizing = point end
+      function frame:DragSize(width, height)
+        assert(self.sizing == "BOTTOMRIGHT", "Drag the bottom-right corner")
+        local minWidth, minHeight, maxWidth, maxHeight = table.unpack(self.resizeBounds)
+        self:SetSize(math.min(maxWidth, math.max(minWidth, width)), math.min(maxHeight, math.max(minHeight, height)))
+      end
+      function frame:StopMovingOrSizing() self.moving, self.sizing = false, nil end
       function frame:IsShown() return self.shown end
       function frame:IsVisible()
         local left, bottom, width, height = self:GetRect()
@@ -762,7 +774,7 @@ try {
       return frame
     end
     UIParent = region()
-    UIParent:SetSize(1200, 900)
+    UIParent:SetSize(1300, 900)
     local function tooltip(width, height)
       local frame = region(UIParent)
       frame:SetSize(width, height)
@@ -812,6 +824,15 @@ try {
             "EditBox:SetFont requires a font file, height, and flags")
           self.fontSize = size
         end
+        function frame:SetMaxLetters(value) self.maxLetters = value end
+        function frame:SetText(text)
+          self.Text = self.maxLetters and self.maxLetters > 0 and text:sub(1, self.maxLetters) or text
+          self.selection = nil
+          self:Fire("OnTextChanged", false)
+        end
+        function frame:SetFocus() self.focused = true; self:Fire("OnEditFocusGained") end
+        function frame:ClearFocus() self.focused, self.selection = false, nil end
+        function frame:HighlightText() self.selection = self.Text end
       elseif kind == "MessageFrame" then
         screenNoticeFrame = frame
         frame.SetFading, frame.SetTimeVisible, frame.SetFadeDuration = noop, noop, noop
@@ -1127,21 +1148,13 @@ try {
     addonTable = {Addon = Addon}
     function LibStub() end
   `, "mock WoW frames and item APIs");
-  load("Modules/BiSGuides.lua");
-  load("Modules/BalanceDruidBiSData.lua");
-  load("Modules/BalanceDruidBiSWoWTBC.lua");
-  load("Modules/FeralDruidDPSBiSData.lua");
-  load("Modules/FeralDruidDPSBiSWoWTBC.lua");
-  load("Modules/RestorationDruidBiSData.lua");
-  load("Modules/RestorationDruidBiSWoWTBC.lua");
-  load("Modules/FeralDruidTankBiSData.lua");
-  load("Modules/FeralDruidTankBiSWoWTBC.lua");
-  load("Modules/RetributionPaladinBiSData.lua");
-  load("Modules/RetributionPaladinBiSWoWTBC.lua");
-  load("Modules/ProtectionPaladinBiSData.lua");
-  load("Modules/ProtectionPaladinBiSWoWTBC.lua");
-  load("Modules/HolyPaladinBiSData.lua");
-  load("Modules/HolyPaladinBiSWoWTBC.lua");
+  const bisDir = "Modules/BiS";
+  const manifest = fs.readFileSync(path.join(addon, bisDir, "BiS.xml"), "utf8");
+  const scripts = Array.from(manifest.matchAll(/<Script\s+file="([^"]+)"\s*\/>/g),
+    ([, file]) => `${bisDir}/${file.replaceAll("\\", "/")}`);
+  // Load the module last so it indexes the test-only packs as well.
+  const bisModule = scripts.pop();
+  for (const script of scripts) load(script);
   execute(`
     addonTable.BiSGuides["shaman-enhancement"] = {
       class = "SHAMAN", className = "Shaman", spec = "Enhancement",
@@ -1155,7 +1168,7 @@ try {
       },
     }
   `, "register alternate guide fixtures");
-  load("Modules/BiS.lua");
+  load(bisModule);
   load("Core/Options.lua");
   execute(`
     local function has(text, value) return text:find(value, 1, true) end
@@ -1569,6 +1582,42 @@ try {
       assert(x + w < (wowhead or wowtbc):GetLeft(), "The title must end before the first available header button")
       return picker
     end
+    local function checkExport(key)
+      local pack = addonTable.BiSGuides[key]
+      local ids = {}
+      if pack.wowhead then
+        for _, slot in ipairs(pack.wowhead.slots) do
+          for _, rank in ipairs(slot.rows) do
+            for _, item in ipairs(rank[3]) do ids[item[1]] = true end
+          end
+        end
+        for _, set in ipairs(pack.wowhead.sets or {}) do
+          for _, pick in ipairs(set.picks) do ids[pick[3][1]] = true end
+        end
+      end
+      if pack.wowtbc then
+        for _, list in pairs(pack.wowtbc.lists) do
+          for _, slot in ipairs(list) do
+            for i = 2, #slot do ids[slot[i]] = true end
+          end
+        end
+      end
+      assert(pressAction(window, "Export IDs"))
+      local popup = Module.exportPopup
+      local box = popup.box
+      assert(popup:IsVisible() and has(popup.title.Text, pack.spec .. " " .. pack.className), "Label the export with the browsed spec")
+      assert(box.focused and box.selection == box.Text, "The whole list must be selected for Ctrl+C")
+      local parsed, previous = {}, 0
+      for token in box.Text:gmatch("%d+") do
+        local id = tonumber(token)
+        assert(id > previous and ids[id], "IDs must be sorted, unique, and listed by the guide: " .. token)
+        ids[id], previous = nil, id
+        parsed[#parsed + 1] = token
+      end
+      assert(#parsed > 0 and next(ids) == nil and table.concat(parsed, ",") == box.Text,
+        "Export must include every guide item as one comma-separated line")
+      return popup, box
+    end
     local head = pick("Head")
     assert(Module.heading.Text == "Head" and head.marker:IsShown())
     local navLeft, _, navWidth = head.parent:GetRect()
@@ -1836,6 +1885,17 @@ try {
     expectGuideBadges(details, "WoWTBC Pre-Raid #4: Alt", "WoWTBC Realistic #1: BiS")
     assert(details.source.Text == "Dire Maul" and has(details.body.Text, "Trash drop"))
     pick("Head")
+    do
+      assert(pressAction(window, "Wowhead"))
+      local popup, box = checkExport("druid-balance")
+      local csv = box.Text
+      box.Text = "7,8,9"
+      box:Fire("OnTextChanged", true)
+      assert(box.Text == csv and box.selection == csv, "Typing must not corrupt the export")
+      box:Fire("OnEscapePressed")
+      assert(not popup:IsShown() and not box.focused and window:IsShown(), "Escape closes only the export and clears focus")
+      assert(pressAction(window, "All guides"))
+    end
     local realisticOnly = assert(Module.rows[280072])
     expectGuideBadges(realisticOnly, "WoWTBC Realistic #9: Alt")
     realisticOnly:Fire("OnClick", "LeftButton")
@@ -2061,10 +2121,12 @@ try {
     assert(row(7):IsVisible(), "Scaling down should show more rows without resizing the window")
     assert(pressAction(window, "80%"), "The scale percentage should be a reset button")
     checkScale(1)
+    local closingExport, closingBox = checkExport("druid-balance")
     row(1):Fire("OnEnter")
     assert(pressAction(window, "Class / Spec"))
     assert(pressAction(window, "×") and not window:IsShown() and not GameTooltip.shown)
     assert(not Module.guideMenu:IsShown(), "Closing the window must dismiss the picker")
+    assert(not closingExport:IsShown() and not closingBox.focused, "Closing BiS also dismisses the export")
     assert(not details:IsShown(), "Closing the main window must dismiss the pop-out")
     UIParent:SetSize(800, 580)
     chats.fffbis()
@@ -2322,11 +2384,36 @@ try {
       assert(pressAction(window, "WoWTBC.gg link") and has(Module.url.Text, "/feral-tank-druid/"))
       assert(pressAction(window, "Wowhead"))
       pick("2H Weapons")
+      local function expectRankFits(card)
+        local rank, icon = card.rank, card.icon
+        local width, lines = rank:GetWidth(), 0
+        for line in (rank.Text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") .. "\\n"):gmatch("([^\\n]*)\\n") do
+          local used = 0
+          lines = lines + 1
+          for word in line:gmatch("%S+") do
+            local wordWidth = #word * rank.fontSize * 0.6
+            assert(wordWidth <= width, "The grade column cannot fit " .. word)
+            if used > 0 then used = used + rank.fontSize * 0.6 end
+            if used + wordWidth > width then lines, used = lines + 1, 0 end
+            used = used + wordWidth
+          end
+        end
+        assert(lines * rank.fontSize <= rank:GetHeight(), "The grade column clips wrapped lines")
+        assert(rank:GetLeft() + width < icon:GetLeft() and rank:GetBottom() >= card.equippedLabel:GetBottom() + card.equippedLabel.fontSize,
+          "Full grading text must leave space for the icon and Equipped label")
+      end
       assert(row(1).item[1] == 9449 and has(row(1).rank.Text, "BiS\\nAgain"))
       assert(row(2).item[1] == 18531 and has(row(2).rank.Text, "BiS\\nDefensive"))
+      assert(has(row(4).rank.Text, "BiS\\nOffensive"))
+      expectRankFits(row(2))
+      expectRankFits(row(4))
       pick("Back")
       assert(has(row(1).rank.Text, "|cffffd064BiS\\nHit, Defensive"))
       expectCompactCardBadges(row(1))
+      pick("Trinkets")
+      local passive = assert(Module.rows[10418])
+      assert(has(passive.rank.Text, "Defensive, Passive"))
+      expectRankFits(passive)
       pick("Hands")
       inventory.HandsSlot = MakeLink(13258, "Slaghide Gauntlets of the Bear")
       Module:RefreshEquipped()
@@ -2491,7 +2578,11 @@ try {
     assert(row(1).item[1] == 252561 and row(5).item[1] == 21517)
     row(5):Fire("OnClick", "LeftButton")
     assert(has(details.source.Text, "Raid-gated") and has(details.body.Text, "Onyxia and Ragnaros"))
+    local holyExport, holyBox = checkExport("paladin-holy")
     chooseGuide("Enhancement")
+    assert(not holyExport:IsShown() and not holyBox.focused, "Switching specs must dismiss the previous export")
+    local export, exportBox = checkExport("shaman-enhancement")
+    assert(exportBox.Text == "13964,226773" and pressAction(export, "Close") and not export:IsShown())
     assert(Module.url.Text == "https://example.test/enhancement" and pressAction(window, "WoWTBC.gg link"))
     checkHeader(false)
     assert(not pressAction(window, "Wowhead") and not pressAction(window, "WoWTBC Pre-Raid") and pressAction(window, "WoWTBC Realistic"))
@@ -2548,13 +2639,58 @@ try {
     chats.fffbis()
     assert(Module.tracking.Text == "Tracking: Holy Paladin" and Addon.db.char.bisGuide == "paladin-holy")
     merchant(false)
+    do
+      Module:OnDisable()
+      playerClass = "DRUID"
+      UIParent:SetSize(1300, 900)
+      Module:OnEnable()
+      chats.fffbis()
+      window:ClearAllPoints()
+      window:SetPoint("CENTER")
+      chooseGuide("Feral Tank")
+      for _ = 1, 7 do assert(pressAction(window, "+")) end
+      pick("2H Weapons")
+      row(1):Fire("OnClick", "LeftButton")
+      local handle
+      for _, child in ipairs(window.children) do
+        if child.scripts.OnMouseDown then handle = child; break end
+      end
+      assert(handle and handle:IsVisible(), "The BiS window must expose a resize grip")
+      local selectedURL, selectedRoute = Module.url.Text, details.name.Text
+      local width, height = window:GetSize()
+      local cardWidth, paneHeight = row(1):GetWidth(), Module.list:GetHeight()
+      Module.list:Fire("OnMouseWheel", -1)
+      local offset = Module.scroll:GetValue()
+      assert(offset > 0)
+      handle:Fire("OnMouseDown", "LeftButton")
+      window:DragSize(width + 100, height + 120)
+      assert(row(1):GetWidth() > cardWidth and Module.list:GetHeight() > paneHeight and Module.scroll:GetValue() == offset,
+        "Drag must reflow cards and keep the scroll position live")
+      handle:Fire("OnMouseUp", "LeftButton")
+      assert(not window.sizing and Module.url.Text == selectedURL and details.name.Text == selectedRoute and details:IsVisible(),
+        "Resizing must retain the current slot and open route")
+      RememberedBiSWidth, RememberedBiSHeight = window:GetSize()
+      assert(math.abs(row(1).icon:GetEffectiveScale() / window:GetScale() - 1.2) < 0.001, "Resizing must not change content scale")
+      handle:Fire("OnMouseDown", "LeftButton")
+      window:DragSize(1, 1)
+      handle:Fire("OnMouseUp", "LeftButton")
+      checkHeader(true)
+      expectCompactCardBadges(row(2))
+      local last = Module.slotButtons[#Module.browseCatalog.slots]
+      assert(last:IsVisible() and last:GetBottom() >= last.parent:GetBottom(), "The last slot must fit at minimum size and maximum content scale")
+      handle:Fire("OnMouseDown", "LeftButton")
+      window:DragSize(RememberedBiSWidth, RememberedBiSHeight)
+      assert(pressAction(window, "×") and not window.sizing, "Closing the window must finish an active resize")
+      chats.fffbis()
+      for _ = 1, 7 do assert(pressAction(window, "−")) end
+    end
     Module:OnDisable()
     Addon.db.char.bisGuide = "druid-feral-dps"
     playerClass = "MAGE"
   `, "Best in Slot behaviors");
   const reload = () => {
     execute("Module:OnDisable()", "close previous module before simulated reload");
-    load("Modules/BiS.lua");
+    load(bisModule);
     execute(`
       Module:OnEnable()
       chats.fffbis()
@@ -2568,6 +2704,11 @@ try {
         "A route opened after reload must inherit the saved content scale")
     `, "open fresh BiS window with saved settings");
   };
+  reload();
+  execute(`
+    local width, height = Module.window:GetSize()
+    assert(width == RememberedBiSWidth and height == RememberedBiSHeight, "Reload must restore resized dimensions")
+  `, "restore the resized main BiS window");
   execute(`
     UIParent:SetSize(1200, 500)
     SavedRouteX, SavedRouteY = 940, 195
@@ -2598,6 +2739,10 @@ try {
   reload();
   execute(`
     local x, y, w, h = RouteScreenRect()
+    local window = Module.window
+    local scale = window:GetScale()
+    assert(window:GetWidth() * scale <= UIParent:GetWidth() and window:GetHeight() * scale <= UIParent:GetHeight(),
+      "A saved large window must still fit after reducing the screen size")
     assert(math.abs(x + w - UIParent:GetWidth()) < 0.001 and math.abs(y + h - UIParent:GetHeight()) < 0.001,
       "A saved route must stay reachable after reducing the screen size")
     for _, button in ipairs(Module.details.surface.children[1].children) do
@@ -2618,7 +2763,7 @@ try {
     assert(RouteScreenRect() ~= x, "Docking must persist after reload")
   `, "reopen the docked route after reload");
   execute('Module:OnDisable(); playerClass = "DRUID"', "reload on the character with the saved guide");
-  load("Modules/BiS.lua");
+  load(bisModule);
   execute(`
     Module:OnEnable()
     chats.fffbis()

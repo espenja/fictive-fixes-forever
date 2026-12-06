@@ -1,0 +1,18 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+  <Script file="BiSGuides.lua"/>
+  <Script file="Guides\Druid\BalanceWowhead.lua"/>
+  <Script file="Guides\Druid\BalanceWoWTBC.lua"/>
+  <Script file="Guides\Druid\FeralDPSWowhead.lua"/>
+  <Script file="Guides\Druid\FeralDPSWoWTBC.lua"/>
+  <Script file="Guides\Druid\RestorationWowhead.lua"/>
+  <Script file="Guides\Druid\RestorationWoWTBC.lua"/>
+  <Script file="Guides\Druid\FeralTankWowhead.lua"/>
+  <Script file="Guides\Druid\FeralTankWoWTBC.lua"/>
+  <Script file="Guides\Paladin\RetributionWowhead.lua"/>
+  <Script file="Guides\Paladin\RetributionWoWTBC.lua"/>
+  <Script file="Guides\Paladin\ProtectionWowhead.lua"/>
+  <Script file="Guides\Paladin\ProtectionWoWTBC.lua"/>
+  <Script file="Guides\Paladin\HolyWowhead.lua"/>
+  <Script file="Guides\Paladin\HolyWoWTBC.lua"/>
+  <Script file="BiS.lua"/>
+</Ui>

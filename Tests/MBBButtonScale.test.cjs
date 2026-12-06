@@ -68,7 +68,7 @@ try {
     end
     function near(actual, expected) assert(math.abs(actual - expected) < 0.000001) end
   `, "mocks");
-  const file = path.resolve(__dirname, "..", "Modules", "MBBButtonScale.lua");
+  const file = path.resolve(__dirname, "..", "Modules", "Interface", "MBBButtonScale.lua");
   execute(fs.readFileSync(file, "utf8"), file, true);
   execute(`
     local slider = Module.options.args.scale

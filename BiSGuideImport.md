@@ -116,16 +116,17 @@ Examples from Balance:
 
 ### 3. Add a guide pack
 
-Use [the Balance Wowhead data](Modules/BalanceDruidBiSData.lua) and
-[the WoWTBC.gg data](Modules/BalanceDruidBiSWoWTBC.lua) as examples. Register a
-stable `class-spec` key in `addonTable.BiSGuides`, such as `paladin-retribution`.
+Keep guide data under `Modules/BiS/Guides/<Class>/`, with one file per spec
+and source. Use [BalanceWowhead.lua](Modules/BiS/Guides/Druid/BalanceWowhead.lua)
+and [BalanceWoWTBC.lua](Modules/BiS/Guides/Druid/BalanceWoWTBC.lua) as examples.
+Register a stable `class-spec` key in `addonTable.BiSGuides`, such as `paladin-retribution`.
 Set `class` to the `UnitClass` token (`PALADIN`), `className` to the displayed
 class, and `spec` to the displayed spec. Use `rangedSlot = "Idols"` or
 `"Relics"` when that spec's WoWTBC.gg `ranged` placement is not a ranged weapon;
 the default label is `Ranged`. Use `weaponSlot = "Weapons"` when both sources
 rank one- and two-handed weapons together and the pack preserves that grouping.
-Add the data file(s) in
-[`Modules.xml`](Modules/Modules.xml) after `BiSGuides.lua` and before `BiS.lua`.
+Add the data file(s) in [BiS.xml](Modules/BiS/BiS.xml) after `BiSGuides.lua`
+and before `BiS.lua`.
 Load the file that creates the pack before a second file that adds to it.
 
 - **`wowhead`:** `guide`, optional `author`, `updated`, `patch`, and ordered
@@ -133,7 +134,7 @@ Load the file that creates the pack before a second file that adds to it.
   `{rank, originalSource, items, companion = {id, name}}` (omit `companion`
   if absent). Each item is `{id, name, faction = ..., source = ..., suffix = ...}`
   with optional named fields. Use the supported slot labels in `INVENTORY_SLOTS`
-  in [`BiS.lua`](Modules/BiS.lua), not raw page headings. Optional `reals[id]`
+  in [`BiS.lua`](Modules/BiS/BiS.lua), not raw page headings. Optional `reals[id]`
   is a number. Optional `acquisition[id]` is `{title, instructions, detail}`
   using named fields: short type/location, plain card summary, and full route.
   Use `addonTable.BiSHighlight("quest" | "item" | "key", text)` for gold

@@ -55,7 +55,7 @@ try {
       return f
     end
   `, "mocks");
-  const file = path.resolve(__dirname, "..", "Modules", "QuestieTrackerHover.lua");
+  const file = path.resolve(__dirname, "..", "Modules", "Interface", "QuestieTrackerHover.lua");
   execute(fs.readFileSync(file, "utf8"), file, true);
   execute(`
     Module:OnEnable()

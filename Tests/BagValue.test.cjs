@@ -149,7 +149,7 @@ function run(name, test) {
     file(["Auctionator", "Source", "Utilities", "IsBound.lua"]);
     file(["Auctionator", "Source", "Utilities", "IsVendorable.lua"]);
     file(["Auctionator", "Source", "Utilities", "CreatePaddedMoneyString.lua"]);
-    file(["FictiveFixesForever", "Modules", "BagValue.lua"], "namespace");
+    file(["FictiveFixesForever", "Modules", "Economy", "BagValue.lua"], "namespace");
     execute(test, name);
     console.log(`PASS: ${name}`);
   } finally {

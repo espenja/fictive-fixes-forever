@@ -62,9 +62,10 @@ Reminders
 Under /fff > Modules > Reminders, choose Find Herbs, Find Minerals (Mining),
 or Off. The gathering reminder appears when your selected tracker is available
 but turned off. Below level 60, a separate reminder appears outside combat
-when the sleeping bag's Well Rested buff is missing. There's also a reminder to eat bonus XP food
-below level 60 if you have usable food in your bags and no XP-granting Well Fed
-buff. It reads English tooltips and shows the food's kill XP bonus and duration.
+if you carry a Cozy Sleeping Bag and its Well Rested buff is missing. A bag
+stored in the bank does not count. The bonus XP food reminder appears below
+level 60 if you carry usable food and lack an XP-granting Well Fed buff. It
+reads English tooltips and shows the food's kill XP bonus and duration.
 Bags are checked as their contents change, even while closed.
 Buff reminders pause while the client restricts aura data and resume when it
 becomes readable. Gathering tracking reminders stay active.
@@ -241,10 +242,18 @@ header to choose among installed guides. The picker groups specs by class
 and highlights the guide you are browsing. Choosing a guide for your own
 class saves that spec for this character and tracks its gear. Browsing another
 class leaves your tracked gear unchanged. The header shows what is tracked.
+Drag the bottom-right corner to resize the Best in Slot window. Its size is
+saved per character.
 Use − and + beside Content scale in the footer to adjust the contents from
 80% to 120% without resizing either window.
 Click the percentage to reset to 100%. The setting also applies to How to Get
 It and is saved per character.
+
+Click Export IDs in the header to get one comma-separated line for the
+class/spec you are browsing, including alternatives from all its guides.
+The full list is selected: press Ctrl+C. In Baganator's category editor,
+paste beside Add IDs and click Add IDs. Baganator moves matching IDs that
+were manually assigned to another category into the selected category.
 
 Click a gear slot on the left. All guides keeps Wowhead's order and ranks
 first, then adds WoWTBC.gg's Pre-Raid and Realistic picks. Choose Wowhead,
@@ -337,8 +346,11 @@ BiSGuideImport.md for the source evidence, audits, and import procedure.
 
 Adding a feature
 ----------------
-Create one Lua file per feature under Modules and add a Script entry for it to
-Modules\Modules.xml. Paths in that XML file are relative to the Modules folder.
+Put new feature files in the matching folder under Modules: Economy (prices,
+bags, and shopping), Interface (display tweaks), or Leveling (tracking, buff
+reminders, and quest turn-ins). Add a Script entry in Modules\Modules.xml.
+Best in Slot owns Modules\BiS; new guides go under its Guides folder by class
+and are registered in BiS.xml. Paths are relative to the XML file declaring them.
 Module files load before AceAddon initialization; create modules at file scope.
 Use a unique, stable name for each module.
 
@@ -435,6 +447,12 @@ Manual validation
     For Feral Tank, check Wowhead > Overall BiS > Hands for the Champion roll,
     then switch to Situational Trinkets. Compare WoWTBC Pre-Raid and Realistic
     on Shoulders: Feralheart Pauldrons vs. Golden Mantle of the Dawn.
+    In Feral Tank > 2H Weapons, verify Defensive and Offensive are shown in
+    full. Drag the bottom-right corner in both directions at 120% content
+    scale; check that the list reflows without changing the text size. Reload
+    and check that the window keeps the new size.
+    Click Export IDs for two specs. Copy a list, paste it next to Add IDs
+    in a Baganator category, and confirm that matching gear appears there.
     For Retribution, compare the Soulforge Breastplate in the 6-set build
     with Timbermaw Tunic in the 4-set build. In Relics, compare WoWTBC Pre-Raid
     (Libram of Fervor) with Realistic (Libram of Law for 50 Reals).

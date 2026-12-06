@@ -33,7 +33,14 @@ try {
     }
     catalog = {}
     C_Item = {
-      GetItemInfoInstant = function(id) return id, nil, nil, nil, nil, 0 end,
+      GetItemCount = function(id, includeBank)
+        local count = includeBank and bankedItem == id and 1 or 0
+        for _, item in ipairs(bagItems) do
+          if item == id then count = count + 1 end
+        end
+        return count
+      end,
+      GetItemInfoInstant = function(id) return id, nil, nil, nil, nil, id ~= 211527 and 0 or 15 end,
       GetItemInfo = function(id)
         local item = catalog[id]
         if not item.loading then return item.name, nil, nil, nil, item.level end
@@ -111,12 +118,19 @@ try {
       GetTrackingInfo = function() return mining end,
     }
   `);
-  const moduleSource = fs.readFileSync(path.join(__dirname, "..", "Modules", "GatherTracking.lua"), "utf8");
+  const moduleSource = fs.readFileSync(path.join(__dirname, "..", "Modules", "Leveling", "GatherTracking.lua"), "utf8");
   run(`(function(...)\n${moduleSource}\nend)("FictiveFixesForever", namespace)`);
   run(`
     local rested = "Well Rested is missing (Sleeping Bag)"
     local tracking = "Find Minerals is OFF"
+    local sleepingBag = 211527
     Module:OnEnable()
+    assert(shown() == tracking, "A character without a sleeping bag only gets the tracking reminder")
+    bankedItem = sleepingBag
+    emit("BAG_UPDATE_DELAYED")
+    assert(shown() == tracking, "A sleeping bag in the bank does not count")
+    bankedItem, bagItems = nil, {sleepingBag}
+    emit("BAG_UPDATE_DELAYED")
     assert(shown() == tracking .. "\\n" .. rested, "Both missing reminders appear together")
     buff = true
     emit("UNIT_AURA", "target")
@@ -157,6 +171,13 @@ try {
     assert(not shown())
     options.wellRested.set(nil, true)
     assert(shown() == rested, "Well Rested can run without a gathering reminder")
+    options.xpFood.set(nil, false)
+    bankedItem, bagItems = sleepingBag, {}
+    emit("BAG_UPDATE_DELAYED")
+    assert(not shown(), "Depositing the sleeping bag immediately clears the reminder with XP food reminders disabled")
+    bankedItem, bagItems = nil, {sleepingBag}
+    emit("BAG_UPDATE_DELAYED")
+    assert(shown() == rested, "Taking the bag back restores the reminder without an aura change")
     dead = true
     emit("PLAYER_DEAD")
     assert(not shown())
@@ -182,6 +203,7 @@ try {
     bagItems = {2680, 2680, 2, 3, 4, 5}
     level = 59
     local options = Module.options.args
+    options.xpFood.set(nil, true)
     options.wellRested.set(nil, false)
     C_Secrets = {ShouldAurasBeSecret = function() return aurasSecret end}
     Module.enabled = true

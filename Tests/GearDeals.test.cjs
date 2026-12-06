@@ -215,7 +215,7 @@ try {
     end
   `, "mocks");
   load(path.join(addon, "..", "Auctionator", "Source", "Utilities", "EventBusMixin.lua"));
-  const modulePath = path.join(addon, "Modules", "GearDeals.lua");
+  const modulePath = path.join(addon, "Modules", "Economy", "GearDeals.lua");
   load(modulePath, '"FictiveFixesForever", namespace');
   execute(`
     Module:OnInitialize()

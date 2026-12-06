@@ -2,7 +2,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { lua, lauxlib, lualib, to_luastring, to_jsstring } = require(process.argv[2] || "fengari");
 
-const modulePath = path.resolve(__dirname, "..", "Modules", "CombatNotifications.lua");
+const modulePath = path.resolve(__dirname, "..", "Modules", "Interface", "CombatNotifications.lua");
 const state = lauxlib.luaL_newstate();
 lualib.luaL_openlibs(state);
 
