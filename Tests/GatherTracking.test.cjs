@@ -156,9 +156,9 @@ try {
     inCombat = false
     emit("PLAYER_REGEN_ENABLED")
     assert(shown() == rested, "Recheck the buff on combat exit without waiting for UNIT_AURA")
-    emit("PLAYER_LEVEL_UP", 60)
-    assert(not shown(), "The level-up event clears the warning even before UnitLevel updates")
     level = 60
+    emit("PLAYER_ENTERING_WORLD")
+    assert(not shown(), "Entering the world at level 60 with a sleeping bag shows no Well Rested warning")
     mining.active = false
     emit("UNIT_AURA", "player")
     assert(shown() == tracking, "The level cap does not suppress tracking reminders")
@@ -190,6 +190,8 @@ try {
     assert(not shown(), "Disabling hides the warning and stops aura updates")
   `);
   run(`
+    local rested = "Well Rested is missing (Sleeping Bag)"
+    local sleepingBag = 211527
     local wolf = "Eat Spiced Wolf Meat (+5% kill XP, 15 min)"
     catalog[2680] = {name = "Spiced Wolf Meat", level = 0, loading = true,
       lines = {"Spiced Wolf Meat", "|cff00ff00Use: Restores 59 health over 18 sec. Must remain seated while eating.",
@@ -270,8 +272,23 @@ try {
     assert(not shown())
     options.xpFood.set(nil, true)
     assert(shown() == wolf)
+    bagItems, level, buff = {2680, sleepingBag}, 60, false
+    options.wellRested.set(nil, true)
+    reads = tooltipReads
+    emit("PLAYER_ENTERING_WORLD")
+    assert(not shown() and tooltipReads == reads, "Entering the world at level 60 skips both reminders and the food scan")
+
+    level = 59
+    emit("BAG_UPDATE_DELAYED")
+    assert(shown() == rested .. "\\n" .. wolf, "Both buff reminders can appear below the cap")
+
+    reads = tooltipReads
     emit("PLAYER_LEVEL_UP", 60)
-    assert(not shown(), "XP food reminder stops at level 60")
+    assert(not shown(), "Reaching level 60 immediately clears both buff reminders")
+    emit("UNIT_AURA", "player")
+    assert(not shown(), "An aura refresh cannot bring Well Rested back while UnitLevel still reads 59")
+    emit("BAG_UPDATE_DELAYED")
+    assert(not shown() and tooltipReads == reads, "A bag update cannot bring XP food back or rescan it after level-up")
   `);
   console.log("PASS: gathering, Well Rested, and bonus XP food reminders, including aura restrictions");
 } finally {

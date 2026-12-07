@@ -125,12 +125,15 @@ try {
       emit("MODIFIER_STATE_CHANGED", key, down and 1 or 0)
     end
     function GetQuestID() return questID end
+    level = 59
+    function UnitLevel(unit) assert(unit == "player"); return level end
     function UnitExists(unit) return unit == "npc" and atNPC end
     function IsQuestCompletable() return questCompletable end
     C_UnitAuras = {GetPlayerAuraBySpellID = function(id)
       if id == 429959 and rested and not aurasUnavailable then return {} end
     end}
-    UIErrorsFrame = {AddMessage = function() end}
+    messages = 0
+    UIErrorsFrame = {AddMessage = function() messages = messages + 1 end}
     claims = 0
     function GetQuestReward(choice) claims = claims + 1; return choice end
   `, "quest UI harness");
@@ -249,6 +252,33 @@ try {
     setShift("LSHIFT", false)
     Module:Disable()
   `, "temporary Shift override");
+  execute(`
+    local continue, complete = QuestFrameCompleteButton, QuestFrameCompleteQuestButton
+    local initialClaims, initialMessages = claims, messages
+    atNPC, rested, questCompletable = true, false, true
+    level = 60
+    Module:Enable()
+    questEvent("QUEST_PROGRESS")
+    assert(continue:IsEnabled() and not warningText(), "An already max-level character can continue without the buff")
+    continue:Click()
+    assert(complete:Click(2) == 2 and claims == initialClaims + 1 and messages == initialMessages,
+      "At level 60 quest rewards pass through without a Well Rested warning")
+    Module:Disable()
+
+    level = 59
+    Module:Enable()
+    questEvent("QUEST_COMPLETE")
+    assert(not complete:IsEnabled() and warningText(), "An open turn-in remains guarded below level 60")
+    setShift("LSHIFT", true)
+    emit("PLAYER_LEVEL_UP", 60)
+    assert(complete:IsEnabled() and not warningText(), "Reaching level 60 immediately unlocks the open quest dialog")
+    advance(2)
+    emit("UNIT_AURA", "player")
+    assert(GetQuestReward(3) == 3 and claims == initialClaims + 2 and messages == initialMessages,
+      "Stale level reads and a pending Shift hold cannot warn or block rewards at the cap")
+    setShift("LSHIFT", false)
+    Module:Disable()
+  `, "max-level Well Rested bypass");
   console.log("PASS: Well Rested quest guard, warning panel, direct claims, and two-second Shift override/reset");
 } finally {
   lua.lua_close(state);

@@ -66,7 +66,8 @@ if you carry a Cozy Sleeping Bag and its Well Rested buff is missing. A bag
 stored in the bank does not count. The bonus XP food reminder appears below
 level 60 if you carry usable food and lack an XP-granting Well Fed buff. It
 reads English tooltips and shows the food's kill XP bonus and duration.
-Bags are checked as their contents change, even while closed.
+At level 60, both buff reminders stop; gathering tracking is unaffected.
+Bags are checked as their contents change below level 60, even while closed.
 Buff reminders pause while the client restricts aura data and resume when it
 becomes readable. Gathering tracking reminders stay active.
 Reminders can appear together and are hidden while dead or a ghost.
@@ -78,9 +79,10 @@ Tracking enable setting.
 Well Rested quest turn-ins
 --------------------------
 Off by default. On WoW Forever, enable this per profile under /fff > Modules >
-Well Rested quest turn-ins. At a quest giver, Continue and Complete Quest are
-disabled while the sleeping bag's Well Rested aura is missing or cannot be
-read. A translucent black panel below the quest dialog explains the Well
+Well Rested quest turn-ins. Below level 60, Continue and Complete Quest at
+quest givers are disabled while the sleeping bag's Well Rested aura is
+missing or cannot be read. Level 60 characters can turn in quests without
+the buff. A translucent black panel below the quest dialog explains the Well
 Rested requirement and shows how to unlock the turn-in with Shift. Gaining
 or losing the buff updates an open dialog. This does not change quest
 acceptance, reward selection, or Blizzard's own quest requirements.

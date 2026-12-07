@@ -2,8 +2,9 @@ local _, addonTable = ...
 local Addon = addonTable.Addon
 local Module = Addon:NewModule("WellRestedQuestGuard")
 Module.displayName = "Well Rested quest turn-ins"
-Module.description = "Require Well Rested at NPC turn-ins on WoW Forever. Hold Shift for two seconds in a blocked quest dialog to unlock just that turn-in."
+Module.description = "Require Well Rested at NPC turn-ins below level 60 on WoW Forever. Hold Shift for two seconds in a blocked quest dialog to unlock just that turn-in."
 
+local XP_LEVEL_CAP = 60
 local WELL_RESTED = 429959
 local SHIFT_HOLD_SECONDS = 2
 local disabledButtons = {}
@@ -17,6 +18,7 @@ local function GetOpenNPCQuestID()
 end
 
 local function ShouldBlockTurnIn()
+  if Module.reachedXPLevelCap or UnitLevel("player") >= XP_LEVEL_CAP then return false end
   if Module.overrideQuestID and not Module.shiftTimer and Module.overrideQuestID == GetOpenNPCQuestID() then
     return false
   end
@@ -80,6 +82,13 @@ end
 
 function Module:OnUnitAura(_, unit)
   if unit == "player" then self:UpdateButtons() end
+end
+
+function Module:OnPlayerLevelUp(_, level)
+  if level < XP_LEVEL_CAP then return end
+  self.reachedXPLevelCap = true
+  self:ClearOverride()
+  self:UpdateButtons()
 end
 
 function Module:ClearOverride()
@@ -157,6 +166,7 @@ function Module:OnEnable()
   end
 
   self:RegisterEvent("UNIT_AURA", "OnUnitAura")
+  self:RegisterEvent("PLAYER_LEVEL_UP", "OnPlayerLevelUp")
   self:RegisterEvent("MODIFIER_STATE_CHANGED", "OnShiftChanged")
   self:RegisterEvent("QUEST_TURNED_IN", "OnQuestTurnedIn")
   self:RegisterEvent("PLAYER_REGEN_DISABLED", "UpdateButtons")

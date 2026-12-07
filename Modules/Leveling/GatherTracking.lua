@@ -5,6 +5,7 @@ local Module = Addon:NewModule("FindHerbsWarning")
 Module.displayName = "Reminders"
 Module.description = "Show warnings for missing gathering tracking, Well Rested, and bonus XP food."
 
+local XP_LEVEL_CAP = 60
 local COZY_SLEEPING_BAG = 211527
 local WELL_RESTED = 429959
 local WELL_FED_XP_BOOST = 1243969
@@ -124,8 +125,13 @@ end
 
 function Module:RefreshXPFood(event, newLevel)
   local level = event == "PLAYER_LEVEL_UP" and newLevel or UnitLevel("player")
+  -- The level-up payload can reach the cap before UnitLevel and other events catch up.
+  if event == "PLAYER_LEVEL_UP" and newLevel >= XP_LEVEL_CAP then
+    self.reachedXPLevelCap = true
+  end
   local best, pending
-  if self.hasAuraAPI and Addon.db.char.remindXPFood and level > 0 and level < 60 then
+  if not self.reachedXPLevelCap and level > 0 and level < XP_LEVEL_CAP
+    and self.hasAuraAPI and Addon.db.char.remindXPFood then
     if not self.xpFoodTooltip then
       self.xpFoodTooltip = CreateFrame("GameTooltip", XP_FOOD_TOOLTIP, nil, "GameTooltipTemplate")
     end
@@ -240,7 +246,7 @@ function Module:UpdateWarning(event, newLevel)
   local tracking = self.hasTrackingAPI and spellID and GetTrackingWarning(spellID)
   local level = event == "PLAYER_LEVEL_UP" and newLevel or UnitLevel("player")
   local food = self.xpFood
-  local canCheckBuffs = self.hasAuraAPI and level > 0 and level < 60
+  local canCheckBuffs = not self.reachedXPLevelCap and self.hasAuraAPI and level > 0 and level < XP_LEVEL_CAP
     and (settings.remindWellRested or food)
     and not (self.shouldAurasBeSecret and self.shouldAurasBeSecret())
   -- The aura lookup can return nil in combat even when the buff is active.
