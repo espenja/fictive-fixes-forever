@@ -828,7 +828,12 @@ try {
         function frame:SetText(text)
           self.Text = self.maxLetters and self.maxLetters > 0 and text:sub(1, self.maxLetters) or text
           self.selection = nil
-          self:Fire("OnTextChanged", false)
+          if not self.deferTextChanged then self:Fire("OnTextChanged", false) end
+        end
+        function frame:GetText() return self.Text or "" end
+        function frame:TypeText(text)
+          self.Text = text
+          self:Fire("OnTextChanged", true)
         end
         function frame:SetFocus() self.focused = true; self:Fire("OnEditFocusGained") end
         function frame:ClearFocus() self.focused, self.selection = false, nil end
@@ -1152,9 +1157,11 @@ try {
   const manifest = fs.readFileSync(path.join(addon, bisDir, "BiS.xml"), "utf8");
   const scripts = Array.from(manifest.matchAll(/<Script\s+file="([^"]+)"\s*\/>/g),
     ([, file]) => `${bisDir}/${file.replaceAll("\\", "/")}`);
-  // Load the module last so it indexes the test-only packs as well.
-  const bisModule = scripts.pop();
-  for (const script of scripts) load(script);
+  const runtimeStart = scripts.indexOf(`${bisDir}/Catalog.lua`);
+  assert(runtimeStart > 0, "Load the guide files before the BiS runtime");
+  for (const script of scripts.slice(0, runtimeStart)) load(script);
+  const runtime = scripts.slice(runtimeStart);
+  const loadBiS = () => { for (const script of runtime) load(script); };
   execute(`
     addonTable.BiSGuides["shaman-enhancement"] = {
       class = "SHAMAN", className = "Shaman", spec = "Enhancement",
@@ -1168,7 +1175,7 @@ try {
       },
     }
   `, "register alternate guide fixtures");
-  load(bisModule);
+  loadBiS();
   load("Core/Options.lua");
   execute(`
     local function has(text, value) return text:find(value, 1, true) end
@@ -1896,6 +1903,49 @@ try {
       assert(not popup:IsShown() and not box.focused and window:IsShown(), "Escape closes only the export and clears focus")
       assert(pressAction(window, "All guides"))
     end
+    do
+      assert(pressAction(window, "Wowhead"))
+      local search = Module.searchBox
+      search:SetFocus()
+      search:TypeText("  eArTh wArDeR's  ")
+      assert(Module.heading.Text == "Search results" and row(1).item[1] == 21318 and not row(2):IsShown(),
+        "Case-insensitive search must find cross-slot picks even outside the active source filter")
+      assert(row(1).faction.Text == "Hands" and not Module.equipped:IsShown() and not pressAction(window, "Wowhead"))
+      assert(row(1).guideLabel:IsVisible() and row(1).guideLabel.Text == "Balance Druid")
+      row(1):Fire("OnClick", "LeftButton")
+      assert(details:IsShown() and details.name.Text == "Earth Warder's Gloves" and has(Module.url.Text, "item=21318"),
+        "A search result must open the acquisition route and its item URL")
+      search:TypeText("ironFEATHER")
+      assert(Module.rows[15066] and Module.rows[15067] and Module.rows[252486], "Show all matching slots")
+      search:TypeText("of")
+      local first = row(1).entry
+      assert(has(Module.note.Text, "all installed classes and specs") and pressAction(window, "Next"))
+      assert(row(1).entry ~= first and has(Module.searchPaging.label.Text, "Page 2 /"), "Show the next page of a broad search")
+      assert(pressAction(window, "Previous") and row(1).entry == first, "Return to the first page without dropping matches")
+      search:TypeText("%")
+      assert(Module.empty:IsShown() and not row(1):IsShown(), "Treat Lua pattern characters literally and clear old results")
+      search:Fire("OnEscapePressed")
+      assert(not search.focused and window:IsShown() and Module.heading.Text == "Head"
+        and Module.viewButtons.wowhead.marker:IsShown(), "Escape restores the selected slot and guide filter")
+      assert(not row(1).guideLabel:IsShown() and not Module.searchPaging:IsShown(), "Reused cards must return to the slot layout")
+      assert(pressAction(window, "×") and not window:IsShown())
+      chats.fffbis(" 280072 ")
+      assert(window:IsShown() and row(1).item[1] == 280072 and not row(2):IsShown(),
+        "A numeric query opens the window and finds a realistic-only item by exact ID")
+      assert(pressAction(window, "Clear") and Module.heading.Text == "Head")
+      chats.fffbis(MakeLink(10250, "Master's Hat of the Owl"))
+      assert(Module.empty:IsShown(), "A linked drop with the wrong random roll is not a match")
+      local drop = MakeLink(10250, "Master's Hat of Magic"):gsub("item:10250", "item:10250:0:0")
+      chats.fffbis(drop)
+      assert(row(1).item[1] == 10250 and not row(2):IsShown(), "Search the actual item link, including its random roll")
+      search:TypeText((drop:gsub("|", "||")))
+      assert(row(1).item[1] == 10250 and not row(2):IsShown(), "Escaped edit box delimiters preserve the item's roll")
+      search:TypeText((MakeLink(10250, "Master's Hat of the Owl"):gsub("|", "||")))
+      assert(Module.empty:IsShown() and not row(1):IsShown(), "An escaped link must not match the wrong roll")
+      pick("Head")
+      assert(search:GetText() == "" and Module.heading.Text == "Head" and Module.viewButtons.wowhead.marker:IsShown())
+      assert(pressAction(window, "All guides"))
+    end
     local realisticOnly = assert(Module.rows[280072])
     expectGuideBadges(realisticOnly, "WoWTBC Realistic #9: Alt")
     realisticOnly:Fire("OnClick", "LeftButton")
@@ -2080,6 +2130,16 @@ try {
     end
     for _ = 1, 5 do assert(pressAction(window, "+")) end
     checkScale(1.2)
+    do
+      local box = Module.searchBox
+      local scale = box:GetEffectiveScale() / window:GetEffectiveScale()
+      local x, y, w = box.parent:GetRect()
+      local left, _, width = window:GetRect()
+      assert(y > Module.url:GetTop() and x * scale > left and (x + w) * scale < left + width,
+        "Search must fit above the URL at 120% content scale")
+      local firstScaleButton = assert(findAction(window, "−"))
+      assert(x + w < firstScaleButton:GetLeft(), "Keep the search clear of footer scale controls")
+    end
     expectAlignedItem(row(1))
     assert(Module.scroll:GetValue() == listOffset and details.scroll:GetValue() == routeOffset,
       "Scaling up must preserve scroll offsets when both remain in range")
@@ -2121,6 +2181,8 @@ try {
     assert(row(7):IsVisible(), "Scaling down should show more rows without resizing the window")
     assert(pressAction(window, "80%"), "The scale percentage should be a reset button")
     checkScale(1)
+    chats.fffbis("ironfeather")
+    Module.searchBox:SetFocus()
     local closingExport, closingBox = checkExport("druid-balance")
     row(1):Fire("OnEnter")
     assert(pressAction(window, "Class / Spec"))
@@ -2130,6 +2192,8 @@ try {
     assert(not details:IsShown(), "Closing the main window must dismiss the pop-out")
     UIParent:SetSize(800, 580)
     chats.fffbis()
+    assert(Module.searchBox:GetText() == "" and not Module.searchBox.focused and Module.heading.Text == "2H Weapons",
+      "Closing clears the search and reopening returns to the selected slot")
     assert(window:GetWidth() * window.Scale <= UIParent:GetWidth() and window:GetHeight() * window.Scale <= UIParent:GetHeight())
     assert(not details:IsShown(), "Reopening the main window must not show the previous item")
     expectCompactCardBadges(row(1))
@@ -2382,6 +2446,33 @@ try {
       assert(Module.tracking.Text == "Tracking: Feral Tank Druid")
       assert(pressAction(window, "Wowhead link") and has(Module.url.Text, "/feral/bis-gear-tank"))
       assert(pressAction(window, "WoWTBC.gg link") and has(Module.url.Text, "/feral-tank-druid/"))
+      do
+        pick("2H Weapons")
+        assert(row(1):IsShown() and row(1).item[1] == 9449)
+        local search = Module.searchBox
+        local unlisted = "|cnIQ2:|Hitem:8271:0:0:0:0:0:0:0|h[Ebonhold Leggings]|h|r"
+        search.deferTextChanged = true
+        chats.fffbis(unlisted)
+        assert(Module.heading.Text == "Search results" and Module.empty:IsShown() and not row(1):IsShown(),
+          "An unlisted shift-clicked drop must replace the previous slot's cards before the edit box callback")
+        search:Fire("OnTextChanged", false)
+        assert(Module.empty:IsShown() and not row(1):IsShown())
+        chats.fffbis(MakeLink(9449, "Manual Crowd Pummeler"))
+        assert(row(1):IsShown() and row(1).item[1] == 9449 and row(1).guideLabel.Text == "Feral Tank Druid"
+          and row(2):IsShown() and row(2).item[1] == 9449 and row(2).guideLabel.Text == "Retribution Paladin"
+          and not row(3):IsShown(), "A linked drop must show separate cards for every class and spec that recommends it")
+        expectGuideBadges(row(2), "Wowhead #16: Optional")
+        local card = row(2)
+        assert(card.guideLabel:IsVisible() and card.guideLabel:GetStringWidth() <= card.guideLabel:GetWidth()
+          and card.guideLabel:GetTop() < card.name:GetBottom() and card.guideLabel:GetBottom() > card.faction:GetTop(),
+          "The class/spec label must fit on its own line between the item and slot labels")
+        row(2):Fire("OnClick", "LeftButton")
+        assert(has(details.body.Text, "Retribution Paladin") and has(details.body.Text, "9-60 Battery Pack")
+          and Module.tracking.Text == "Tracking: Feral Tank Druid", "Show the result's own route without changing tracking")
+        assert(pressAction(window, "Clear") and Module.heading.Text == "2H Weapons")
+        search.deferTextChanged = nil
+        search:Fire("OnTextChanged", false)
+      end
       assert(pressAction(window, "Wowhead"))
       pick("2H Weapons")
       local function expectRankFits(card)
@@ -2579,8 +2670,16 @@ try {
     row(5):Fire("OnClick", "LeftButton")
     assert(has(details.source.Text, "Raid-gated") and has(details.body.Text, "Onyxia and Ragnaros"))
     local holyExport, holyBox = checkExport("paladin-holy")
+    chats.fffbis("fixture sword")
+    assert(Module.heading.Text == "Search results" and row(1).item[1] == 13964 and row(2).item[1] == 13964
+      and row(1).faction.Text == "1H Weapons" and row(2).faction.Text == "Offhands"
+      and row(1).guideLabel.Text == "Enhancement Shaman" and row(2).guideLabel.Text == "Enhancement Shaman"
+      and not row(3):IsShown(), "Search a one-source guide from another class and keep its slot placements separate")
     chooseGuide("Enhancement")
     assert(not holyExport:IsShown() and not holyBox.focused, "Switching specs must dismiss the previous export")
+    assert(Module.heading.Text == "Search results" and row(1).guideLabel.Text == "Enhancement Shaman"
+      and row(2).guideLabel.Text == "Enhancement Shaman", "Changing the browsed guide does not change search scope")
+    assert(pressAction(window, "Clear"))
     local export, exportBox = checkExport("shaman-enhancement")
     assert(exportBox.Text == "13964,226773" and pressAction(export, "Close") and not export:IsShown())
     assert(Module.url.Text == "https://example.test/enhancement" and pressAction(window, "WoWTBC.gg link"))
@@ -2690,7 +2789,7 @@ try {
   `, "Best in Slot behaviors");
   const reload = () => {
     execute("Module:OnDisable()", "close previous module before simulated reload");
-    load(bisModule);
+    loadBiS();
     execute(`
       Module:OnEnable()
       chats.fffbis()
@@ -2763,7 +2862,7 @@ try {
     assert(RouteScreenRect() ~= x, "Docking must persist after reload")
   `, "reopen the docked route after reload");
   execute('Module:OnDisable(); playerClass = "DRUID"', "reload on the character with the saved guide");
-  load(bisModule);
+  loadBiS();
   execute(`
     Module:OnEnable()
     chats.fffbis()

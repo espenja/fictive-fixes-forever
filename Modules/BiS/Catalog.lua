@@ -1,0 +1,231 @@
+local _, addonTable = ...
+local highlight = addonTable.BiSHighlight
+local packs, catalogs = {}, {}
+for key in pairs(addonTable.BiSGuides) do packs[#packs + 1] = key end
+table.sort(packs)
+
+local WOWTBC_COLOR = {0.50, 0.79, 1}
+local GUIDE_BADGES = {
+  {key = "wowhead", name = "Wowhead", color = {1, 0.59, 0.56}},
+  {key = "wowtbcRank", name = "WoWTBC.gg Pre-Raid", short = "WoWTBC Pre-Raid", color = WOWTBC_COLOR},
+  {key = "realisticRank", name = "WoWTBC.gg Realistic", short = "WoWTBC Realistic", color = WOWTBC_COLOR},
+}
+local SPLIT_SLOTS = {Rings = "Ring", Trinkets = "Trinket"}
+
+local function HasSuffix(name, suffix)
+  if not name then return false end
+  if type(suffix) == "string" then return name:find(suffix, -#suffix, true) ~= nil end
+  for _, roll in ipairs(suffix) do
+    if name:find(roll, -#roll, true) then return true end
+  end
+  return false
+end
+
+local function SuffixLabel(suffix)
+  return (type(suffix) == "string" and suffix or table.concat(suffix, ",")):sub(2)
+end
+
+local function LinkName(link)
+  return link:match("|h%[(.-)%]|h")
+end
+
+local WOWTBC_SLOTS = {
+  head = "Head", neck = "Neck", shoulder = "Shoulders", back = "Back", chest = "Chest",
+  wrist = "Wrists", hands = "Hands", waist = "Waist", legs = "Legs", feet = "Feet",
+  ["finger 1"] = "Rings", ["finger 2"] = "Rings", ["trinket 1"] = "Trinkets", ["trinket 2"] = "Trinkets",
+  ["off hand"] = "Offhands",
+}
+
+local function BuildCatalog(pack)
+  local data, wowtbc = pack.wowhead, pack.wowtbc
+  local sets = data and data.sets
+  local guideName = pack.spec .. " " .. pack.className
+  local slots, bySlot, items, guideViews = {}, {}, {}, {all = true}
+  local function GetSlot(label)
+    local slot = bySlot[label]
+    if not slot then
+      slot = {label = label, all = {}, wowhead = {}, wowtbcRank = {{}, {}}, realisticRank = {{}, {}}, byItem = {}}
+      if sets then slot.wowheadSets = {} end
+      slots[#slots + 1], bySlot[label] = slot, slot
+    end
+    return slot
+  end
+  local function AddEntry(slot, item)
+    local id = item[1]
+    local entry = {slot = slot.label, item = item, suffix = item.suffix, order = {}, guideName = guideName}
+    local list = slot.all
+    list[#list + 1] = entry
+    slot.byItem[id] = entry
+    -- For items usable in multiple slots, badges use the first listed placement.
+    if not items[id] then items[id] = entry end
+    return entry
+  end
+
+  if data then
+    guideViews.wowhead = true
+    for _, source in ipairs(data.slots) do
+      local slot = GetSlot(source.label)
+      slot.note = source.note
+      for position, row in ipairs(source.rows) do
+        for _, item in ipairs(row[3]) do
+          local primary = slot.byItem[item[1]]
+          local entry
+          if primary and primary.suffix == item.suffix then
+            -- A guide can give one item several ranks. Keep each row in
+            -- Wowhead, but only the first in All guides and tracking.
+            entry = {slot = slot.label, item = item, suffix = item.suffix, order = {}, repeated = true}
+            if not primary.wowheadRepeats then primary.wowheadRepeats = {} end
+            primary.wowheadRepeats[#primary.wowheadRepeats + 1] = entry
+          else
+            entry = AddEntry(slot, item)
+          end
+          entry.wowhead, entry.companion = row[1], row.companion
+          entry.order.wowhead = position
+          slot.wowhead[#slot.wowhead + 1] = entry
+          entry.wowheadSource = item.source or row[2]
+        end
+      end
+    end
+    if sets then
+      for setIndex, set in ipairs(sets) do
+        for _, pick in ipairs(set.picks) do
+          local slot, item = GetSlot(pick[2]), pick[3]
+          local entry = slot.byItem[item[1]] or AddEntry(slot, item)
+          entry.wowheadSource = entry.wowheadSource or pick[4]
+          entry.wowheadUnranked = entry.wowheadUnranked or set.contextLabel or "Set pick"
+          local entries = slot.wowheadSets[setIndex]
+          if not entries then entries = {}; slot.wowheadSets[setIndex] = entries end
+          entries[#entries + 1] = {entry = entry, item = item, position = pick[1], source = pick[4], contextLabel = set.contextLabel}
+        end
+      end
+    end
+  end
+
+  if wowtbc then
+    for mode = 1, 2 do
+      local list = wowtbc.lists[mode]
+      local rankKey = mode == 1 and "wowtbcRank" or "realisticRank"
+      if list then guideViews[rankKey] = true end
+      for _, placement in ipairs(list or {}) do
+        local position = placement[1]
+        local lane = position:sub(-2) == " 2" and 2 or 1
+        local label = position == "ranged" and (pack.rangedSlot or "Ranged") or WOWTBC_SLOTS[position]
+        if position == "weapon" or position == "main hand" then label = pack.weaponSlot end
+        if not label and position ~= "weapon" and position ~= "main hand" then
+          error("Unknown WoWTBC.gg placement: " .. position)
+        end
+        for index = 2, #placement do
+          local id = placement[index]
+          local info = wowtbc.items[id]
+          local slot = GetSlot(label or (info.twoHanded and "2H Weapons" or "1H Weapons"))
+          if position == "weapon" and not label then slot[rankKey].combinedWeapon = true end
+          local entry = slot.byItem[id] or AddEntry(slot, {id, info[1], faction = info.faction, suffix = info.suffix})
+          entry.wowtbc = info
+          local entries = slot[rankKey][lane]
+          entries[#entries + 1] = entry
+          local order = entry.order[rankKey]
+          if not order then order = {}; entry.order[rankKey] = order end
+          order[lane] = index - 1
+          if index == 2 or not entry[rankKey] then entry[rankKey] = index == 2 and "BiS" or "Alternative" end
+        end
+      end
+    end
+  end
+
+  local function CompleteEntry(entry)
+    local guides = {}
+    entry.badgeLabels = {}
+    for index, guide in ipairs(GUIDE_BADGES) do
+      local rank = entry[guide.key] or (guide.key == "wowhead" and entry.wowheadUnranked)
+      if rank then
+        guides[#guides + 1] = guide.name .. ": " .. rank
+        local order = entry.order[guide.key]
+        if SPLIT_SLOTS[entry.slot] and guide.key ~= "wowhead" then
+          order = (order[1] or "–") .. "/" .. (order[2] or "–")
+        elseif guide.key ~= "wowhead" then
+          order = order[1]
+        end
+        local label = rank == "Alternative" and "Alt" or rank == "Alternative BiS" and "Alt BiS" or rank
+        entry.badgeLabels[index] = (guide.short or guide.name) .. (order and (" #" .. order) or "") .. ": " .. label
+      end
+    end
+    entry.guides = table.concat(guides, "  ·  ")
+    entry.rank = entry.wowhead or entry.wowheadUnranked
+      or ((entry.wowtbcRank == "BiS" or entry.realisticRank == "BiS") and "BiS" or "Alt")
+    local id = entry.item[1]
+    entry.price = data and data.reals and data.reals[id]
+    entry.acquisition = data and data.acquisition and data.acquisition[id]
+    if not entry.acquisition and entry.wowheadSource then
+      local source = entry.wowheadSource
+      entry.acquisition = {title = "Wowhead source", instructions = source, detail = highlight("key", source)}
+    end
+    local info = entry.wowtbc
+    if info then
+      local requirement = info.requirement and ("\nRequires " .. info.requirement .. ".") or ""
+      entry.wowtbcSource = info[2] .. (info[3] and ("  ·  " .. info[3]) or "") .. requirement
+      if not entry.acquisition then
+        entry.acquisition = {
+          title = info[3] or "Acquisition",
+          instructions = info[2] .. requirement,
+          detail = highlight(info[3] and info[3]:match("^Quest") and "quest" or "key", info[2]) .. requirement,
+        }
+      end
+    end
+  end
+  for _, slot in ipairs(slots) do
+    slot.byItem = nil
+    for _, entry in ipairs(slot.all) do
+      CompleteEntry(entry)
+      if entry.wowheadRepeats then
+        for _, repeated in ipairs(entry.wowheadRepeats) do
+          repeated.wowtbc = entry.wowtbc
+          repeated.wowtbcRank, repeated.realisticRank = entry.wowtbcRank, entry.realisticRank
+          repeated.order.wowtbcRank, repeated.order.realisticRank = entry.order.wowtbcRank, entry.order.realisticRank
+          CompleteEntry(repeated)
+        end
+      end
+    end
+  end
+  return {slots = slots, items = items, guideViews = guideViews, pack = pack, name = guideName}
+end
+
+local function GetCatalog(key)
+  if not catalogs[key] then catalogs[key] = BuildCatalog(addonTable.BiSGuides[key]) end
+  return catalogs[key]
+end
+
+local function MatchesItemRoll(badge, link)
+  return not badge.suffix or (link and HasSuffix(LinkName(link), badge.suffix))
+end
+
+local function FindItems(query, results)
+  wipe(results)
+  local linkID = query:match("|Hitem:(%d+)[:|]")
+  local id = tonumber(linkID or query:match("^%d+$"))
+  -- An edit box can return escaped hyperlink delimiters.
+  local linkName = linkID and (LinkName(query) or LinkName((query:gsub("||", "|"))))
+  local name = not id and query:lower()
+  for _, key in ipairs(packs) do
+    local catalog = GetCatalog(key)
+    if not id or catalog.items[id] then
+      for _, slot in ipairs(catalog.slots) do
+        for _, entry in ipairs(slot.all) do
+          if (id and entry.item[1] == id and (not linkID or not entry.suffix or HasSuffix(linkName, entry.suffix)))
+            or (name and entry.item[2]:lower():find(name, 1, true)) then
+            results[#results + 1] = entry
+          end
+        end
+      end
+    end
+  end
+end
+
+-- Private dependencies shared by the BiS module files.
+addonTable.BiS = {
+  Catalog = {
+    packs = packs, GetCatalog = GetCatalog,
+    FindItems = FindItems,
+    GUIDE_BADGES = GUIDE_BADGES, SPLIT_SLOTS = SPLIT_SLOTS,
+    HasSuffix = HasSuffix, SuffixLabel = SuffixLabel, LinkName = LinkName, MatchesItemRoll = MatchesItemRoll,
+  },
+}

@@ -249,6 +249,19 @@ Use − and + beside Content scale in the footer to adjust the contents from
 Click the percentage to reset to 100%. The setting also applies to How to Get
 It and is saved per character.
 
+Use Search in the footer to look up a drop by partial item name, item ID, or
+WoW item link. Search includes every slot and source across all installed
+classes and specs, regardless of the guide you are browsing. Each card shows
+the spec, class, and gear slot. Items recommended by multiple specs appear
+separately with their own ranks and sources. Use Previous and Next above the
+list for broad searches. Click a result for How to Get It. Clear the search
+with Escape in the field or the Clear button, or click a gear slot to return
+to browsing. Searching does not change which spec you track.
+For a quick lookup from chat, type /fffbis followed by a name or ID, or type
+/fffbis and a space, then Shift-click the drop into chat before pressing Enter.
+Item links respect the guide's listed random rolls; an item ID finds all
+listed rolls for that item.
+
 Click Export IDs in the header to get one comma-separated line for the
 class/spec you are browsing, including alternatives from all its guides.
 The full list is selected: press Ctrl+C. In Baganator's category editor,
@@ -453,6 +466,11 @@ Manual validation
     and check that the window keeps the new size.
     Click Export IDs for two specs. Copy a list, paste it next to Add IDs
     in a Baganator category, and confirm that matching gear appears there.
+    From Balance Druid, search for Spellweaver's Turban. Check for cards
+    labeled Balance Druid and Retribution Paladin, and open each route.
+    Clear it and confirm the previous slot and source filter are restored.
+    In Feral Tank, Shift-click Ebonhold Leggings into /fffbis and confirm
+    that the old cards disappear and the search reports no matches.
     For Retribution, compare the Soulforge Breastplate in the 6-set build
     with Timbermaw Tunic in the 4-set build. In Relics, compare WoWTBC Pre-Raid
     (Libram of Fervor) with Realistic (Libram of Law for 50 Reals).

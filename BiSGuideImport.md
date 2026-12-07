@@ -126,7 +126,7 @@ class, and `spec` to the displayed spec. Use `rangedSlot = "Idols"` or
 the default label is `Ranged`. Use `weaponSlot = "Weapons"` when both sources
 rank one- and two-handed weapons together and the pack preserves that grouping.
 Add the data file(s) in [BiS.xml](Modules/BiS/BiS.xml) after `BiSGuides.lua`
-and before `BiS.lua`.
+and before `Catalog.lua`, which indexes the registered packs.
 Load the file that creates the pack before a second file that adds to it.
 
 - **`wowhead`:** `guide`, optional `author`, `updated`, `patch`, and ordered
@@ -134,7 +134,7 @@ Load the file that creates the pack before a second file that adds to it.
   `{rank, originalSource, items, companion = {id, name}}` (omit `companion`
   if absent). Each item is `{id, name, faction = ..., source = ..., suffix = ...}`
   with optional named fields. Use the supported slot labels in `INVENTORY_SLOTS`
-  in [`BiS.lua`](Modules/BiS/BiS.lua), not raw page headings. Optional `reals[id]`
+  in [`ItemList.lua`](Modules/BiS/ItemList.lua), not raw page headings. Optional `reals[id]`
   is a number. Optional `acquisition[id]` is `{title, instructions, detail}`
   using named fields: short type/location, plain card summary, and full route.
   Use `addonTable.BiSHighlight("quest" | "item" | "key", text)` for gold
@@ -151,7 +151,7 @@ Load the file that creates the pack before a second file that adds to it.
   `lists[1]` for Pre-Raid, `lists[2]` for Realistic. Each list contains ordered
   arrays `{publishedPlacement, firstID, alternativeID, ...}`. Omit a list if
   it isn't published. Check that the first entry really is the primary pick
-  before encoding a placement and that the placement is mapped by `BiS.lua`.
+  before encoding a placement and that it is mapped by [`Catalog.lua`](Modules/BiS/Catalog.lua).
 - Match by slot and item ID when comparing sources. Check overlaps for differing
   factions, rolls, or conflicting sources before merging. The UI lists an
   overlapping pick once per slot and keeps each guide's own badge and order.

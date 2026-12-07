@@ -14,5 +14,13 @@
   <Script file="Guides\Paladin\ProtectionWoWTBC.lua"/>
   <Script file="Guides\Paladin\HolyWowhead.lua"/>
   <Script file="Guides\Paladin\HolyWoWTBC.lua"/>
+  <Script file="Catalog.lua"/>
+  <Script file="Widgets.lua"/>
   <Script file="BiS.lua"/>
+  <Script file="BagTracking.lua"/>
+  <Script file="QuestAndLoot.lua"/>
+  <Script file="ItemTooltip.lua"/>
+  <Script file="Details.lua"/>
+  <Script file="ItemList.lua"/>
+  <Script file="Window.lua"/>
 </Ui>
