@@ -123,6 +123,7 @@ try {
       function widget:SetLabel(label) self.label = label end
       widget.SetDisabled = widget.SetDisabled or function(self, disabled) self.disabled = disabled end
       function widget:SetList(values, order) self.values, self.order, self.checked = values, order, {} end
+      function widget:SetValue(value) self.value = value end
       function widget:SetUserData(key, value) self.userData[key] = value end
       function widget:GetUserData(key) return self.userData[key] end
       function widget:SetMultiselect(enabled) self.multiselect = enabled end
@@ -216,6 +217,12 @@ try {
   `, "mocks");
   load(path.join(addon, "..", "Auctionator", "Source", "Utilities", "EventBusMixin.lua"));
   const modulePath = path.join(addon, "Modules", "Economy", "GearDeals.lua");
+  const bis = path.join(addon, "Modules", "BiS");
+  const manifest = fs.readFileSync(path.join(bis, "BiS.xml"), "utf8");
+  for (const [, script] of manifest.matchAll(/<Script file="([^"]+)"/g)) {
+    load(path.join(bis, ...script.split("\\")), '"FictiveFixesForever", namespace');
+    if (script === "Catalog.lua") break;
+  }
   load(modulePath, '"FictiveFixesForever", namespace');
   execute(`
     Module:OnInitialize()
@@ -595,7 +602,74 @@ try {
     assert(not Module.window and not _G[alias], "Normal Escape closes the reopened window")
     assert(otherClosed, "Closing Gear Deals does not skip another registered window")
   `, "Escape closes Gear Deals through the normal lifecycle without leaking pooled widgets");
-  console.log("PASS: Gear Deals scan formats, filters and pricing, shopping list, Escape, and no auction actions");
+  execute(`
+    local bus, source = Auctionator.EventBus, {}
+    bus:RegisterSource(source, "BiS scan")
+    local hat = item(10250, "Master's Hat", 4, "INVTYPE_HEAD", 60, 100)
+    local gloves = item(10019, "Dreamweave Gloves", 4, "INVTYPE_HAND", 55, 100)
+    local helm = item(12640, "Lionheart Helm", 4, "INVTYPE_HEAD", 60, 100)
+    local magic = "|cff1eff00|Hitem:10250::::::1|h[Master's Hat of Magic]|h|r"
+    local spirit = "|cff1eff00|Hitem:10250::::::2|h[Master's Hat of Spirit]|h|r"
+    catalog[magic], catalog[spirit] = catalog[hat], catalog[hat]
+    catalog[gloves].quality, catalog[helm].quality = 3, 4
+    bus:Fire(source, "complete", {
+      row(magic, 1, 150), row(spirit, 1, 110), row(gloves, 1, 200), row(helm, 1, 300),
+    })
+    Module:Open()
+    local function bisMenu()
+      return assert(findWidget(Module.body, function(widget) return widget.label == "Items in BiS list" end))
+    end
+    local function choose(key)
+      local menu = bisMenu()
+      assert(menu.values[key])
+      menu:SetValue(key)
+      menu.callbacks.OnValueChanged(menu, nil, key)
+    end
+    assert(#Module.results == 4, "The default filter includes gear outside every BiS guide")
+    choose("druid-balance")
+    assert(#Module.results == 2 and Module.results[1].link == magic and Module.results[2].link == gloves,
+      "Match Wowhead and WoWTBC.gg picks, but not the wrong roll or gear for another spec")
+    local rarity = assert(findWidget(Module.body, function(widget) return widget.label == "Item rarity" end))
+    rarity.callbacks.OnValueChanged(rarity, nil, 3, true)
+    click(Module.window, "Search")
+    assert(#Module.results == 1 and Module.results[1].link == gloves, "BiS and rarity filters combine")
+    rarity.callbacks.OnValueChanged(rarity, nil, 3, false)
+    click(Module.window, "Search")
+    click(Module.window, "Shopping list")
+    click(Module.window, "Gear results")
+    assert(bisMenu().value == "druid-balance" and #Module.results == 2, "Keep the selected spec when returning to Gear results")
+    choose("paladin-retribution")
+    assert(#Module.results == 1 and Module.results[1].link == helm, "Changing spec updates the displayed results")
+    choose("all")
+    assert(#Module.results == 4, "Clearing the BiS filter restores unlisted gear")
+
+    local crown = item(252561, "Living Crown", 4, "INVTYPE_HEAD", 60, 100)
+    local waistcord = item(279252, "Elderwild Waistcord", 4, "INVTYPE_WAIST", 60, 100)
+    bus:Fire(source, "complete", {row(crown, 1, 200), row(waistcord, 1, 300)})
+    choose("druid-restoration")
+    assert(#Module.results == 1 and Module.results[1].link == crown,
+      "The pre-raid auction filter must not include Phase 1-only gear")
+    choose("all")
+    assert(#Module.results == 2, "All gear still includes Phase 1 items")
+
+    C_TooltipInfo = nil
+    C_AuctionHouse.GetItemKeyInfo = function(key)
+      if key.itemSuffix == 2 then return {itemName = "Master's Hat of Spirit"} end
+    end
+    local function summary(suffix, price)
+      return {itemKey = {itemID = 10250, itemLevel = 60, itemSuffix = suffix}, minPrice = price}
+    end
+    choose("druid-balance")
+    bus:Fire(source, "full_incremental_scan_complete", {summary(1, 150), summary(2, 110), summary(3, 105)})
+    assert(#Module.results == 0, "Exclude unknown and nonmatching auction rolls even when they are cheaper")
+    C_AuctionHouse.GetItemKeyInfo = function(key)
+      if key.itemSuffix == 1 then return {itemName = "Master's Hat of Magic"} end
+    end
+    click(Module.window, "Search")
+    assert(#Module.results == 1 and Module.results[1].itemKey.itemSuffix == 1 and Module.results[1].buyout == 150,
+      "A summary key can confirm a recommended suffix without an exact listing link")
+  `, "BiS class/spec selector, combined filters, and exact and summary auction rolls");
+  console.log("PASS: Gear Deals scan formats, BiS and other filters, pricing, shopping list, Escape, and no auction actions");
 } finally {
   lua.lua_close(state);
 }

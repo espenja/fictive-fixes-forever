@@ -285,14 +285,14 @@ function Module:ShowSlot(index)
   self.heading:SetText(slot.label)
   local view = self.guideView
   local wowtbc = view == "wowtbcRank" or view == "realisticRank"
-  local sets = view == "wowhead" and self.browseCatalog.pack.wowhead.sets
+  local sets = view == "wowhead" and self.browseCatalog.wowhead.sets
   local setIndex = sets and self.wowheadSet
   self.wowheadSetButton:SetShown(not not sets)
   if setIndex and sets[setIndex].contextLabel and not slot.wowheadSets[setIndex] then
     self.wowheadSet, setIndex = nil, nil
   end
   if sets then self.wowheadSetLabel:SetText(setIndex and sets[setIndex].name or "Slot rankings") end
-  self.note:SetPoint("TOPRIGHT", sets and -138 or 0, -25)
+  self.note:SetPoint("TOPRIGHT", sets and -(self.wowheadSetButton:GetWidth() + 8) or 0, -25)
   local split = wowtbc and SPLIT_SLOTS[slot.label]
   for lane, button in ipairs(self.placementButtons) do
     button:SetShown(not not split)
@@ -380,7 +380,7 @@ local function CreateGuideViews(module, body)
     MenuUtil.CreateContextMenu(owner, function(_, menu)
       local function ChooseSet(index)
         module.wowheadSet = index ~= 0 and index or nil
-        local set = module.browseCatalog.pack.wowhead.sets[index]
+        local set = module.browseCatalog.wowhead.sets[index]
         if set and set.contextLabel then
           local label = set.picks[1][2]
           for slotIndex, slot in ipairs(module.browseCatalog.slots) do
@@ -394,7 +394,7 @@ local function CreateGuideViews(module, body)
       end
       local function IsSetSelected(index) return (module.wowheadSet or 0) == index end
       menu:CreateRadio("Slot rankings", IsSetSelected, ChooseSet, 0)
-      for index, set in ipairs(module.browseCatalog.pack.wowhead.sets) do
+      for index, set in ipairs(module.browseCatalog.wowhead.sets) do
         menu:CreateRadio(set.name, IsSetSelected, ChooseSet, index)
       end
     end)
@@ -492,6 +492,7 @@ end
 
 function Module:UpdateItemList()
   local catalog = self.browseCatalog
+  self.wowheadSetButton:SetWidth(catalog.phase and 172 or 130)
   UpdateSlotButtons(self)
   self:LayoutSlotList()
   local x = 0

@@ -113,8 +113,9 @@ Route("Dungeon drop · Bind on equip", "Blackrock Spire trash or the Auction Hou
 Route("Rare drop · Western Plaguelands", "Scarlet High Clerist, Hearthglen.",
   "Look for the rare " .. Key("Scarlet High Clerist") .. " around Hearthglen in northern Western Plaguelands. This is a rare-spawn drop, not a quest reward.",
   284079)
-Route("Unavailable · Darkmoon Faire", "The Beasts Deck turn-in is disabled.",
-  "The intended route is the " .. Item("Beasts Deck") .. " turn-in at the Darkmoon Faire. Blizzard disabled deck turn-ins; no unlock date was verified. Do not buy cards for this trinket yet.",
+Route("Quest turn-in · Darkmoon Faire", "Turn in the Beasts Deck to Professor Thaddeus Paleo.",
+  "Collect the Ace through Eight of Beasts and combine them into a " .. Item("Beasts Deck") .. ", or buy the completed deck. When the Faire is open, turn it in to "
+  .. Key("Professor Thaddeus Paleo") .. " for " .. Quest("Darkmoon Beast Deck") .. ". Deck turn-ins unlocked with the Phase 1 rollout.",
   19288)
 Route("Source unconfirmed", "Wowhead does not publish an acquisition route for Earthen Sigil.",
   "The guide lists " .. Item("Earthen Sigil") .. " for mana regen, but leaves its source blank. A live Forever source was not verified; plan around a confirmed alternative.",
@@ -308,7 +309,7 @@ addonTable.BiSGuides["druid-restoration"] = {
   class = "DRUID", className = "Druid", spec = "Restoration", rangedSlot = "Idols",
   wowhead = {
     guide = "https://www.wowhead.com/forever/guide/classes/druid/restoration/bis-gear",
-    author = "Frankensteak", updated = "2026-12-01", patch = "1.60.1",
+    author = "Frankensteak", updated = "2026-12-10", ranksUpdated = "2026-12-01", patch = "1.60.1",
     acquisition = acquisition,
     reals = {[272398] = 100, [272407] = 75, [272413] = 75, [272429] = 50, [272438] = 125, [272439] = 125},
     slots = {
@@ -453,7 +454,7 @@ addonTable.BiSGuides["druid-restoration"] = {
         {"Ring 1", "Rings", {22334, "Band of Mending"}, "Zone Drop (Stratholme)"},
         {"Ring 2", "Rings", {272407, "Blessed Band of Light"}, "Pix Xizzix (Stranglethorn Vale):"},
         {"Trinket 1", "Trinkets", {272439, "Serenity Field"}, "Pix Xizzix (Stranglethorn Vale):"},
-        {"Trinket 2", "Trinkets", {18470, "Royal Seal of Eldre'Thalas"}, "The Emerald Dream... (Dire Maul)"},
+        {"Trinket 2", "Trinkets", {19288, "Darkmoon Card: Blue Dragon"}, "Darkmoon Beast Deck"},
         {"Main Hand", "1H Weapons", {13360, "Gift of the Elven Magi"}, "Zone Drop (Stratholme)"},
         {"Off Hand", "Offhands", {19312, "Lei of the Lifegiver"}, "Stormpike Guard: Requires Exalted,"},
         {"Ranged", "Idols", {272429, "Idol of Synthesis"}, "Pix Xizzix (Stranglethorn Vale):"},
@@ -472,7 +473,7 @@ addonTable.BiSGuides["druid-restoration"] = {
         {"Ring 1", "Rings", {275740, "Ring of Nature's Cycles"}, "Work Well Done (Mount Hyjal)"},
         {"Ring 2", "Rings", {16058, "Fordring's Seal"}, "In Dreams (Western Plaguelands)"},
         {"Trinket 1", "Trinkets", {272439, "Serenity Field"}, "Pix Xizzix (Stranglethorn Vale):"},
-        {"Trinket 2", "Trinkets", {18470, "Royal Seal of Eldre'Thalas"}, "The Emerald Dream... (Dire Maul)"},
+        {"Trinket 2", "Trinkets", {11832, "Burst of Knowledge"}, "Ambassador Flamelash (Blackrock Depths)"},
         {"Main Hand", "1H Weapons", {13360, "Gift of the Elven Magi"}, "Zone Drop (Stratholme)"},
         {"Off Hand", "Offhands", {15805, "Penelope's Rose"}, "Kirtonos the Herald (Scholomance)"},
         {"Ranged", "Idols", {272429, "Idol of Synthesis"}, "Pix Xizzix (Stranglethorn Vale):"},

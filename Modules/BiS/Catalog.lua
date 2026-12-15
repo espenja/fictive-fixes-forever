@@ -1,6 +1,6 @@
 local _, addonTable = ...
 local highlight = addonTable.BiSHighlight
-local packs, catalogs = {}, {}
+local packs, catalogs, classItems = {}, {}, {}
 for key in pairs(addonTable.BiSGuides) do packs[#packs + 1] = key end
 table.sort(packs)
 
@@ -36,11 +36,14 @@ local WOWTBC_SLOTS = {
   ["off hand"] = "Offhands",
 }
 
-local function BuildCatalog(pack)
-  local data, wowtbc = pack.wowhead, pack.wowtbc
+local function BuildCatalog(pack, preRaid)
+  local data, wowtbc
+  if preRaid then data = pack.phase1 else data, wowtbc = pack.wowhead, pack.wowtbc end
   local sets = data and data.sets
   local guideName = pack.spec .. " " .. pack.className
-  local slots, bySlot, items, guideViews = {}, {}, {}, {all = true}
+  local phase = preRaid and "Phase 1" or nil
+  local searchName = phase and (guideName .. " · " .. phase) or guideName
+  local slots, bySlot, items, guideViews = {}, {}, {}, {all = not phase}
   local function GetSlot(label)
     local slot = bySlot[label]
     if not slot then
@@ -52,12 +55,18 @@ local function BuildCatalog(pack)
   end
   local function AddEntry(slot, item)
     local id = item[1]
-    local entry = {slot = slot.label, item = item, suffix = item.suffix, order = {}, guideName = guideName}
+    local entry = {slot = slot.label, item = item, suffix = item.suffix, order = {}, guideName = searchName, spec = pack.spec}
     local list = slot.all
     list[#list + 1] = entry
     slot.byItem[id] = entry
-    -- For items usable in multiple slots, badges use the first listed placement.
-    if not items[id] then items[id] = entry end
+    local first = items[id]
+    if first then
+      -- Keep the first placement for tracking, but let filters see every pick.
+      entry.nextItemPick = first.nextItemPick
+      first.nextItemPick = entry
+    else
+      items[id] = entry
+    end
     return entry
   end
 
@@ -186,7 +195,8 @@ local function BuildCatalog(pack)
       end
     end
   end
-  return {slots = slots, items = items, guideViews = guideViews, pack = pack, name = guideName}
+  return {slots = slots, items = items, guideViews = guideViews, pack = pack, name = guideName,
+    wowhead = data, wowtbc = wowtbc, phase = phase, preRaid = preRaid}
 end
 
 local function GetCatalog(key)
@@ -194,8 +204,115 @@ local function GetCatalog(key)
   return catalogs[key]
 end
 
+local function GetPhaseCatalog(catalog)
+  if catalog.phase then return catalog end
+  if not catalog.pack.phase1 then return end
+  if not catalog.phaseCatalog then catalog.phaseCatalog = BuildCatalog(catalog.pack, catalog) end
+  return catalog.phaseCatalog
+end
+
+local function GetClassEntries(classToken, id)
+  if not classToken then return end
+  local items = classItems[classToken]
+  if not items then
+    items = {}
+    local function AddCatalog(catalog)
+      for _, slot in ipairs(catalog.slots) do
+        for _, entry in ipairs(slot.all) do
+          local itemID = entry.item[1]
+          local entries = items[itemID]
+          if not entries then entries = {}; items[itemID] = entries end
+          entries[#entries + 1] = entry
+        end
+      end
+    end
+    for _, key in ipairs(packs) do
+      local pack = addonTable.BiSGuides[key]
+      if pack.class == classToken then
+        local catalog = GetCatalog(key)
+        AddCatalog(catalog)
+        local phase = GetPhaseCatalog(catalog)
+        if phase and phase ~= catalog then AddCatalog(phase) end
+      end
+    end
+    classItems[classToken] = items
+  end
+  return items[tonumber(id)]
+end
+
+local function MatchClassItem(classToken, id, link)
+  local entries = GetClassEntries(classToken, id)
+  if not entries then return false end
+  local waitingForLink
+  for _, entry in ipairs(entries) do
+    if not entry.suffix then return entry end
+    if link then
+      if HasSuffix(LinkName(link), entry.suffix) then return entry end
+    else
+      waitingForLink = true
+    end
+  end
+  if waitingForLink then return nil end
+  return false
+end
+local function GetClassItemSpecs(classToken, id, link)
+  local entries = GetClassEntries(classToken, id)
+  if not entries then return false end
+  local specs, seen, waitingForLink = {}, {}, false
+  for _, entry in ipairs(entries) do
+    local matches = not entry.suffix
+    if entry.suffix then
+      if link then
+        matches = HasSuffix(LinkName(link), entry.suffix)
+      else
+        waitingForLink = true
+      end
+    end
+    if matches and not seen[entry.spec] then
+      seen[entry.spec] = true
+      specs[#specs + 1] = entry.spec
+    end
+  end
+  if #specs > 0 then return specs end
+  if waitingForLink then return nil end
+  return false
+end
+
+local function GetClassItemRanks(classToken, id, name)
+  local entries = GetClassEntries(classToken, id)
+  if not entries then return end
+  local lines, seenGuides = {}, {}
+  for _, entry in ipairs(entries) do
+    if not entry.suffix or HasSuffix(name, entry.suffix) then
+      local guideLabels = seenGuides[entry.guideName]
+      if not guideLabels then
+        guideLabels = {}
+        seenGuides[entry.guideName] = guideLabels
+        lines[#lines + 1] = entry.guideName .. ":"
+      end
+      for index = 1, #GUIDE_BADGES do
+        local label = entry.badgeLabels[index]
+        if label and not guideLabels[label] then
+          guideLabels[label] = true
+          lines[#lines + 1] = "  " .. label
+        end
+      end
+    end
+  end
+  if #lines > 0 then return lines end
+end
+
 local function MatchesItemRoll(badge, link)
   return not badge.suffix or (link and HasSuffix(LinkName(link), badge.suffix))
+end
+
+local function HasPreRaidPick(preRaid, entry)
+  local pick = preRaid.items[entry.item[1]]
+  while pick do
+    if pick.slot == entry.slot and pick.suffix == entry.suffix then return true end
+    pick = pick.nextItemPick
+  end
+  return false
 end
 
 local function FindItems(query, results)
@@ -205,18 +322,23 @@ local function FindItems(query, results)
   -- An edit box can return escaped hyperlink delimiters.
   local linkName = linkID and (LinkName(query) or LinkName((query:gsub("||", "|"))))
   local name = not id and query:lower()
-  for _, key in ipairs(packs) do
-    local catalog = GetCatalog(key)
-    if not id or catalog.items[id] then
-      for _, slot in ipairs(catalog.slots) do
-        for _, entry in ipairs(slot.all) do
-          if (id and entry.item[1] == id and (not linkID or not entry.suffix or HasSuffix(linkName, entry.suffix)))
-            or (name and entry.item[2]:lower():find(name, 1, true)) then
-            results[#results + 1] = entry
-          end
+  local function Search(catalog)
+    if id and not catalog.items[id] then return end
+    for _, slot in ipairs(catalog.slots) do
+      for _, entry in ipairs(slot.all) do
+        local matches = (id and entry.item[1] == id and (not linkID or not entry.suffix or HasSuffix(linkName, entry.suffix)))
+          or (name and entry.item[2]:lower():find(name, 1, true))
+        if matches and (not catalog.preRaid or not HasPreRaidPick(catalog.preRaid, entry)) then
+          results[#results + 1] = entry
         end
       end
     end
+  end
+  for _, key in ipairs(packs) do
+    local catalog = GetCatalog(key)
+    Search(catalog)
+    local phase = GetPhaseCatalog(catalog)
+    if phase then Search(phase) end
   end
 end
 
@@ -224,7 +346,9 @@ end
 addonTable.BiS = {
   Catalog = {
     packs = packs, GetCatalog = GetCatalog,
+    GetPhaseCatalog = GetPhaseCatalog,
     FindItems = FindItems,
+    MatchClassItem = MatchClassItem, GetClassItemSpecs = GetClassItemSpecs, GetClassItemRanks = GetClassItemRanks,
     GUIDE_BADGES = GUIDE_BADGES, SPLIT_SLOTS = SPLIT_SLOTS,
     HasSuffix = HasSuffix, SuffixLabel = SuffixLabel, LinkName = LinkName, MatchesItemRoll = MatchesItemRoll,
   },

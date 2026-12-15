@@ -1,21 +1,20 @@
 local _, addonTable = ...
-local Module = addonTable.Addon:GetModule("BiS")
+local Addon = addonTable.Addon
+local Module = Addon:GetModule("BiS")
 local BiS = addonTable.BiS
 local Catalog = BiS.Catalog
-local HasSuffix, LinkName, MatchesItemRoll = Catalog.HasSuffix, Catalog.LinkName, Catalog.MatchesItemRoll
-local CreateBadge = BiS.Widgets.CreateBadge
+local LinkName, MatchClassItem = Catalog.LinkName, Catalog.MatchClassItem
+local CreateBadge, SetBadgeLabel, SetItemBadge, SetSpecBadgeIcons, SetBadgeShown =
+  BiS.Widgets.CreateBadge, BiS.Widgets.SetBadgeLabel, BiS.Widgets.SetItemBadge, BiS.Widgets.SetSpecBadgeIcons, BiS.Widgets.SetBadgeShown
 
-local function MatchQuestLogReward(items, id, kind, index, questID)
+local function MatchQuestLogReward(classToken, id, kind, index, questID)
   if not id then return nil end
-  local entry = items[id]
-  if not entry then return false end
-  if not entry.suffix then return entry end
   local link = GetQuestLogItemLink(kind, index, questID)
-  if not link then return nil end
-  return MatchesItemRoll(entry, link) and entry or false
+  local match = MatchClassItem(classToken, id, link)
+  return match, link, match and Catalog.GetClassItemSpecs(classToken, id, link) or nil
 end
 
-local function MatchesQuestReward(items, button, questLog, position)
+local function MatchesQuestReward(classToken, button, questLog, position)
   if not button:IsShown() or button.objectType ~= "item" then return false end
   local kind = button.type
   if kind ~= "choice" and kind ~= "reward" then return false end
@@ -24,16 +23,18 @@ local function MatchesQuestReward(items, button, questLog, position)
     -- The choice data includes currencies; tooltip/link indexes count only items.
     local query = kind == "choice" and GetQuestLogChoiceInfo or GetQuestLogRewardInfo
     local id = select(6, query(kind == "choice" and position or index, button.questID))
-    return MatchQuestLogReward(items, id, kind, index, button.questID)
+    return MatchQuestLogReward(classToken, id, kind, index, button.questID)
   end
   local _, _, _, _, _, id = GetQuestItemInfo(kind, index)
-  local badge = items[id]
-  return badge and (not badge.suffix or MatchesItemRoll(badge, GetQuestItemLink(kind, index)))
+  if not id then return nil end
+  local link = GetQuestItemLink(kind, index)
+  local match = MatchClassItem(classToken, id, link)
+  return match, link, match and Catalog.GetClassItemSpecs(classToken, id, link) or nil
 end
 
 local function ClearQuestRewardTags(module)
   if not module.questRewardTags then return end
-  for _, tag in pairs(module.questRewardTags) do tag:Hide() end
+  for _, tag in pairs(module.questRewardTags) do SetBadgeShown(tag, false) end
 end
 
 local function RefreshQuestRewardTags(module)
@@ -45,17 +46,21 @@ local function RefreshQuestRewardTags(module)
     return
   end
 
-  local tags, items = module.questRewardTags, module.trackedCatalog.items
+  local tags = module.questRewardTags
   for position, button in ipairs(rewards.RewardButtons) do
-    local matches = MatchesQuestReward(items, button, questLog, position)
+    local matches, _, specs = MatchesQuestReward(module.playerClass, button, questLog, position)
     local tag = tags[button]
+    local iconWidth, iconHeight = button.Icon:GetSize()
     if matches and not tag then
       tag = CreateBadge(button)
-      tag:SetPoint("CENTER", button.Icon, "CENTER")
-      tag:SetScale(button.smallItemButton and 1.4 or 1.6)
       tags[button] = tag
     end
-    if tag then tag:SetShown(not not matches) end
+    if matches then
+      SetItemBadge(tag, button, module.playerClass, Addon.db.profile.bisBadgeStyle,
+        iconWidth * 0.9, iconHeight * 0.45)
+      SetSpecBadgeIcons(tag, button, specs, Addon.db.profile.bisSpecIconPlacement, Addon.db.profile.bisSpecIconSize)
+    end
+    if tag then SetBadgeShown(tag, matches) end
   end
 end
 
@@ -74,31 +79,38 @@ end
 
 local function FindGuideQuestReward(module, questID)
   if not HaveQuestData(questID) then return nil end
-  local items = module.trackedCatalog.items
   local itemIndex, pending = 0, false
+  local function AddReward(id, kind, index)
+    local entry = MatchQuestLogReward(module.playerClass, id, kind, index, questID)
+    if entry then return entry end
+    pending = pending or entry == nil
+  end
   for index = 1, GetNumQuestLogChoices(questID, true) do
     if GetQuestLogChoiceInfoLootType(index, questID) == 0 then
       itemIndex = itemIndex + 1
       local id = select(6, GetQuestLogChoiceInfo(index, questID))
-      local entry = MatchQuestLogReward(items, id, "choice", itemIndex, questID)
+      local entry = AddReward(id, "choice", itemIndex)
       if entry then return entry end
-      pending = pending or entry == nil
     end
   end
   for index = 1, GetNumQuestLogRewards(questID) do
     local id = select(6, GetQuestLogRewardInfo(index, questID))
-    local entry = MatchQuestLogReward(items, id, "reward", index, questID)
+    local entry = AddReward(id, "reward", index)
     if entry then return entry end
-    pending = pending or entry == nil
   end
   if not pending then return false end
 end
 
 local function HasGuideReward(module, questID)
   local matches = module.questTitleMatches
-  if matches[questID] == nil then matches[questID] = not not FindGuideQuestReward(module, questID) end
-  return matches[questID]
+  local match = matches[questID]
+  if match == nil then
+    match = FindGuideQuestReward(module, questID)
+    if match ~= nil then matches[questID] = match end
+  end
+  return not not match
 end
+
 
 local function SetMapBadgePadding(row, tag, padding)
   local oldPadding = tag.mapPadding or 0
@@ -132,6 +144,7 @@ local function RefreshQuestTitleTags(module)
       end
       tag.anchor = anchor
     end
+    SetBadgeLabel(tag, 30, 14)
     tag.currentQuestRow = true
     tag:Show()
     return tag
@@ -139,7 +152,8 @@ local function RefreshQuestTitleTags(module)
 
   if module.showBadges then
     for row in QuestScrollFrame.titleFramePool:EnumerateActive() do
-      if HasGuideReward(module, row.questID) then
+      local hasReward = HasGuideReward(module, row.questID)
+      if hasReward then
         local marker = contents:FindButtonByQuestID(row.questID)
         if marker and not marker:IsShown() then marker = nil end
         local tag = Mark(row, row.Text, marker, true)
@@ -152,8 +166,10 @@ local function RefreshQuestTitleTags(module)
     -- Follow laid-out blocks only; the tracker's pool also contains auto-quest alerts.
     local block = QuestObjectiveTracker.firstBlock
     while block do
-      if block.poiQuestID and HasGuideReward(module, block.poiQuestID) then
-        Mark(block, block.HeaderText, block.poiButton)
+      local hasReward
+      if block.poiQuestID then hasReward = HasGuideReward(module, block.poiQuestID) end
+      if hasReward then
+        Mark(block, block.HeaderText, block.poiButton, false)
       end
       block = block.nextBlock
     end
@@ -185,8 +201,9 @@ local function AttachQuestieTitleBadges(module)
   local addTitle = builder.AddTitle
   -- Put the badge in the title before Questie measures and wraps it.
   builder.AddTitle = function(options)
-    if module.showBadges and options.clickMode == "quest" and HasGuideReward(module, options.target.Id) then
-      options.text = QUESTIE_BIS_PREFIX .. options.text
+    if module.showBadges and options.clickMode == "quest" then
+      local hasReward = HasGuideReward(module, options.target.Id)
+      if hasReward then options.text = QUESTIE_BIS_PREFIX .. options.text end
     end
     return addTitle(options)
   end
@@ -196,9 +213,17 @@ local function AttachQuestieTitleBadges(module)
   module.refreshQuestieTitles = function()
     local needsRedraw
     lines.ForEachQuestTitleLine(function(line)
-      if needsRedraw then return end
-      local tagged = line.label:GetText():sub(1, #QUESTIE_BIS_PREFIX) == QUESTIE_BIS_PREFIX
-      needsRedraw = tagged ~= (module.showBadges and HasGuideReward(module, line.Quest.Id) or false)
+      if needsRedraw or not line.Quest or not line.Quest.Id then return end
+      local text = line.label:GetText() or ""
+      local tagged = text:find("^|cffff696d%[BIS")
+      local ending = tagged and text:find("%]|r ", 1)
+      local currentPrefix = ending and text:sub(1, ending + 3)
+      local expected
+      if module.showBadges then
+        local hasReward = HasGuideReward(module, line.Quest.Id)
+        if hasReward then expected = QUESTIE_BIS_PREFIX end
+      end
+      needsRedraw = currentPrefix ~= expected
     end)
     if not needsRedraw or redrawQueued then return end
     if InCombatLockdown() then
@@ -316,21 +341,23 @@ end
 
 function Module:OnQuestLootReceived(_, _, link)
   if issecretvalue and issecretvalue(link) then return end
-  local entry = self.trackedCatalog.items[tonumber(link:match("|Hitem:(%d+)"))]
-  if entry and MatchesItemRoll(entry, link) then
-    QueueLootNotice(self, entry, LinkName(link) or entry.item[2], true)
-  end
+  local id = tonumber(link:match("|Hitem:(%d+)"))
+  local entry = MatchClassItem(self.playerClass, id, link)
+  if entry then QueueLootNotice(self, entry, LinkName(link) or entry.item[2], true) end
 end
 
 function Module:OnLootMessage(_, text)
   if issecretvalue and issecretvalue(text) then return end
-  local entry = self.trackedCatalog.items[tonumber(text:match("|Hitem:(%d+)"))]
+  local link = text:match("(|Hitem:%d+[^|]*|h%[[^|]+%]|h)")
+  if not link then return end
+  local id = tonumber(link:match("|Hitem:(%d+)"))
+  local entry = MatchClassItem(self.playerClass, id, link)
   if not entry then return end
   text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[%w_]+:", ""):gsub("|r", "")
   for _, pattern in ipairs(self.selfLootPatterns) do
     local name = text:match(pattern)
     if name then
-      if not entry.suffix or HasSuffix(name, entry.suffix) then QueueLootNotice(self, entry, name, false) end
+      QueueLootNotice(self, entry, name, false)
       return
     end
   end

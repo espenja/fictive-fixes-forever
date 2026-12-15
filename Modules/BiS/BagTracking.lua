@@ -2,8 +2,10 @@ local _, addonTable = ...
 local Addon = addonTable.Addon
 local Module = Addon:GetModule("BiS")
 local BiS = addonTable.BiS
-local HasSuffix, MatchesItemRoll = BiS.Catalog.HasSuffix, BiS.Catalog.MatchesItemRoll
-local CreateBadge = BiS.Widgets.CreateBadge
+local Catalog = BiS.Catalog
+local HasSuffix, MatchesItemRoll = Catalog.HasSuffix, Catalog.MatchesItemRoll
+local CreateBadge, SetItemBadge, SetSpecBadgeIcons, SetBadgeShown =
+  BiS.Widgets.CreateBadge, BiS.Widgets.SetItemBadge, BiS.Widgets.SetSpecBadgeIcons, BiS.Widgets.SetBadgeShown
 
 local TEST_BADGES = {
   [4338] = {},                         -- Mageweave Cloth
@@ -11,9 +13,6 @@ local TEST_BADGES = {
   [7077] = {},                         -- Heart of Fire
 }
 
-local function GetBadge(module, id)
-  return (module.showBadges and module.trackedCatalog.items[id]) or (module.previewBadges and TEST_BADGES[id])
-end
 
 function Module:AttachTooltipBadges()
   if self.tooltipBadgesAttached then return end
@@ -23,29 +22,29 @@ function Module:AttachTooltipBadges()
       or tooltip:IsForbidden() or tooltip:GetPrimaryTooltipData() ~= data then return end
     local id = data.id
     if issecretvalue and issecretvalue(id) then return end
-    local badge = GetBadge(self, id)
-    if not badge then return end
-    if badge.suffix then
-      local name = tooltip:GetItem()
-      if (issecretvalue and issecretvalue(name)) or not HasSuffix(name, badge.suffix) then return end
-    end
-    if badge.guides then
-      tooltip:AddLine(badge.slot .. " · " .. badge.guides, 1, 0.78, 0.36, true)
-      tooltip:AddLine("Do not sell: keep this for " .. self.trackedCatalog.name .. ".", 1, 0.42, 0.35)
-    else
+    local name = tooltip:GetItem()
+    if issecretvalue and issecretvalue(name) then return end
+    local lines = self.showBadges and Catalog.GetClassItemRanks(self.playerClass, id, name)
+    if lines then
+      for _, line in ipairs(lines) do tooltip:AddLine(line, 1, 0.78, 0.36, true) end
+      tooltip:AddLine("Do not sell: keep this for a BiS guide for your class.", 1, 0.42, 0.35)
+    elseif self.previewBadges and TEST_BADGES[id] then
+      local badge = TEST_BADGES[id]
+      if badge.suffix and not HasSuffix(name, badge.suffix) then return end
       tooltip:AddLine("TEST ONLY — Do not sell warning preview (not a guide item).", 1, 0.42, 0.35, true)
     end
   end)
 end
 
-local function SetBagTag(module, button, visible, protect)
+local function SetBagTag(module, button, visible, protect, classToken, specs)
   local tag = module.bagTags[button]
   if visible then
     if not tag then
       tag = CreateBadge(button.widgetContainer or button)
-      tag:SetPoint("CENTER", button, "CENTER")
       module.bagTags[button] = tag
     end
+    SetItemBadge(tag, button, classToken, Addon.db.profile.bisBadgeStyle, 28, 12)
+    SetSpecBadgeIcons(tag, button, specs, Addon.db.profile.bisSpecIconPlacement, Addon.db.profile.bisSpecIconSize)
     if protect and not tag.vendorGuard then
       -- Consume clicks on our own frame without changing the secure bag button.
       local guard = CreateFrame("Button", nil, tag)
@@ -58,22 +57,32 @@ local function SetBagTag(module, button, visible, protect)
       tag.vendorGuard = guard
     end
     if tag.vendorGuard then tag.vendorGuard:SetShown(protect == true) end
-    tag:Show()
+    SetBadgeShown(tag, true)
   elseif tag then
-    tag:Hide()
+    SetBadgeShown(tag, false)
   end
 end
 
+local function MatchBagItem(module, id, link)
+  local guideBadge = module.showBadges and Catalog.MatchClassItem(module.playerClass, id, link)
+  if guideBadge and MatchesItemRoll(guideBadge, link) then
+    return true, module.playerClass, Catalog.GetClassItemSpecs(module.playerClass, id, link)
+  end
+  local previewBadge = module.previewBadges and TEST_BADGES[id]
+  if previewBadge and MatchesItemRoll(previewBadge, link) then return true end
+  return false
+end
+
 local function MatchesLiveBagSlot(module, bagID, slot)
-  local badge = GetBadge(module, C_Container.GetContainerItemID(bagID, slot))
-  return badge and (not badge.suffix or MatchesItemRoll(badge, C_Container.GetContainerItemLink(bagID, slot)))
+  local link = C_Container.GetContainerItemLink(bagID, slot)
+  return MatchBagItem(module, C_Container.GetContainerItemID(bagID, slot), link)
 end
 
 local function RefreshBlizzardBag(module, bag)
   if not (module.showBadges or module.previewBadges) or not bag:IsShown() then return end
   for _, button in bag:EnumerateValidItems() do
-    local matches = MatchesLiveBagSlot(module, button:GetBagID(), button:GetID())
-    SetBagTag(module, button, matches, matches and module.merchantOpen)
+    local matches, classToken, specs = MatchesLiveBagSlot(module, button:GetBagID(), button:GetID())
+    SetBagTag(module, button, matches, matches and module.merchantOpen, classToken, specs)
   end
 end
 
@@ -98,14 +107,15 @@ local function ConnectBaganator(module)
       if module.merchantOpen and button.GetBagID then
         local bagID, slot = button:GetBagID(), button:GetID()
         if bagID and bagID >= 0 and bagID <= NUM_TOTAL_EQUIPPED_BAG_SLOTS and slot > 0 then
-          local matches = MatchesLiveBagSlot(module, bagID, slot)
-          SetBagTag(module, button, matches, matches)
+          local matches, classToken, specs = MatchesLiveBagSlot(module, bagID, slot)
+          SetBagTag(module, button, matches, matches, classToken, specs)
           return
         end
       end
       local info = button.BGR
-      local badge = info and GetBadge(module, info.itemID)
-      SetBagTag(module, button, badge and MatchesItemRoll(badge, info.itemLink))
+      local matches, classToken, specs
+      if info then matches, classToken, specs = MatchBagItem(module, info.itemID, info.itemLink) end
+      SetBagTag(module, button, matches, false, classToken, specs)
     end
     local function Watch(details)
       local button = details.region
@@ -129,7 +139,7 @@ function Module:OnBagAddonLoaded(_, name)
 end
 
 function Module:ClearBagTags()
-  if self.bagTags then for _, tag in pairs(self.bagTags) do tag:Hide() end end
+  if self.bagTags then for _, tag in pairs(self.bagTags) do SetBadgeShown(tag, false) end end
 end
 
 function Module:EnableBagTags()

@@ -18,7 +18,16 @@ local defaults = {
       MBBButtonScale = false,
       WellRestedQuestGuard = false,
     },
+    bisBadgeStyle = "center",
+    bisSpecIconPlacement = "topRight",
+    bisSpecIconSize = 10,
     mbbButtonScale = 1,
+    herbPanel = {
+      lists = {},
+      selectedList = "",
+      showPanel = true,
+      position = {point = "TOPRIGHT", relativePoint = "TOPRIGHT", x = -28, y = -180},
+    },
   },
 }
 

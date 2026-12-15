@@ -4,6 +4,8 @@ Use this procedure when given a guide URL for another spec, such as Feral Druid
 or Retribution Paladin. The input is one or more **WoW Forever pre-raid gear**
 guides for the same class and spec. A second source is optional. Do not mix in
 raid phases, lower-level lists, enchants, or gear from another WoW client.
+The December 10 Restoration Phase 1 import is an explicit exception: keep it in
+its own browsing view instead of mixing it into a pre-raid pack's tracked items.
 
 For an omp-assisted import, start omp in `FictiveFixesForever` (or launch it
 from `AddOns` with `omp --cwd FictiveFixesForever`), then invoke
@@ -221,20 +223,22 @@ Feral route evidence, kept separate from published recommendations:
 Audit this pack with `--feral-guide <wowhead-html>` and
 `--feral-wowtbc <page-data-json>` using the same BiS Fengari test below.
 
-### Restoration: two gear sets and separate healing trinket ranks
+### Restoration: pre-raid and Phase 1
 
 | Source | Snapshot | What was captured |
 | --- | --- | --- |
-| [Wowhead: Restoration BiS](https://www.wowhead.com/forever/guide/classes/druid/restoration/bis-gear) | Frankensteak, updated 2026-12-01, patch 1.60.1 | 94 ranked picks across 16 slots and 34 placements in Best Options and Low Effort. Six Reals prices, a Warsong faction pair, and the Archivist Cape healing roll. |
+| [Wowhead: Restoration BiS](https://www.wowhead.com/forever/guide/classes/druid/restoration/bis-gear) | Frankensteak, patch 1.60.1 | December 1: 94 pre-raid ranked picks across 16 slots. December 10: 137 Phase 1 ranked picks across the same slots, 17 experimental set placements, and 34 pre-raid set placements. Six Tier 1 token references and six Reals prices. |
 | [WoWTBC.gg: Restoration BiS](https://wowtbc.gg/warcraftforever/bis-list/restoration-druid/) and [page-data JSON](https://wowtbc.gg/page-data/warcraftforever/bis-list/restoration-druid/page-data.json) | Captured 2026-12-05; no published revision in the payload | 163 Pre-Raid and 164 Realistic placements, 185 distinct items. Preserves main-hand and off-hand placements, alternates, and Honor Vendor entries as published. |
 
-Wowhead puts two 17-piece Gear tables alongside separate Enchants tables.
-Import only Gear. Read ranked tables in published order, including the weapon
-tables with abbreviated column headings. Keep `BiS - HP` and `BiS- MP5` as
-published; they rank healing power and mana regeneration independently. The
-Alliance/Horde cloaks are two item links on the same row with separate vendors.
-The `of Healing` text comes after the Archivist Cape link; no bonus ID is
-published, so the exact suffix controls tracking and the URL uses the base ID.
+The December 10 page publishes three 17-piece Gear tables alongside separate
+Enchants tables. Import only Gear. The new ranked tables mix raid, PvP, and old
+dungeon gear, so they replace neither the December 1 pre-raid slot rankings nor
+the WoWTBC.gg lists. The two pre-raid sets remain identifiable by their tab
+names. Best Options now uses Blue Dragon; Low Effort now uses Burst of Knowledge.
+Keep `BiS - HP` and `BiS- MP5` as published. The Alliance/Horde cloaks are two
+item links with different vendors; the link in parentheses beside a Grovekeeper
+piece is its token, not another gear pick. Archivist Cape's `of Healing` is
+outside the item link and has no bonus ID, so use the base ID and exact suffix.
 
 Restoration route evidence and caveats:
 
@@ -260,11 +264,28 @@ Restoration route evidence and caveats:
 - **Conflicting or incomplete sources:** the [Band of Mending item record](https://www.wowhead.com/forever/item=22334/band-of-mending)
   points to the Dathrohan/Balnazzar encounter rather than the listed Tier 0.5
   spirits. Keep the published ranks and mark the disagreement in the route.
-  Wowhead marks Blue Dragon unavailable and leaves Earthen Sigil's source blank.
-  Neither is presented as a verified farm; the Archivist Cape healing roll is
-  also retained as a guide recommendation, not independently confirmed loot.
+  The December 1 snapshot marked Blue Dragon unavailable, but [Blizzard announced
+  that deck turn-ins would unlock with Phase 1](https://us.forums.blizzard.com/en/wow/t/darkmoon-decks-still-cant-be-used/2443604/16).
+  Earthen Sigil still has no verified route; the Archivist Cape healing roll is a
+  published recommendation rather than independently confirmed loot.
+- **Grovekeeper and raid drops:** [Method's Tier 1 guide](https://www.method.gg/wow-forever/all-wow-forever-tier-one-raid-sets-sources-and-quests)
+  confirms the Loren Ravenlock redemption quests. The [Warden helm quest](https://nether.wowhead.com/tooltip/quest/98970?dataEnv=16&locale=0)
+  confirms the two Upper Blackrock Spire eyes. Gloves and legs still have no
+  verified token drop. [Method's raid tables](https://www.method.gg/wow-forever/all-wow-forever-phase-1-raid-loot-hyjal-summit-the-barrow-deeps-and-onyxias-lair)
+  supply the routes for three items the class guide marks unknown: Moonmist
+  Mask, Echoesworn Brigandine, and Footwraps of Serenity. Keep the published
+  ranked source intact and distinguish the researched route from it.
+- **Other Phase 1 routes:** [The Watchers reputation guide](https://www.zockify.com/forever/reputation/the-watchers/)
+  maps the four Resolve signet upgrades. The Forever spells for [Idol of Swiftness](https://www.wowhead.com/forever/spell=1306524),
+  [Elderwild Waistcord](https://www.wowhead.com/forever/spell=1306526), and [Elderwild Pants](https://www.wowhead.com/forever/spell=1306528)
+  verify the reagents and profession stations. Method reports the Waistcord
+  pattern from Well of Sorrow; the Pants pattern, Idol formula, and exact
+  Rank 14 item costs are unconfirmed. [Leggings of Arcana](https://www.wowhead.com/forever/quest=5067)
+  are a Winterspring quest reward, not a crafted pattern.
 
-Audit with `--resto-guide <wowhead-html>` and `--resto-wowtbc <page-data-json>`.
+Audit with `--resto-guide <december-10-wowhead-html>` and
+`--resto-wowtbc <page-data-json>`. The December 10 page no longer exposes the
+original December 1 pre-raid slot rankings.
 
 ### Feral Tank: qualified ranks, embedded build, and encounter trinkets
 

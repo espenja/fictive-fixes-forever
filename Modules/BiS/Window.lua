@@ -3,6 +3,7 @@ local Addon = addonTable.Addon
 local Module = Addon:GetModule("BiS")
 local BiS = addonTable.BiS
 local packs, GetCatalog = BiS.Catalog.packs, BiS.Catalog.GetCatalog
+local GetPhaseCatalog = BiS.Catalog.GetPhaseCatalog
 local Widgets = BiS.Widgets
 local COLOR = Widgets.COLOR
 local Paint, Panel, Text, Action = Widgets.Paint, Widgets.Panel, Widgets.Text, Widgets.Action
@@ -60,21 +61,30 @@ end
 
 local function UpdateCatalogView(module)
   local catalog = module.browseCatalog
-  local data, wowtbc = catalog.pack.wowhead, catalog.pack.wowtbc
+  local data, wowtbc = catalog.wowhead, catalog.wowtbc
   if module.exportPopup then module.exportPopup:Hide() end
   module.renderedCatalog = catalog
-  module.selected, module.guideView, module.wowheadSet = nil, "all", nil
-  module.title:SetText(catalog.name .. " · Pre-raid BiS")
+  module.selected, module.guideView, module.wowheadSet = nil, catalog.phase and "wowhead" or "all", nil
+  module.title:SetText(catalog.name .. " · " .. (catalog.phase or "Pre-raid") .. " BiS")
   local credits = {"WoW Forever"}
   if data then
     credits[#credits + 1] = data.author and ("Wowhead / " .. data.author) or "Wowhead"
     if data.patch then credits[#credits + 1] = "Patch " .. data.patch end
-    if data.updated then credits[#credits + 1] = "Updated " .. data.updated end
+    if data.ranksUpdated then
+      credits[#credits + 1] = "Sets " .. data.updated .. " / Ranks " .. data.ranksUpdated
+    elseif data.updated then
+      credits[#credits + 1] = "Updated " .. data.updated
+    end
   else
     credits[#credits + 1] = "WoWTBC.gg"
   end
   module.credits:SetText(table.concat(credits, "  ·  "))
   module.tracking:SetText(module.trackedCatalog and ("Tracking: " .. module.trackedCatalog.name) or "No guide tracked for this class")
+  local hasPhase = catalog.pack.phase1 ~= nil
+  module.phaseButton:SetShown(hasPhase)
+  module.phaseLabel:SetText(catalog.phase and "Pre-raid" or "Phase 1")
+  module.tracking:ClearAllPoints()
+  module.tracking:SetPoint("TOPRIGHT", hasPhase and module.phaseButton or module.exportButton, "TOPLEFT", -10, -4)
   module.wowheadLink:SetShown(data ~= nil)
   module.wowtbcLink:SetShown(wowtbc ~= nil)
   module.wowheadLink:ClearAllPoints()
@@ -90,12 +100,33 @@ end
 
 local function SelectGuide(module, key)
   local catalog = GetCatalog(key)
-  if catalog == module.browseCatalog then return end
+  if catalog.pack == module.browseCatalog.pack then return end
   module.browseCatalog = catalog
   module:TrackGuide(key, catalog)
   if module.details then module.details:Hide() end
   UpdateCatalogView(module)
   module:ShowSlot(1)
+end
+
+local function TogglePhase(module)
+  local current = module.browseCatalog
+  local catalog = current.preRaid or GetPhaseCatalog(current)
+  local slot = current.slots[module.selected or 1].label
+  local selected = 1
+  for index, candidate in ipairs(catalog.slots) do
+    if candidate.label == slot then
+      selected = index
+      break
+    end
+  end
+  module.browseCatalog = catalog
+  if module.details then module.details:Hide() end
+  if module.searchQuery then
+    module:SetSearchText("")
+    module.searchBox:ClearFocus()
+  end
+  UpdateCatalogView(module)
+  module:ShowSlot(selected)
 end
 
 local function CreateGuideMenu(module, owner)
@@ -260,7 +291,8 @@ local function ShowItemExport(module)
   for id in pairs(catalog.items) do ids[#ids + 1] = id end
   table.sort(ids)
   popup.ids = table.concat(ids, ",")
-  popup.title:SetText(catalog.name .. " · " .. #ids .. " item IDs")
+  local title = catalog.phase and (catalog.name .. " · " .. catalog.phase) or catalog.name
+  popup.title:SetText(title .. " · " .. #ids .. " item IDs")
   popup.box:SetText(popup.ids)
   popup:Show()
   popup.box:SetFocus()
@@ -352,7 +384,9 @@ local function BuildWindow(module)
   module.tracking = Text(header, 10, COLOR.muted)
   local export = Action(header, "Export IDs", 76, 22, 11, function() ShowItemExport(module) end)
   export:SetPoint("TOPRIGHT", -16, -35)
-  module.tracking:SetPoint("TOPRIGHT", export, "TOPLEFT", -10, -4)
+  module.exportButton = export
+  module.phaseButton, module.phaseLabel = Action(header, "Phase 1", 72, 22, 11, function() TogglePhase(module) end)
+  module.phaseButton:SetPoint("TOPRIGHT", export, "TOPLEFT", -6, 0)
   module.credits:SetPoint("TOPRIGHT", module.tracking, "TOPLEFT", -12, 0)
   local close = Action(header, "×", 28, 28, 17, function() window:Hide() end)
   close:SetPoint("TOPRIGHT", -16, -6)
@@ -362,10 +396,10 @@ local function BuildWindow(module)
   Text(choose, 10, COLOR.muted, "▾"):SetPoint("RIGHT", -8, 0)
   module.guidePicker = choose
   module.wowheadLink = Action(header, "Wowhead link", 86, 24, 11, function()
-    module.url:SetText(module.browseCatalog.pack.wowhead.guide)
+    module.url:SetText(module.browseCatalog.wowhead.guide)
   end)
   module.wowtbcLink = Action(header, "WoWTBC.gg link", 98, 24, 11, function()
-    module.url:SetText(module.browseCatalog.pack.wowtbc.guide)
+    module.url:SetText(module.browseCatalog.wowtbc.guide)
   end)
   module.wowtbcLink:SetPoint("RIGHT", choose, "LEFT", -6, 0)
 

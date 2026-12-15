@@ -102,12 +102,171 @@ local function SetGuideBadges(strip, entry, stacked)
   end
 end
 
+local CLASS_ICON_TEXTURE = "Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES"
+local CLASS_ICON_COORDS = CLASS_ICON_TCOORDS or {
+  WARRIOR = {0, 0.25, 0, 0.25}, MAGE = {0.25, 0.5, 0, 0.25},
+  ROGUE = {0.5, 0.75, 0, 0.25}, DRUID = {0.75, 1, 0, 0.25},
+  HUNTER = {0, 0.25, 0.25, 0.5}, SHAMAN = {0.25, 0.5, 0.25, 0.5},
+  PRIEST = {0.5, 0.75, 0.25, 0.5}, WARLOCK = {0.75, 1, 0.25, 0.5},
+  PALADIN = {0, 0.25, 0.5, 0.75}, DEATHKNIGHT = {0.25, 0.5, 0.5, 0.75},
+}
+local SPEC_ICON_TEXTURES = {
+  ["Feral DPS"] = "Interface\\Icons\\Ability_Druid_CatForm",
+  ["Feral Tank"] = "Interface\\Icons\\Ability_Racial_BearForm",
+  Balance = "Interface\\Icons\\Spell_Nature_StarFall",
+  Restoration = "Interface\\Icons\\Spell_Nature_HealingTouch",
+}
+local SPEC_ICON_PLACEMENTS = {
+  topLeft = {point = "TOPLEFT", x = 1, y = -1, direction = 1},
+  topRight = {point = "TOPRIGHT", x = -1, y = -1, direction = -1},
+  bottomLeft = {point = "BOTTOMLEFT", x = 1, y = 1, direction = 1, hideClassIcon = true},
+  bottomRight = {point = "BOTTOMRIGHT", x = -1, y = 1, direction = -1, hideClassIcon = true},
+}
+
+local ITEM_BADGE_STYLES = {
+  center = {point = "CENTER", relativePoint = "CENTER", x = 0, y = 0, width = 1, height = 1, fontOffset = 0},
+  topLeft = {point = "TOPLEFT", relativePoint = "TOPLEFT", x = 1, y = -1, width = 0.72, height = 0.8, fontOffset = -1},
+  bottomLeft = {point = "BOTTOMLEFT", relativePoint = "BOTTOMLEFT", x = 1, y = 1, width = 0.72, height = 0.8, fontOffset = -1},
+}
+
+local function SetBadgeLabel(tag, width, height, fontSize)
+  width, height = width or tag.badgeBaseWidth, height or tag.badgeBaseHeight
+  if tag.badgeWidth ~= width or tag.badgeHeight ~= height then
+    tag.badgeWidth, tag.badgeHeight = width, height
+    tag:SetSize(width, height)
+  end
+  if not tag.badgeLabelCentered then
+    tag.label:ClearAllPoints()
+    tag.label:SetPoint("CENTER")
+    tag.label:SetJustifyH("CENTER")
+    tag.badgeLabelCentered = true
+  end
+  fontSize = fontSize or tag.badgeFontSize
+  if tag.badgeLabelFont ~= fontSize then
+    tag.label:SetFont(STANDARD_TEXT_FONT, fontSize)
+    tag.badgeLabelFont = fontSize
+  end
+end
+
+local function SetBadgeClassIcon(tag, button, icon, classToken)
+  local coords = CLASS_ICON_COORDS[classToken]
+  if not coords then
+    tag.badgeClass = nil
+    if tag.classIcon then tag.classIcon:Hide() end
+    return
+  end
+  local iconParent = icon == button and button or (icon.GetParent and icon:GetParent()) or button
+  if tag.classIconOwner ~= iconParent then
+    if tag.classIcon then tag.classIcon:Hide() end
+    tag.classIcon = iconParent:CreateTexture(nil, "OVERLAY")
+    tag.classIconOwner = iconParent
+    tag.classIconAnchor = nil
+    tag.badgeClass = nil
+  end
+  if tag.classIconAnchor ~= icon then
+    tag.classIcon:ClearAllPoints()
+    tag.classIcon:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", -1, 1)
+    tag.classIconAnchor = icon
+  end
+  local iconWidth, iconHeight = icon:GetSize()
+  local iconSize = math.min(12, math.max(6, math.floor(math.min(iconWidth, iconHeight) * 0.28)))
+  if tag.classIconSize ~= iconSize then
+    tag.classIcon:SetSize(iconSize, iconSize)
+    tag.classIconSize = iconSize
+  end
+  if tag.badgeClass ~= classToken then
+    tag.classIcon:SetTexture(CLASS_ICON_TEXTURE)
+    tag.classIcon:SetTexCoord(unpack(coords))
+    tag.badgeClass = classToken
+  end
+  tag.classIcon:Show()
+end
+
+local function SetItemBadge(tag, button, classToken, style, width, height)
+  style = ITEM_BADGE_STYLES[style] and style or "center"
+  local layout = ITEM_BADGE_STYLES[style]
+  local icon = button.Icon or button.icon or button
+  SetBadgeLabel(tag, (width or tag.badgeBaseWidth) * layout.width,
+    (height or tag.badgeBaseHeight) * layout.height,
+    math.max(6, tag.badgeFontSize + layout.fontOffset))
+  if tag.badgeIconAnchor ~= icon or tag.badgeStyle ~= style then
+    tag:ClearAllPoints()
+    tag:SetPoint(layout.point, icon, layout.relativePoint, layout.x, layout.y)
+    tag.badgeIconAnchor, tag.badgeStyle = icon, style
+  end
+  SetBadgeClassIcon(tag, button, icon, classToken)
+end
+local function SetSpecBadgeIcons(tag, button, specs, placement, size)
+  placement = SPEC_ICON_PLACEMENTS[placement] and placement or "topRight"
+  local layout = SPEC_ICON_PLACEMENTS[placement]
+  local icon = button.Icon or button.icon or button
+  local iconParent = icon == button and button or (icon.GetParent and icon:GetParent()) or button
+  if tag.specIconParent ~= iconParent then
+    if tag.specIcons then for _, specIcon in ipairs(tag.specIcons) do specIcon:Hide() end end
+    tag.specIcons, tag.specIconSpecs, tag.specIconInfo = {}, {}, {}
+    tag.specIconParent = iconParent
+  end
+
+  local selected, seen = {}, {}
+  for _, spec in ipairs(specs or {}) do
+    if SPEC_ICON_TEXTURES[spec] and not seen[spec] then
+      selected[#selected + 1], seen[spec] = spec, true
+    end
+  end
+  local count = #selected
+  tag.specIconCount = count
+  tag.hideClassIconForSpec = count > 0 and layout.hideClassIcon or nil
+  for index = count + 1, #tag.specIcons do tag.specIcons[index]:Hide() end
+  if count == 0 then return end
+
+  local iconWidth, iconHeight = icon:GetSize()
+  local margin, gap = 1, 1
+  local maxWidth = (iconWidth - 2 * margin - (count - 1) * gap) / count
+  local maxHeight = iconHeight - 2 * margin
+  local requestedSize = math.max(6, math.min(14, math.floor(tonumber(size) or 10)))
+  local iconSize = math.max(1, math.min(requestedSize, math.floor(math.min(maxWidth, maxHeight))))
+  for index, spec in ipairs(selected) do
+    local specIcon = tag.specIcons[index]
+    local created = not specIcon
+    if created then
+      specIcon = iconParent:CreateTexture(nil, "OVERLAY")
+      tag.specIcons[index] = specIcon
+    end
+    local info = tag.specIconInfo[index]
+    if not info then info = {}; tag.specIconInfo[index] = info end
+    if tag.specIconSpecs[index] ~= spec then
+      specIcon:SetTexture(SPEC_ICON_TEXTURES[spec])
+      tag.specIconSpecs[index] = spec
+    end
+    if created or info.icon ~= icon or info.placement ~= placement or info.size ~= iconSize then
+      specIcon:ClearAllPoints()
+      specIcon:SetPoint(layout.point, icon, layout.point,
+        layout.x + (index - 1) * (iconSize + gap) * layout.direction, layout.y)
+      specIcon:SetSize(iconSize, iconSize)
+      info.icon, info.placement, info.size = icon, placement, iconSize
+    end
+    specIcon:Show()
+  end
+end
+
+local function SetBadgeShown(tag, shown)
+  shown = not not shown
+  tag:SetShown(shown)
+  if tag.classIcon then
+    tag.classIcon:SetShown(shown and tag.badgeClass ~= nil and not tag.hideClassIconForSpec)
+  end
+  for index, icon in ipairs(tag.specIcons or {}) do
+    icon:SetShown(shown and index <= (tag.specIconCount or 0))
+  end
+end
+
 local function CreateBadge(parent, width, height, fontSize)
   local tag = CreateFrame("Frame", nil, parent)
-  tag:SetSize(width or 18, height or 10)
+  tag.badgeBaseWidth, tag.badgeBaseHeight, tag.badgeFontSize = width or 18, height or 10, fontSize or 8
+  tag:SetSize(tag.badgeBaseWidth, tag.badgeBaseHeight)
   tag:SetFrameLevel(parent:GetFrameLevel() + 4)
   Panel(tag, COLOR.canvas, COLOR.badgeBorder)
-  tag.label = Text(tag, fontSize or 8, COLOR.title, "|cff" .. RANK_COLOR.BiS .. "BIS|r")
+  tag.label = Text(tag, tag.badgeFontSize, COLOR.title, "|cff" .. RANK_COLOR.BiS .. "BIS|r")
   tag.label:SetPoint("CENTER")
   return tag
 end
@@ -175,7 +334,10 @@ BiS.Widgets = {
   COLOR = COLOR, RANK_COLOR = RANK_COLOR,
   Paint = Paint, Panel = Panel, Text = Text, Action = Action,
   CreateSurface = CreateSurface, SizeSurface = SizeSurface,
-  CreateBadge = CreateBadge, CreateGuideBadgeStrip = CreateGuideBadgeStrip, SetGuideBadges = SetGuideBadges,
+  CreateBadge = CreateBadge, SetBadgeLabel = SetBadgeLabel, SetItemBadge = SetItemBadge,
+  SetSpecBadgeIcons = SetSpecBadgeIcons, SetBadgeShown = SetBadgeShown,
+
+  CreateGuideBadgeStrip = CreateGuideBadgeStrip, SetGuideBadges = SetGuideBadges,
   CreateScroll = CreateScroll, UpdateScroll = UpdateScroll,
   CreateSelectionButton = CreateSelectionButton, SetSelected = SetSelected,
 }

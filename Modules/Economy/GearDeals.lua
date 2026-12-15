@@ -6,6 +6,7 @@ Module.description = "Browse the latest Auctionator full scan and save gear to a
 
 local AceGUI = LibStub("AceGUI-3.0")
 local ESCAPE_FRAME = "FictiveFixesForeverGearDealsEscapeFrame"
+local ALL_GEAR = "all"
 table.insert(UISpecialFrames, ESCAPE_FRAME)
 local SLOTS = {
   weapon = "All weapons", armor = "All armor",
@@ -77,7 +78,7 @@ Module.options = {
 
 function Module:OnInitialize()
   self.db = Addon.db:RegisterNamespace("GearDeals", {char = {cart = {}}})
-  self.filters = {gear = GearSelections(), qualities = {}, stats = {}, statMode = "any"}
+  self.filters = {gear = GearSelections(), qualities = {}, stats = {}, statMode = "any", bisList = ALL_GEAR}
 end
 
 function Module:ConnectAuctionator()
@@ -271,6 +272,14 @@ local function ReadItem(listing, getStats, cached)
   return item
 end
 
+local function MatchesBiSPick(pick, name)
+  repeat
+    if not pick.suffix or addonTable.BiS.Catalog.HasSuffix(name, pick.suffix) then return true end
+    pick = pick.nextItemPick
+  until not pick
+  return false
+end
+
 function Module:FindDeals(filters)
   local minRequiredLevel, badMin = ReadLimit(filters.minRequiredLevel)
   local maxRequiredLevel, badMax = ReadLimit(filters.maxRequiredLevel)
@@ -304,6 +313,8 @@ function Module:FindDeals(filters)
   local hasGearFilter = HasGearFilter(gear)
   local qualities = filters.qualities
   local hasQualityFilter = qualities and next(qualities)
+  local bisList = filters.bisList
+  local bisItems = bisList and bisList ~= ALL_GEAR and addonTable.BiS.Catalog.GetCatalog(bisList).items
   for key, listing in pairs(snapshot.listings) do
     if SLOTS[listing.class] then
       gearChoices.slots[listing.class] = SLOTS[listing.class]
@@ -331,11 +342,14 @@ function Module:FindDeals(filters)
     if subtype and subtype ~= "" then
       gearChoices[typeMenu][subtype] = subtype
     end
-    if not hasGearFilter or gear.slots[listing.class] or gear.slots[listing.slot]
-        or (subtype and gear[typeMenu][subtype]) then
+    local bisPick = bisItems and bisItems[listing.itemID or C_Item.GetItemInfoInstant(listing.link)]
+    local inBiSScope = not bisItems or bisPick
+    if inBiSScope and (not hasGearFilter or gear.slots[listing.class] or gear.slots[listing.slot]
+        or (subtype and gear[typeMenu][subtype])) then
       if not item or (next(selected) and not item.stats) then
         missing = missing + 1
       elseif item.vendor > 0 and (not hasQualityFilter or qualities[item.quality])
+          and (not bisPick or MatchesBiSPick(bisPick, variantName or item.linkName or (not item.baseItem and item.name)))
           and MatchesStats(item.stats, selected, filters.statMode)
           and (not minRequiredLevel or item.requiredLevel >= minRequiredLevel)
           and (not maxRequiredLevel or item.requiredLevel <= maxRequiredLevel)
@@ -375,7 +389,7 @@ function Module:FindDeals(filters)
           end
         end
       end
-    elseif not item and next(gear[typeMenu]) then
+    elseif inBiSScope and not item and next(gear[typeMenu]) then
       missing = missing + 1
     end
   end
@@ -605,15 +619,17 @@ function Module:BuildWindow()
       end
       basics:AddChild(input)
     end
-    local function Dropdown(parent, key, label, values, width)
+    local function Dropdown(parent, key, label, values, width, order, searchOnChange)
       local dropdown = AceGUI:Create("Dropdown")
       dropdown:SetLabel(label)
       dropdown:SetRelativeWidth(width)
-      dropdown:SetList(values)
+      dropdown:SetList(values, order)
       dropdown:SetValue(self.filters[key])
-      dropdown:SetCallback("OnValueChanged", function(_, _, value) self.filters[key] = value end)
+      dropdown:SetCallback("OnValueChanged", function(_, _, value)
+        self.filters[key] = value
+        if searchOnChange then self:Search() end
+      end)
       parent:AddChild(dropdown)
-      return dropdown
     end
     Edit("query", "Item name or type", 0.39)
     Edit("minRequiredLevel", "Min. required level", 0.20)
@@ -675,8 +691,16 @@ function Module:BuildWindow()
     end)
     statRow:AddChild(stats)
     Dropdown(statRow, "statMode", "Match stats", STAT_MODES, 0.20)
-    Label(statRow, " ", 0.02)
-    Button(statRow, "Search", 116, function() self:Search() end, "primary")
+    local searchRow = Group(window, "Flow")
+    local bisLabels, bisOrder = {[ALL_GEAR] = "All gear"}, {ALL_GEAR}
+    for _, key in ipairs(addonTable.BiS.Catalog.packs) do
+      local pack = addonTable.BiSGuides[key]
+      bisLabels[key] = pack.spec .. " " .. pack.className
+      bisOrder[#bisOrder + 1] = key
+    end
+    Dropdown(searchRow, "bisList", "Items in BiS list", bisLabels, 0.42, bisOrder, true)
+    Label(searchRow, " ", 0.02)
+    Button(searchRow, "Search", 116, function() self:Search() end, "primary")
   else
     Section(window, "Saved gear", "Saved scan prices are not live. Verify the listing and buy manually in your auction addon.")
   end
@@ -729,7 +753,7 @@ function Module:RenderResults(backward)
     end
     entries = self.results or {}
     if self.results and #entries == 0 then
-      Label(list, "No matching gear. Try widening the level or price range, or clearing gear selections.")
+      Label(list, "No matching gear. Try changing the BiS list or widening the other filters.")
     end
   end
 

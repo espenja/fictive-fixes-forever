@@ -3,6 +3,7 @@
   <Script file="Interface\CombatNotifications.lua"/>
   <Script file="Economy\BagValue.lua"/>
   <Script file="Economy\GearDeals.lua"/>
+  <Script file="Inventory\HerbPanel.lua"/>
   <Script file="Interface\QuestieTrackerHover.lua"/>
   <Script file="Interface\MBBButtonScale.lua"/>
   <Script file="Leveling\GatherTracking.lua"/>

@@ -204,6 +204,12 @@ groups, or Other gear types. For example, check Axes and Swords to see
 either type. Gear matches any checked option across the three menus, then
 must pass the other filters. Clear gear removes these selections without
 resetting the other filters.
+Use Items in BiS list to show only gear recommended for a selected class/spec.
+It uses all installed sources and alternatives for that spec and combines with
+the other filters. It does not change which spec Best in Slot tracks. Choose
+All gear to turn this filter off. If the guide specifies a random suffix, the
+auction's roll must match; if the summary scan cannot confirm the name, retry
+Search with the Auction House open or use a listing scan.
 Name search is case-insensitive and accepts partial names, including suffixes
 such as "monkey" from the client's auction item-key metadata or item link.
 If the client hasn't loaded the variant's name yet, retry Search while the
@@ -283,7 +289,14 @@ For Feral DPS, choose Wowhead, then use Slot rankings to switch to Recommended
 BiS, T0.5 BiS, True BiS, or Hybrid BiS. The sets preserve Wowhead's exact picks
 for each slot, including Ring 1/2 and Trinket 1/2. All guides also includes
 items found only in those sets, labeled Set pick rather than given a rank.
-For Restoration, switch from Slot rankings to Best Options or Low Effort.
+For Restoration, switch from Wowhead's Slot rankings to Best Options or Low
+Effort. Both sets use the December 10 update; the pre-raid slot rankings retain
+the December 1 snapshot because Wowhead now ranks raid and pre-raid gear together.
+Use the Phase 1 button next to Export IDs for the current rankings, or choose
+Phase 1 BiS (Experimental) from Slot rankings for the published 17-piece set.
+Pre-raid switches back. Bag and quest badges, alerts, vendor protection, and the
+Gear Deals BiS filter still use pre-raid. Export IDs uses what you are browsing.
+Search also finds Phase 1 picks not already listed for the same spec and slot.
 Wowhead's Restoration trinket ranks keep HP (healing power) and MP5 (mana per
 5 sec) separate.
 For Feral Tank, use Wowhead > Overall BiS for the embedded build or
@@ -330,23 +343,32 @@ Shift-click inserts the WoW item link into an open chat input when cached.
 For random-roll gear, the hover and chat link show the base item unless you
 have the recommended roll equipped. The copied URL includes the published
 bonus ID when available (for example, Feral DPS's of the Tiger picks).
-Gear in your tracked guide gets a red-bordered BIS badge centered on its icon
-in Blizzard bags, Baganator, and Blizzard's quest windows. The badge marks all
-picks in the tracked guide pack, including alternatives. It stays small in bags
-and is larger on selectable and guaranteed rewards at the NPC and in the quest
-log. Hover to see the guide ranks, slot, and warning.
+Items in any guide for your current class get a red-bordered BIS badge in
+Blizzard bags, Baganator, and Blizzard's quest windows. On a Druid, this marks
+Balance, Restoration, Feral DPS, and Feral Tank picks, even when you track a
+different spec. It does not mark Paladin gear while you play a Druid.
+The badge marks all picks, including alternatives and Phase 1 items. It stays
+small in bags and is larger on selectable and guaranteed quest rewards. Item
+Item badges show BIS as a separate label. Druid item icons also show one matching
+spec icon: Cat Form (Feral DPS), Bear Form (Feral Tank), Moonfire (Balance), or
+Healing Touch (Restoration). Choose its corner and size (6–14 pixels) under
+/fff > Modules > Best in Slot. Lower-corner layouts hide the class icon to avoid
+overlap. Choose Center, Upper-left, or Lower-left to move the BIS text label.
+Hover an item for every matching spec, guide, rank, and warning.
 The map's quest list, Blizzard's objective tracker, and Questie's tracker also
-mark quest titles when at least one of the quest's own rewards is a guide pick.
-You don't need to open the quest first. Prerequisite quests aren't marked unless
-they give a guide reward themselves.
-On the map, the badge sits below the quest marker. Questie shows a red
-`[BIS]` at the start of the title so it stays visible on narrow trackers.
-For your tracked spec, a large gold notice near the top of the screen names a
-matching reward when you accept its quest, and names the guide item you actually
+mark a quest when one of its rewards appears in any guide for your class.
+Quest labels show BIS only; you don't need to open the quest first.
+Prerequisite quests are not marked unless they give a guide reward themselves.
+On the map, the badge sits below the quest marker. Questie shows a red `[BIS]`
+label at the start of the title so it stays visible on narrow trackers.
+
+For your current class, a large gold notice near the top of the screen names
+a matching reward when you accept its quest, and names the guide item you
 claim at turn-in or loot yourself. The BiS window can stay closed. Party members'
 loot and test items don't trigger notices.
 Each notice plays WoW's loot chime through the sound effects channel.
-Only the exact recommended random roll is tagged. The badge does not use a corner slot.
+Random-roll badges require one of the suffixes listed by a guide. A guide entry
+without a suffix matches any roll. The badge does not use a corner slot.
 While a vendor is open, mouse clicks on tagged items in your live bags are
 blocked so you can't right-click to sell or pick them up to drag to the vendor.
 Close the vendor to move the item; use Repair All instead of clicking the item.
@@ -355,8 +377,8 @@ On any class, run /fffbis test to try the badge, warning, and vendor click guard
 with Mageweave Cloth, Gothic Shield of Strength, or Heart of Fire. These are not
 guide items. Run the same command again or reload to turn the preview off.
 
-Use an available source link button to fill the URL field. Only Pre-Raid gear
-is included, not enchants or the separate lower-level gear lists. See
+Use an available source link button to fill the URL field. Enchants and
+separate lower-level gear lists are not included. See
 BiSGuideImport.md for the source evidence, audits, and import procedure.
 
 Adding a feature
@@ -435,8 +457,8 @@ Manual validation
 17. Show/hide Baganator's attached bag slots: the bar should leave room for them.
     Collapse/expand and reopen bags: results should remain without recalculation.
 18. On a druid, open Winterfall Activity in the quest log and at the quest NPC.
-    Earth Warder's Gloves should show BIS on its icon in both places. Hover
-    and select rewards normally; switch to an unrelated quest and check that
+    Earth Warder's Gloves should show BIS with a Druid icon in both places.
+    Select rewards normally. Then switch to an unrelated quest and check that
     its reward icons aren't tagged.
 19. Before opening the quest details, check that Winterfall Activity has BIS
     below its question mark in the map quest list. Hide quest objectives in
@@ -505,8 +527,9 @@ and use `--wowtbc <path-to-json>` instead. It checks every Pre-Raid and
 Realistic placement, including the expanded alternatives and their sources.
 For Feral DPS, use --feral-guide with the Wowhead Feral guide HTML and
 --feral-wowtbc with the Feral page-data JSON linked in BiSGuideImport.md.
-For Restoration, use --resto-guide and --resto-wowtbc with its two snapshots.
-The Wowhead audit includes both sets, the faction pair, and all six Reals prices.
+For Restoration, use --resto-guide with the December 10 Wowhead snapshot and
+--resto-wowtbc with its own snapshot. The Wowhead audit includes the Phase 1 slot
+rankings, all three gear sets, token references, the faction pair, and Reals prices.
 For Feral Tank, use --tank-guide with the rendered Wowhead guide HTML and
 --tank-wowtbc with the page-data JSON. See BiSGuideImport.md for snapshot steps.
 For Retribution, use --ret-guide with both Wowhead Gear panes loaded and

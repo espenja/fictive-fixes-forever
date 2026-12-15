@@ -5,6 +5,7 @@
   <Script file="Guides\Druid\FeralDPSWowhead.lua"/>
   <Script file="Guides\Druid\FeralDPSWoWTBC.lua"/>
   <Script file="Guides\Druid\RestorationWowhead.lua"/>
+  <Script file="Guides\Druid\RestorationWowheadPhase1.lua"/>
   <Script file="Guides\Druid\RestorationWoWTBC.lua"/>
   <Script file="Guides\Druid\FeralTankWowhead.lua"/>
   <Script file="Guides\Druid\FeralTankWoWTBC.lua"/>
