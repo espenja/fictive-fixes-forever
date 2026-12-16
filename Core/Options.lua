@@ -1,24 +1,27 @@
 local addonName, addonTable = ...
 local Addon = addonTable.Addon
 local AceConfigDialog = LibStub("AceConfigDialog-3.0")
+local AceConfig = LibStub("AceConfig-3.0")
 
 function Addon:InitializeOptions()
-  local moduleOptions = {
-    description = {
-      type = "description",
-      name = "Each feature is a separate module. No feature modules have been added yet.",
-      order = 1,
-      hidden = function()
-        return next(self.modules) ~= nil
-      end,
-    },
-  }
-
+  local modulePages = {}
   for moduleName, module in self:IterateModules() do
     local name = moduleName
-    moduleOptions["module_" .. name] = {
+    local appName = addonName .. "_" .. name
+    local pageName = module.displayName or name
+    local settings = module.options
+    if settings then
+      local orderedSettings = {}
+      for key, value in pairs(settings) do
+        orderedSettings[key] = value
+      end
+      orderedSettings.order = 2
+      settings = orderedSettings
+    end
+
+    AceConfig:RegisterOptionsTable(appName, {
       type = "group",
-      name = module.displayName or name,
+      name = pageName,
       args = {
         enabled = {
           type = "toggle",
@@ -32,8 +35,13 @@ function Addon:InitializeOptions()
             self:SetFeatureEnabled(name, value)
           end,
         },
-        settings = module.options,
+        settings = settings,
       },
+    })
+    modulePages[#modulePages + 1] = {
+      appName = appName,
+      name = pageName,
+      module = module,
     }
   end
 
@@ -48,24 +56,26 @@ function Addon:InitializeOptions()
         args = {
           description = {
             type = "description",
-            name = "A personal collection of small fixes and useful features. Feature settings appear under Modules.",
+            name = "A personal collection of useful features. Choose a module under FictiveFixesForever to change its settings.",
             order = 1,
           },
         },
       },
-      modules = {
-        type = "group",
-        name = "Modules",
-        order = 2,
-        args = moduleOptions,
-      },
       profiles = LibStub("AceDBOptions-3.0"):GetOptionsTable(self.db),
     },
   }
-  self.options.args.profiles.order = 3
+  self.options.args.profiles.order = 2
 
-  LibStub("AceConfig-3.0"):RegisterOptionsTable(addonName, self.options)
+  AceConfig:RegisterOptionsTable(addonName, self.options)
   self.settingsPanel, self.settingsCategoryID = AceConfigDialog:AddToBlizOptions(addonName, addonName)
+
+  for _, page in ipairs(modulePages) do
+    page.module.settingsPanel, page.module.settingsCategoryID = AceConfigDialog:AddToBlizOptions(
+      page.appName,
+      page.name,
+      self.settingsCategoryID
+    )
+  end
 end
 
 function Addon:OpenSettings()
