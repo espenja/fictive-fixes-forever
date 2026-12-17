@@ -45,6 +45,8 @@ local function BuildCatalog(pack, preRaid)
   local phase = preRaid and "Phase 1" or nil
   local searchName = phase and (guideName .. " · " .. phase) or guideName
   local slots, bySlot, items, guideViews = {}, {}, {}, {all = not phase}
+  local catalog = {slots = slots, items = items, guideViews = guideViews, pack = pack, name = guideName,
+    wowhead = data, wowtbc = wowtbc, phase = phase, preRaid = preRaid}
   local function GetSlot(label)
     local slot = bySlot[label]
     if not slot then
@@ -56,7 +58,7 @@ local function BuildCatalog(pack, preRaid)
   end
   local function AddEntry(slot, item)
     local id = item[1]
-    local entry = {slot = slot.label, item = item, suffix = item.suffix, order = {}, guideName = searchName, spec = pack.spec}
+    local entry = {slot = slot.label, item = item, suffix = item.suffix, order = {}}
     local list = slot.all
     list[#list + 1] = entry
     slot.byItem[id] = entry
@@ -143,6 +145,7 @@ local function BuildCatalog(pack, preRaid)
   end
 
   local function CompleteEntry(entry)
+    entry.catalog, entry.guideName, entry.spec = catalog, searchName, pack.spec
     local guides = {}
     entry.badgeLabels = {}
     for index, guide in ipairs(GUIDE_BADGES) do
@@ -204,8 +207,7 @@ local function BuildCatalog(pack, preRaid)
       end
     end
   end
-  return {slots = slots, items = items, guideViews = guideViews, pack = pack, name = guideName,
-    wowhead = data, wowtbc = wowtbc, phase = phase, preRaid = preRaid}
+  return catalog
 end
 
 local function GetCatalog(key)
@@ -325,21 +327,66 @@ local function HasPreRaidPick(preRaid, entry)
   return false
 end
 
-local function FindItems(query, results)
+local aliases = {
+  ubrs = "upper blackrock spire", lbrs = "lower blackrock spire", brd = "blackrock depths",
+  dme = "dire maul east", dmw = "dire maul west", dmn = "dire maul north",
+  strat = "stratholme", scholo = "scholomance", ony = "onyxia", bd = "barrow deeps",
+}
+
+local function Normalize(text)
+  return (text:lower():gsub("’", "'"):gsub("'", ""):gsub("%s+", " "))
+end
+
+-- Index the published sources, not the full route: a prerequisite boss may drop a different item.
+local function SourceMatch(entry, query)
+  local sources = entry.searchSources
+  if not sources then
+    sources = {}
+    local function Add(text)
+      if text and text ~= "" then
+        sources[#sources + 1] = {label = text, key = Normalize(text)}
+      end
+    end
+    Add(entry.wowheadSource)
+    if entry.wowheadRepeats then
+      for _, other in ipairs(entry.wowheadRepeats) do Add(other.wowheadSource) end
+    end
+    Add(entry.wowtbcSource)
+    local route = entry.acquisition
+    if route and route.title ~= "Wowhead source" then
+      Add(route.title .. " · " .. route.instructions)
+    end
+    entry.searchSources = sources
+  end
+  for _, source in ipairs(sources) do
+    if source.key:find(query, 1, true) then return source.label end
+  end
+end
+
+local function FindItems(query, results, sourceLabels)
   wipe(results)
+  if sourceLabels then wipe(sourceLabels) end
   local linkID = query:match("|Hitem:(%d+)[:|]")
   local id = tonumber(linkID or query:match("^%d+$"))
   -- An edit box can return escaped hyperlink delimiters.
   local linkName = linkID and (LinkName(query) or LinkName((query:gsub("||", "|"))))
-  local name = not id and query:lower()
+  local name = not id and Normalize(query)
+  local sourceQuery = name and name ~= "" and (aliases[name] or (#name >= 3 and name:find("%a") and name))
   local function Search(catalog)
     if id and not catalog.items[id] then return end
     for _, slot in ipairs(catalog.slots) do
       for _, entry in ipairs(slot.all) do
-        local matches = (id and entry.item[1] == id and (not linkID or not entry.suffix or HasSuffix(linkName, entry.suffix)))
-          or (name and entry.item[2]:lower():find(name, 1, true))
-        if matches and (not catalog.preRaid or not HasPreRaidPick(catalog.preRaid, entry)) then
+        local matches, source
+        if id then
+          matches = entry.item[1] == id and (not linkID or not entry.suffix or HasSuffix(linkName, entry.suffix))
+        else
+          entry.searchName = entry.searchName or Normalize(entry.item[2])
+          matches = name ~= "" and entry.searchName:find(name, 1, true) or (query == "")
+          if sourceQuery then source = SourceMatch(entry, sourceQuery) end
+        end
+        if (matches or source) and (not catalog.preRaid or not HasPreRaidPick(catalog.preRaid, entry)) then
           results[#results + 1] = entry
+          if source and sourceLabels then sourceLabels[entry] = source end
         end
       end
     end

@@ -273,8 +273,11 @@ Use − and + beside Content scale in the footer to adjust the contents from
 Click the percentage to reset to 100%. The setting also applies to How to Get
 It and is saved per character.
 
-Use Search in the footer to look up a drop by partial item name, item ID, or
-WoW item link. Search includes every slot and source across all installed
+Search by item name, ID, item link, boss, instance, quest or vendor. Both
+/fffbis and /fffloot search guide sources. Try /fffloot Chillhowl or
+/fffloot Hyjal Summit. Use at least three letters for a source, or a shortcut
+such as UBRS, LBRS, BRD, BD, Scholo or Strat. Matches include quest rewards
+and other sources, not just direct drops. Search includes every slot across all
 classes and specs, regardless of the guide you are browsing. Each card shows
 the spec, class, and gear slot. Items recommended by multiple specs appear
 separately with their own ranks and sources. Use Previous and Next above the
@@ -286,6 +289,41 @@ For a quick lookup from chat, type /fffbis followed by a name or ID, or type
 Item links respect the guide's listed random rolls; an item ID finds all
 listed rolls for that item.
 
+Quick find, Recent loot, Instances, Wishlist and Progress replace the gear list.
+Click Close to return to your previous slot. With the guide closed, /fffloot
+opens a separate search window. Type part of a name or
+Shift-click a link. If no item or source matches, it checks item names for a single typo.
+IDs and links always use exact matches. Use Up/Down to select, Enter to
+inspect, Tab to cycle all classes, your class and your tracked spec, or Esc
+to close. An empty query shows recent loot. Under Key Bindings > AddOns >
+Fictive Fixes Forever, bind Toggle loot search and Look up the hovered item.
+Hover lookup needs a readable item link in the game tooltip.
+
+Recent loot keeps the latest 100 observations per character. Filter by class,
+tracked spec, guide matches, received items or items you don't own. Available
+means the game exposed the drop, not that it can still be claimed. You may
+see a later record when someone receives it. The journal does not save names
+of players or chat messages.
+Viewed keeps the last 30 items you inspected until you reload or log out.
+
+Open Instances to browse by dungeon, raid and boss or change the source to
+quests, crafting, reputation or vendors. Recognized instances are selected
+when you enter. Select a location manually if the client uses another name.
+The lists reflect published guide sources, not complete boss loot tables.
+
+Click Wishlist in the item details to save a target. Hide excludes that item
+for the spec from normal lists and alerts. Use Excluded to restore it. Search,
+quest and bag warnings and vendor protection still include hidden items.
+Gear slot checks show your equipped rank: green for BiS, purple for #2,
+blue for #3 and amber for #4. All guides uses the best listed rank. Select
+a guide to see only its ranks. Rings and trinkets show the weaker of the two
+positions. Both must be in the top four. Only BiS counts as complete.
+Progress shows equipped BiS picks from the guides. Rings and trinkets need
+both positions filled. Weapon slots follow the equipped weapon type.
+Bags uses your current inventory. Bank uses Syndicator's cached data for this
+character. Visit the bank to refresh it. Compare with equipped shows positions
+in the same guide and slot, not a predicted DPS or healing change.
+
 Click Export IDs in the header to get one comma-separated line for the
 class/spec you are browsing, including alternatives from all its guides.
 The full list is selected: press Ctrl+C. In Baganator's category editor,
@@ -296,8 +334,8 @@ The All guides view keeps Wowhead's order and ranks first. It then adds
 WoWTBC.gg's Pre-Raid, Realistic, and T1 picks. Choose one guide above the cards
 to see its published order. WoWTBC views have Ring 1/2 and Trinket 1/2 switches.
 Split weapon lists keep their positions from WoWTBC's combined list. Shared
-picks appear once in All guides. Red Wowhead and blue WoWTBC badges show each
-item's position beside its source on cards and in How to Get It. Wowhead items
+picks appear once in All guides. Rows show one primary rank. Click a row to see
+red Wowhead and blue WoWTBC rankings in How to Get It. Wowhead items
 on the same guide row share its number and keep its rank.
 For Feral DPS, choose Wowhead, then use Slot rankings to switch to Recommended
 BiS, T0.5 BiS, True BiS, or Hybrid BiS. The sets preserve Wowhead's exact picks
@@ -308,8 +346,8 @@ Effort. Both sets use the December 10 update; the pre-raid slot rankings retain
 the December 1 snapshot because Wowhead now ranks raid and pre-raid gear together.
 Use the Phase 1 button next to Export IDs for the current rankings, or choose
 Phase 1 BiS (Experimental) from Slot rankings for the published 17-piece set.
-Pre-raid switches back. Bag and quest badges, alerts, vendor protection, and the
-Gear Deals BiS filter still use pre-raid. Export IDs uses what you are browsing.
+Pre-raid switches back. Class badges and alerts include Phase 1 picks.
+Export IDs uses what you are browsing.
 Search also finds Phase 1 picks not already listed for the same spec and slot.
 Wowhead's Restoration trinket ranks keep HP (healing power) and MP5 (mana per
 5 sec) separate.
@@ -333,9 +371,9 @@ WoWTBC numbers show source order, not a DPS rank. For rings and trinkets,
 #2/3 means second for slot 1 and third for slot 2; a dash means not listed.
 Alt means a backup pick for that list. The Realistic list is intended to leave
 out epics and BoE world drops. A pick can be Alt in one list and BiS in another.
-WoWTBC.gg-only items show BiS or Alt on the left. Faction variants are labeled.
+WoWTBC.gg-only items show BiS or Alt on the right. Faction variants are labeled.
 Item IDs aren't shown on the cards; click an item to get its Wowhead URL.
-Scroll the cards to see more picks; the right column shows where to get them.
+Scroll the cards to see more picks. The source sits below each item name.
 The two Blackrock Depths ring quests also name each faction's chain starter.
 Hover over a card to see its tooltip at the left edge of the BiS window.
 Equipped comparisons appear to its left when there is room. In tighter space,
@@ -362,8 +400,8 @@ Blizzard bags, Baganator, and Blizzard's quest windows. On a Druid, this marks
 Balance, Restoration, Feral DPS, and Feral Tank picks, even when you track a
 different spec. It does not mark Paladin gear while you play a Druid.
 The badge marks all picks, including alternatives and Phase 1 items. It stays
-small in bags and is larger on selectable and guaranteed quest rewards. Item
-Item badges show BIS as a separate label. Druid item icons also show one matching
+small in bags and is larger on selectable and guaranteed quest rewards.
+Item badges show BIS as a separate label. Druid item icons also show a matching
 spec icon: Cat Form (Feral DPS), Bear Form (Feral Tank), Moonfire (Balance), or
 Healing Touch (Restoration). Choose its corner and size (6–14 pixels) under
 /fff > Best in Slot. Lower-corner layouts hide the class icon to avoid
@@ -376,11 +414,17 @@ Prerequisite quests are not marked unless they give a guide reward themselves.
 On the map, the badge sits below the quest marker. Questie shows a red `[BIS]`
 label at the start of the title so it stays visible on narrow trackers.
 
-For your current class, a large gold notice near the top of the screen names
-a matching reward when you accept its quest, and names the guide item you
-claim at turn-in or loot yourself. The BiS window can stay closed. Party members'
-loot and test items don't trigger notices.
-Each notice plays WoW's loot chime through the sound effects channel.
+Loot alerts work with the browser closed. The game must expose the loot slot
+or a group roll to warn you before someone receives an item. Master loot and
+unopened corpses may not expose drops. Compatible Blizzard group roll frames
+also show a spec and rank. Alerts include accepted quests and personal loot.
+WH means Wowhead. PR, R and T1 mean WoWTBC Pre-Raid, Realistic and Tier 1.
+Click to inspect, right-click to dismiss or drag to move the stack.
+
+Under /fff > Best in Slot > Loot and quest alerts, click Preview alert to try
+it. Adjust size, duration, rank thresholds, sound and specs per character.
+Zero seconds keeps the four newest alerts until dismissed. Other players'
+awards and item links in chat are optional alerts. Sound uses the SFX channel.
 Random-roll badges require one of the suffixes listed by a guide. A guide entry
 without a suffix matches any roll. The badge does not use a corner slot.
 While a vendor is open, mouse clicks on tagged items in your live bags are

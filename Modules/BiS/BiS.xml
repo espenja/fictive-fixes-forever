@@ -24,4 +24,9 @@
   <Script file="Details.lua"/>
   <Script file="ItemList.lua"/>
   <Script file="Window.lua"/>
+  <Script file="Gear.lua"/>
+  <Script file="Alerts.lua"/>
+  <Script file="QuickSearch.lua"/>
+  <Script file="Instances.lua"/>
+  <Script file="Journal.lua"/>
 </Ui>

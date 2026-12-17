@@ -3,7 +3,6 @@ local BiS = addonTable.BiS
 local GUIDE_BADGES = BiS.Catalog.GUIDE_BADGES
 
 local RANK_COLOR = {BiS = "ffd064", ["Alternative BiS"] = "ffd064", Great = "8ee4ac", Good = "90c7ff", ["Pre-BiS"] = "8ee4ac", ["BoE/Craftable"] = "c4c8d1", Option = "c4c8d1"}
-local CARD_BADGE_PADDING, CARD_BADGE_GAP = 5, 2
 local GUIDE_BADGE_HEIGHT, GUIDE_BADGE_GAP = 13, 4
 local COLOR = {
   border = {0.22, 0.28, 0.35}, canvas = {0.045, 0.06, 0.08}, panel = {0.065, 0.085, 0.11},
@@ -12,6 +11,12 @@ local COLOR = {
   accent = {1, 0.68, 0.36}, title = {0.94, 0.96, 0.98}, text = {0.81, 0.86, 0.91},
   muted = {0.68, 0.74, 0.81}, equipped = {0.56, 0.89, 0.69},
 }
+
+local function Art(parent, name, layer)
+  local texture = parent:CreateTexture(nil, layer or "ARTWORK")
+  texture:SetTexture("Interface\\AddOns\\FictiveFixesForever\\Modules\\BiS\\Art\\" .. name)
+  return texture
+end
 
 local function Paint(frame, color, layer)
   local texture = frame:CreateTexture(nil, layer or "BACKGROUND")
@@ -57,49 +62,34 @@ local function CreateGuideBadgeStrip(parent, width)
   return strip
 end
 
-local function SetGuideBadges(strip, entry, stacked)
-  local limit = not stacked and strip:GetWidth()
-  local padding = stacked and CARD_BADGE_PADDING or 0
-  local x, y, widest = padding, padding, 0
+local function SetGuideBadges(strip, entry)
+  local limit = strip:GetWidth()
+  local x, y = 0, 0
   for index, guide in ipairs(GUIDE_BADGES) do
     local label, badge = entry.badgeLabels[index], strip.badges[index]
     if label then
       if not badge then
         badge = CreateFrame("Frame", nil, strip)
         badge.label = Text(badge, 9, guide.color)
-        if stacked then
-          badge.label:SetPoint("LEFT")
-        else
-          Paint(badge, guide.color):SetAlpha(0.16)
-          badge.label:SetPoint("CENTER")
-        end
+        Paint(badge, guide.color):SetAlpha(0.16)
+        badge.label:SetPoint("CENTER")
         strip.badges[index] = badge
       end
-      badge.label:SetText(stacked and (label:gsub("%s*%-%s+.+$", "")) or label)
-      local width = math.ceil(badge.label:GetStringWidth()) + (stacked and 0 or 8)
-      if stacked then
-        widest = math.max(widest, width)
-      elseif x > 0 and x + width > limit then
+      badge.label:SetText(label)
+      local width = math.min(limit, math.ceil(badge.label:GetStringWidth()) + 8)
+      if x > 0 and x + width > limit then
         x, y = 0, y + GUIDE_BADGE_HEIGHT + GUIDE_BADGE_GAP
       end
       badge:SetSize(width, GUIDE_BADGE_HEIGHT)
       badge:ClearAllPoints()
       badge:SetPoint("TOPLEFT", strip, "TOPLEFT", x, -y)
       badge:Show()
-      if stacked then
-        y = y + GUIDE_BADGE_HEIGHT + CARD_BADGE_GAP
-      else
-        x = x + width + GUIDE_BADGE_GAP
-      end
+      x = x + width + GUIDE_BADGE_GAP
     elseif badge then
       badge:Hide()
     end
   end
-  if stacked then
-    strip:SetSize(widest + 2 * padding, y + padding - CARD_BADGE_GAP)
-  else
-    strip:SetHeight(y + GUIDE_BADGE_HEIGHT)
-  end
+  strip:SetHeight(y + GUIDE_BADGE_HEIGHT)
 end
 
 local CLASS_ICON_TEXTURE = "Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES"
@@ -115,6 +105,9 @@ local SPEC_ICON_TEXTURES = {
   ["Feral Tank"] = "Interface\\Icons\\Ability_Racial_BearForm",
   Balance = "Interface\\Icons\\Spell_Nature_StarFall",
   Restoration = "Interface\\Icons\\Spell_Nature_HealingTouch",
+  Holy = "Interface\\Icons\\Spell_Holy_HolyBolt",
+  Protection = "Interface\\Icons\\Spell_Holy_DevotionAura",
+  Retribution = "Interface\\Icons\\Spell_Holy_AuraOfLight",
 }
 local SPEC_ICON_PLACEMENTS = {
   topLeft = {point = "TOPLEFT", x = 1, y = -1, direction = 1},
@@ -335,6 +328,7 @@ local function CreateSelectionButton(parent, onClick)
 end
 
 BiS.Widgets = {
+  Art = Art, SPEC_ICON_TEXTURES = SPEC_ICON_TEXTURES,
   COLOR = COLOR, RANK_COLOR = RANK_COLOR,
   Paint = Paint, Panel = Panel, Text = Text, Action = Action,
   CreateSurface = CreateSurface, SizeSurface = SizeSurface,

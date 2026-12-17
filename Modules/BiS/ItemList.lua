@@ -1,23 +1,21 @@
 local _, addonTable = ...
-local Module = addonTable.Addon:GetModule("BiS")
+local Addon = addonTable.Addon
+local Module = Addon:GetModule("BiS")
 local BiS = addonTable.BiS
-local SPLIT_SLOTS, MatchesItemRoll = BiS.Catalog.SPLIT_SLOTS, BiS.Catalog.MatchesItemRoll
+local SPLIT_SLOTS = BiS.Catalog.SPLIT_SLOTS
 local FindItems = BiS.Catalog.FindItems
 local Widgets = BiS.Widgets
 local COLOR, RANK_COLOR = Widgets.COLOR, Widgets.RANK_COLOR
+local CHECK_COLORS = {COLOR.equipped, {0.80, 0.56, 1}, {0.38, 0.76, 1}, {1, 0.72, 0.30}}
 local Paint, Text, Action = Widgets.Paint, Widgets.Text, Widgets.Action
-local CreateGuideBadgeStrip, SetGuideBadges = Widgets.CreateGuideBadgeStrip, Widgets.SetGuideBadges
 local CreateScroll, UpdateScroll = Widgets.CreateScroll, Widgets.UpdateScroll
 local CreateSelectionButton, SetSelected = Widgets.CreateSelectionButton, Widgets.SetSelected
 
 local ITEM_URL = "https://www.wowhead.com/forever/item="
-local NAV_TOP, NAV_BOTTOM = 63, 60
-local CARD_HEIGHT, CARD_GAP = 80, 6
-local SEARCH_CARD_HEIGHT, SEARCH_PAGE_SIZE = 110, 24
-local CARD_RANK_LEFT, CARD_RANK_WIDTH = 10, 88
-local CARD_ICON_LEFT, CARD_ICON_SIZE = CARD_RANK_LEFT + CARD_RANK_WIDTH + 10, 34
-local CARD_ITEM_LEFT, CARD_RIGHT_PADDING = CARD_ICON_LEFT + CARD_ICON_SIZE + 12, 12
-local CARD_ITEM_Y = 6 -- Leave room below the item line for secondary labels.
+local NAV_TOP, NAV_BOTTOM = 101, 60
+local CARD_HEIGHT, CARD_GAP = 60, 3
+local SEARCH_CARD_HEIGHT, SEARCH_PAGE_SIZE = 76, 24
+local CARD_ICON_LEFT, CARD_ICON_SIZE, CARD_ITEM_LEFT = 12, 34, 58
 local GUIDE_VIEWS = {
   {key = "all", label = "All guides", width = 64},
   {key = "wowhead", label = "Wowhead", width = 64},
@@ -34,6 +32,7 @@ local INVENTORY_SLOTS = {
   ["2H Weapons"] = {"MainHandSlot"}, Offhands = {"SecondaryHandSlot"}, Idols = {"RangedSlot"},
   Ranged = {"RangedSlot"}, Relics = {"RangedSlot"},
 }
+BiS.inventorySlots = INVENTORY_SLOTS
 
 local function ResolveItem(id, card, details)
   local _, link, quality = C_Item.GetItemInfo(id)
@@ -43,6 +42,7 @@ local function ResolveItem(id, card, details)
   if card then
     card.link = link
     card.name:SetTextColor(r, g, b)
+    card.glow:SetVertexColor(r, g, b)
     card.icon:SetTexture(select(5, C_Item.GetItemInfoInstant(id)) or 134400)
   end
   if details then details.name:SetTextColor(r, g, b) end
@@ -62,85 +62,97 @@ function Module:RefreshItemInfo(id)
 end
 
 function Module:RefreshEquipped()
-  if self.searchQuery or not self.window or not self.window:IsShown() then return end
-  local slot = self.browseCatalog.slots[self.selected].label
-  local links, byID = {}, {}
-  for _, slotName in ipairs(INVENTORY_SLOTS[slot]) do
-    local slotID = GetInventorySlotInfo(slotName)
-    local link = GetInventoryItemLink("player", slotID)
-    if link then
-      local show = true
-      if slot == "1H Weapons" or slot == "2H Weapons" then
-        local equipLoc = select(4, C_Item.GetItemInfoInstant(link))
-        show = (equipLoc == "INVTYPE_2HWEAPON") == (slot == "2H Weapons")
-      end
-      if show then
-        links[#links + 1] = link
-        local id = tonumber(link:match("|Hitem:(%d+)"))
-        if id then byID[id] = link end
-      end
+  self:UpdateDetailActions()
+  self:RefreshJournal()
+  if not self.window or not self.window:IsShown() then return end
+  if not self.searchQuery then
+    local label = self.browseCatalog.slots[self.selected].label
+    local links = {}
+    for lane = 1, #INVENTORY_SLOTS[label] do
+      local link = BiS.Equipped(label, lane)
+      if link then links[#links + 1] = link end
     end
+    self.equipped:SetText("Equipped: " .. (#links > 0 and table.concat(links, "  /  ") or "None in this slot"))
   end
-  self.equipped:SetText("Equipped: " .. (#links > 0 and table.concat(links, "  /  ") or "None in this slot"))
-  for id, card in pairs(self.rows) do
-    local link = byID[id]
+  local catalog = self.browseCatalog
+  for index, slot in ipairs(self.browseCatalog.slots) do
+    local check = self.slotButtons[index].check
+    local color = CHECK_COLORS[self:SlotRank(catalog, slot.label, self.guideView)]
+    check:SetShown(color ~= nil)
+    if color then check:SetVertexColor(unpack(color)) end
+  end
+  for _, card in pairs(self.rows) do
     while card do
-      card.equipped = link and MatchesItemRoll(card, link) and link or nil
-      card.equippedLabel:SetShown(card.equipped ~= nil)
+      local owned, link = self:IsOwned(card.entry, card)
+      card.equipped = link
+      card.equippedLabel:SetText(owned or "")
+      card.equippedLabel:SetShown(not not owned)
       card = card.nextMatch
     end
   end
+end
+
+function Module:SelectCard(card)
+  local item = card.item
+  local bonus = item.bonus or (card.suffix == card.entry.suffix and card.entry.item.bonus)
+  self.url:SetText(ITEM_URL .. item[1] .. (bonus and ("?bonus=" .. bonus) or ""))
+  self:HideItemTooltip()
+  self:ShowDetails(card)
+  self:HighlightSelection()
+end
+
+function Module:HighlightSelection()
+  local selected = self.details and self.details:IsShown() and self.details.entry
+  for _, card in ipairs(self.cards) do card.selected:SetShown(card.entry == selected) end
 end
 
 local function CreateCard(module)
   local card = CreateFrame("Button", nil, module.content)
   Paint(card, COLOR.card)
   Paint(card, COLOR.hover, "HIGHLIGHT")
+  card.selected = Widgets.Art(card, "Fade", "BORDER")
+  card.selected:SetAllPoints()
+  card.selected:SetVertexColor(1, 0.65, 0.24, 0.26)
+  card.glow = Widgets.Art(card, "Glow", "BORDER")
+  card.glow:SetSize(58, 58)
+  card.glow:SetPoint("LEFT", 0, 0)
+  card.star = Widgets.Art(card, "Star", "OVERLAY")
+  card.star:SetSize(16, 16)
+  card.star:SetVertexColor(1, 0.8, 0.25)
+  card.star:SetPoint("LEFT", 35, -15)
 
   local icon = card:CreateTexture(nil, "ARTWORK")
   icon:SetSize(CARD_ICON_SIZE, CARD_ICON_SIZE)
-  icon:SetPoint("LEFT", CARD_ICON_LEFT, CARD_ITEM_Y)
+  icon:SetPoint("LEFT", CARD_ICON_LEFT, 0)
   icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
   card.icon = icon
-  local divider = card:CreateTexture(nil, "BORDER")
-  divider:SetPoint("TOP", 0, -8)
-  divider:SetPoint("BOTTOM", 0, 8)
-  divider:SetWidth(1)
-  divider:SetColorTexture(unpack(COLOR.border))
-
-  card.rank = Text(card, 10, COLOR.text)
-  card.rank:SetPoint("LEFT", CARD_RANK_LEFT, CARD_ITEM_Y)
-  card.rank:SetSize(CARD_RANK_WIDTH, 44)
+  card.rank = Text(card, 11, COLOR.text)
+  card.rank:SetPoint("RIGHT", -10, 7)
+  card.rank:SetSize(116, 36)
+  card.rank:SetJustifyH("RIGHT")
   card.rank:SetJustifyV("MIDDLE")
-  card.rank:SetWordWrap(true)
-  card.equippedLabel = Text(card, 10, COLOR.equipped, "Equipped")
-  card.equippedLabel:SetPoint("BOTTOMLEFT", CARD_RANK_LEFT, 8)
+  card.rank:SetMaxLines(3)
+  card.equippedLabel = Text(card, 11, COLOR.equipped)
+  card.equippedLabel:SetPoint("BOTTOMRIGHT", -10, 6)
   card.name = Text(card, 15, COLOR.title)
-  card.name:SetPoint("LEFT", CARD_ITEM_LEFT, CARD_ITEM_Y)
-  card.name:SetPoint("RIGHT", divider, "LEFT", -12, CARD_ITEM_Y)
-  card.name:SetHeight(49)
-  card.name:SetJustifyV("MIDDLE")
-  card.name:SetWordWrap(true)
+  card.name:SetPoint("TOPLEFT", CARD_ITEM_LEFT, -10)
+  card.name:SetPoint("TOPRIGHT", -222, -10)
+  card.name:SetHeight(18)
+  card.name:SetWordWrap(false)
   card.faction = Text(card, 11, COLOR.muted)
-  card.faction:SetHeight(13)
-  card.guideLabel = Text(card, 11, COLOR.accent)
-  card.guideLabel:SetPoint("BOTTOMLEFT", CARD_ICON_LEFT, 22)
-  card.guideLabel:SetPoint("BOTTOMRIGHT", divider, "BOTTOMLEFT", -12, 14)
-  card.guideLabel:SetHeight(13)
-  card.guideBadges = CreateGuideBadgeStrip(card)
-  card.guideBadges:SetPoint("TOPRIGHT", -CARD_RIGHT_PADDING, -8)
-  Paint(card.guideBadges, COLOR.panel)
-  card.sourceTitle = Text(card, 12, COLOR.accent)
-  card.sourceTitle:SetPoint("TOPLEFT", divider, "TOPRIGHT", 12, 0)
-  card.sourceTitle:SetPoint("TOPRIGHT", card.guideBadges, "TOPLEFT", -8, 0)
-  card.sourceTitle:SetWordWrap(true)
-  card.sourceTitle:SetMaxLines(2)
-  card.source = Text(card, 11, COLOR.text)
-  card.source:SetPoint("TOPLEFT", card.sourceTitle, "BOTTOMLEFT", 0, -3)
-  card.source:SetPoint("TOPRIGHT", card.sourceTitle, "BOTTOMRIGHT", 0, -3)
-  card.source:SetPoint("BOTTOMLEFT", divider, "BOTTOMRIGHT", 12, 0)
-  card.source:SetJustifyV("TOP")
-  card.source:SetWordWrap(true)
+  card.faction:SetPoint("TOPRIGHT", -134, -13)
+  card.faction:SetSize(86, 14)
+  card.faction:SetJustifyH("RIGHT")
+  card.faction:SetWordWrap(false)
+  card.guideLabel = Text(card, 12, COLOR.accent)
+  card.guideLabel:SetPoint("BOTTOMLEFT", CARD_ITEM_LEFT, 8)
+  card.guideLabel:SetPoint("BOTTOMRIGHT", -130, 8)
+  card.guideLabel:SetHeight(14)
+  card.source = Text(card, 12, COLOR.muted)
+  card.source:SetPoint("TOPLEFT", CARD_ITEM_LEFT, -33)
+  card.source:SetPoint("TOPRIGHT", -130, -33)
+  card.source:SetHeight(16)
+  card.source:SetWordWrap(false)
 
   card:SetScript("OnEnter", function(self) module:ShowItemTooltip(self, self) end)
   card:SetScript("OnLeave", function() module:HideItemTooltip() end)
@@ -152,11 +164,7 @@ local function CreateCard(module)
         insert(link)
       end
     else
-      local item = self.item
-      local bonus = item.bonus or (self.suffix == self.entry.suffix and self.entry.item.bonus)
-      module.url:SetText(ITEM_URL .. item[1] .. (bonus and ("?bonus=" .. bonus) or ""))
-      module:HideItemTooltip()
-      module:ShowDetails(self)
+      module:SelectCard(self)
     end
   end)
   return card
@@ -169,7 +177,6 @@ local function LayoutCard(card, content, position, height, searching)
   card:SetPoint("TOPLEFT", content, "TOPLEFT", 0, offset)
   card:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, offset)
   card:SetHeight(height)
-  card.faction:SetPoint("BOTTOMLEFT", searching and CARD_ICON_LEFT or CARD_ITEM_LEFT, 8)
   card.guideLabel:SetShown(searching)
 end
 
@@ -194,24 +201,17 @@ local function RenderCards(module, entries, fromSet, wowtbcView)
     LayoutCard(card, module.content, position, rowHeight, searching)
     local item, acquisition = pick and pick.item or entry.item, entry.acquisition
     local id = item[1]
-    local instructions = acquisition.instructions
-    local price = entry.price
-    if price then instructions = instructions .. ("\nCost: %d Undermine Reals"):format(price) end
-    if entry.companion then instructions = instructions .. "\nPair with " .. entry.companion[2] end
-    if pick and pick.contextLabel then instructions = pick.contextLabel .. ": " .. pick.position .. "\n" .. instructions end
+    local source = searching and module.searchSources[entry] or (acquisition.title .. " · " .. acquisition.instructions)
+    if entry.price then source = entry.price .. " Undermine Reals · " .. source end
+    if pick and pick.contextLabel then source = pick.contextLabel .. ": " .. pick.position .. " · " .. source end
     card.item, card.entry, card.setPick = item, entry, pick
     card.suffix = item.suffix or entry.suffix
     card.name:SetText(item[2])
     local faction = item.faction or entry.item.faction
     card.faction:SetText(searching and (entry.slot .. (faction and (" · " .. faction) or "")) or faction or "")
-    if searching then
-      card.guideLabel:SetText(entry.guideName)
-      card.equipped = nil
-      card.equippedLabel:Hide()
-    end
-    card.sourceTitle:SetText(acquisition.title)
-    card.source:SetText(instructions)
-    SetGuideBadges(card.guideBadges, entry, true)
+    if searching then card.guideLabel:SetText(entry.guideName) end
+    card.source:SetText((source:gsub("\n", " ")))
+    card.star:SetShown(module:IsWanted(entry))
     local rank = entry.rank
     if pick then rank = pick.contextLabel or (SPLIT_SLOTS[entry.slot] and pick.position) or "Set pick"
     elseif wowtbcView then rank = entry.order[wowtbcView][module.placement] == 1 and "BiS" or "Alt" end
@@ -231,13 +231,16 @@ local function RenderCards(module, entries, fromSet, wowtbcView)
     end
     local label = tier == "Alternative BiS" and "Alt BiS" or tier == "Optional" and "Option" or tier
     if qualifier then label = label .. "\n" .. qualifier end
-    card.rank:SetText("|cff" .. (RANK_COLOR[tier] or RANK_COLOR.Option) .. label .. "|r")
+    local order = wowtbcView and entry.order[wowtbcView][module.placement] or entry.order.wowhead
+    local prefix = not pick and order and ("#" .. order .. "  ") or ""
+    card.rank:SetText(prefix .. "|cff" .. (RANK_COLOR[tier] or RANK_COLOR.Option) .. label .. "|r")
     card.nextMatch, module.rows[id] = module.rows[id], card
     ResolveItem(id, card)
     card:Show()
   end
   for position = count + 1, #module.cards do module.cards[position]:Hide() end
   module:RefreshEquipped()
+  module:HighlightSelection()
 
   local height = math.max(1, count * (rowHeight + CARD_GAP) - CARD_GAP)
   module.content:SetHeight(height)
@@ -266,7 +269,8 @@ function Module:ShowSlot(index)
     self.note:SetPoint("TOPRIGHT", 0, -25)
     if self.searchResultsQuery ~= self.searchQuery then
       self.searchResults = self.searchResults or {}
-      FindItems(self.searchQuery, self.searchResults)
+      self.searchSources = self.searchSources or {}
+      FindItems(self.searchQuery, self.searchResults, self.searchSources)
       self.searchResultsQuery, self.searchPage = self.searchQuery, 1
     end
     local count = #self.searchResults
@@ -318,6 +322,13 @@ function Module:ShowSlot(index)
   local entries = slot[view]
   if setIndex then entries = slot.wowheadSets[setIndex]
   elseif wowtbc then entries = entries[self.placement] end
+  if entries and Addon.db.char.bisPreferences then
+    local filtered = {}
+    for _, result in ipairs(entries) do
+      if not self:IsExcluded(result.entry or result) then filtered[#filtered + 1] = result end
+    end
+    entries = filtered
+  end
   RenderCards(self, entries, setIndex, wowtbc and view)
 end
 
@@ -345,9 +356,17 @@ local function UpdateSlotButtons(module)
           module:ShowSlot(index)
         end
       end)
+      button.icon = button:CreateTexture(nil, "ARTWORK")
+      button.icon:SetPoint("LEFT", 6, 0)
+      button.label:SetPoint("LEFT", 25, 0)
+      button.check = Widgets.Art(button, "Check")
+      button.check:SetSize(13, 13)
+      button.check:SetPoint("RIGHT", -2, 0)
       buttons[index] = button
     end
     button.label:SetText(slot.label)
+    local _, texture = GetInventorySlotInfo(INVENTORY_SLOTS[slot.label][1])
+    button.icon:SetTexture(texture)
     SetSelected(button, false)
     button:Show()
   end
@@ -442,6 +461,7 @@ end
 
 local function CreateItemList(module, surface, nav)
   local body = CreateFrame("Frame", nil, surface)
+  module.itemBody = body
   body:SetPoint("TOPLEFT", nav, "TOPRIGHT", 18, -11)
   body:SetPoint("BOTTOMRIGHT", -18, 70)
   module.heading = Text(body, 18, COLOR.title)
@@ -473,13 +493,15 @@ function Module:LayoutSlotList()
   local height = self.surface:GetHeight() - NAV_TOP - NAV_BOTTOM
   self.nav:SetHeight(height)
   local count = #self.browseCatalog.slots
-  local step = math.min(26, math.floor((height - 38) / count))
+  local step = math.min(32, math.floor((height - 32) / count))
   for index = 1, count do
     local button = self.slotButtons[index]
     local y = -32 - (index - 1) * step
     button:SetPoint("TOPLEFT", 10, y)
     button:SetPoint("TOPRIGHT", -10, y)
     button:SetHeight(step - 2)
+    local iconSize = math.min(16, step - 3)
+    button.icon:SetSize(iconSize, iconSize)
   end
 end
 

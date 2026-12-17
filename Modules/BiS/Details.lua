@@ -11,7 +11,7 @@ local CreateSurface, SizeSurface = Widgets.CreateSurface, Widgets.SizeSurface
 local CreateGuideBadgeStrip, SetGuideBadges = Widgets.CreateGuideBadgeStrip, Widgets.SetGuideBadges
 local CreateScroll, UpdateScroll = Widgets.CreateScroll, Widgets.UpdateScroll
 
-local DETAIL_WIDTH, DETAIL_HEIGHT, DETAIL_GAP = 300, 382, 10
+local DETAIL_WIDTH, DETAIL_HEIGHT, DETAIL_GAP = 300, 448, 6
 
 local function PlaceDetails(window, details)
   local scale = window:GetScale()
@@ -30,7 +30,7 @@ local function PlaceDetails(window, details)
     window:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -needed, bottom)
     details:SetPoint("TOPLEFT", window, "TOPRIGHT", DETAIL_GAP, 0)
   else
-    details:SetPoint("TOPRIGHT", window, "TOPRIGHT", -10, -70)
+    details:SetPoint("TOPRIGHT", window, "TOPRIGHT", -10, -36)
   end
 end
 
@@ -83,6 +83,7 @@ local function BuildDetails(module)
     details:StopMovingOrSizing()
     details.pinned = nil
     pinLabel:SetText("Pin")
+    module:HighlightSelection()
   end)
 
   local dock = Action(header, "Dock", 54, 22, 11)
@@ -128,7 +129,7 @@ local function BuildDetails(module)
   details.source:SetWordWrap(true)
   local view = CreateFrame("Frame", nil, surface)
   view:SetPoint("TOPLEFT", details.guideBadges, "BOTTOMLEFT", 0, -45)
-  view:SetPoint("BOTTOMRIGHT", -24, 14)
+  view:SetPoint("BOTTOMRIGHT", -24, 76)
   local content = CreateFrame("Frame", nil, view)
   content:SetPoint("TOPLEFT")
   content:SetSize(routeWidth, 1)
@@ -139,6 +140,31 @@ local function BuildDetails(module)
   body:SetSpacing(3)
   details.body, details.view, details.content = body, view, content
   details.scroll = CreateScroll(surface, view, content, 52)
+  local divider = Widgets.Art(surface, "Line")
+  divider:SetPoint("BOTTOMLEFT", 12, 62)
+  divider:SetPoint("BOTTOMRIGHT", -12, 62)
+  divider:SetHeight(12)
+  divider:SetVertexColor(unpack(COLOR.accent))
+  local want, wantLabel = Action(surface, "Wishlist", 76, 23, 11, function() module:ToggleWanted(details.entry) end)
+  want:SetPoint("BOTTOMLEFT", 10, 8)
+  local hide, hideLabel = Action(surface, "Hide", 58, 23, 11, function() module:ToggleExcluded(details.entry) end)
+  hide:SetPoint("LEFT", want, "RIGHT", 4, 0)
+  local copy = Action(surface, "Copy link", 78, 23, 11, function()
+    module:Open()
+    module.url:SetText(details.itemURL)
+    module.url:SetFocus()
+    module.url:HighlightText()
+  end)
+  copy:SetPoint("LEFT", hide, "RIGHT", 4, 0)
+  local compare, compareLabel = Action(surface, "Compare", 1, 23, 11)
+  compare:SetPoint("BOTTOMLEFT", 10, 35)
+  compare:SetPoint("BOTTOMRIGHT", -10, 35)
+  compare:SetScript("OnClick", function()
+    details.comparing = not details.comparing
+    module:UpdateDetailActions()
+    details.scroll:SetValue(0)
+  end)
+  details.wantLabel, details.hideLabel, details.compareLabel = wantLabel, hideLabel, compareLabel
   return details
 end
 
@@ -149,12 +175,28 @@ local function LayoutRoute(details, offset)
   UpdateScroll(details.scroll, height - details.view:GetHeight(), offset)
 end
 
+function Module:UpdateDetailActions()
+  local details = self.details
+  if not details or not details:IsShown() then return end
+  local entry = details.entry
+  details.wantLabel:SetText(self:IsWanted(entry) and "Unstar" or "Wishlist")
+  details.hideLabel:SetText(self:IsExcluded(entry) and "Restore" or "Hide")
+  details.compareLabel:SetText(details.comparing and "How to get it" or "Compare with equipped")
+  if details.comparing then
+    details.body:SetText(self:ComparisonDetails(entry))
+  else
+    details.body:SetText(details.instructions)
+  end
+  LayoutRoute(details, details.scroll:GetValue())
+end
+
 function Module:ShowDetails(card)
   local window = self.window
   if not self.details then self.details = BuildDetails(self) end
   local details = self.details
   local item = card.item
   local entry = card.entry
+  self:RememberViewed(entry)
   local acquisition = entry.acquisition
   local instructions = acquisition.detail
   local price = entry.price
@@ -187,12 +229,26 @@ function Module:ShowDetails(card)
   details.itemID, details.entry = item[1], entry
   local faction = item.faction or entry.item.faction
   details.name:SetText(item[2] .. (faction and (" · " .. faction) or ""))
-  details.name:SetTextColor(card.name:GetTextColor())
+  if card.name then
+    details.name:SetTextColor(card.name:GetTextColor())
+  else
+    local quality = select(3, C_Item.GetItemInfo(item[1]))
+    local color = ITEM_QUALITY_COLORS[quality]
+    if color then details.name:SetTextColor(color.r, color.g, color.b) else details.name:SetTextColor(unpack(COLOR.title)) end
+  end
   details.source:SetText(acquisition.title)
-  details.body:SetText(instructions)
+  local others = {}
+  for _, key in ipairs(BiS.Catalog.packs) do
+    local catalog = BiS.Catalog.GetCatalog(key)
+    local match = catalog.items[item[1]]
+    if match and catalog.pack ~= entry.catalog.pack then others[#others + 1] = catalog.name end
+  end
+  if #others > 0 then instructions = instructions .. "\n\nAlso listed for: " .. table.concat(others, ", ") end
+  details.itemURL, details.instructions, details.comparing = self.url:GetText(), instructions, false
   if not details.detached then PlaceDetails(window, details) end
   details:Show()
-  LayoutRoute(details)
+  self:UpdateDetailActions()
+  details.scroll:SetValue(0)
 end
 
 function Module:PlaceDockedDetails()

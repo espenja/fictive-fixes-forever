@@ -729,11 +729,25 @@ try {
       function frame:GetStringHeight()
         local width, height = self:GetWidth(), 0
         for line in (uncolor(self.Text) .. "\\n"):gmatch("([^\\n]*)\\n") do
-          height = height + math.max(1, math.ceil(#line * self.fontSize / (2 * width))) * (self.fontSize + self.Spacing)
+          height = height + math.max(1, math.ceil(#line * self.fontSize / (2 * width))) * (self.fontSize + (self.Spacing or 0))
         end
         return height
       end
       function frame:SetTextColor(r, g, b) self.TextColor = {r, g, b} end
+      function frame:SetVertexColor(...) self.tint = {...} end
+      function frame:GetRight() return self:GetLeft() + self:GetWidth() end
+      frame.Raise, frame.SetAltArrowKeyMode = noop, noop
+      function frame:SetParent(parent)
+        for i, child in ipairs(self.parent.children) do
+          if child == self then table.remove(self.parent.children, i); break end
+        end
+        self.parent = parent
+        parent.children[#parent.children + 1] = self
+      end
+      function frame:GetPoint(point)
+        local key = next(self.points)
+        return key, table.unpack(self.points[key])
+      end
       function frame:GetTextColor() return table.unpack(self.TextColor) end
       function frame:SetScript(event, callback) self.scripts[event] = callback end
       function frame:HookScript(event, callback)
@@ -823,7 +837,7 @@ try {
       function frame:SetHyperlink(value) self.link = value end
       function frame:AddLine(value) self.lines[#self.lines + 1] = value end
       function frame:IsOwned(owner) return self.owner == owner end
-      function frame:GetItem() return self.name end
+      function frame:GetItem() return self.name, self.link end
       function frame:GetPrimaryTooltipData() return self.primary end
       function frame:IsForbidden() return self.forbidden end
       return frame
@@ -874,17 +888,7 @@ try {
         function frame:SetFocus() self.focused = true; self:Fire("OnEditFocusGained") end
         function frame:ClearFocus() self.focused, self.selection = false, nil end
         function frame:HighlightText() self.selection = self.Text end
-      elseif kind == "MessageFrame" then
-        screenNoticeFrame = frame
-        frame.SetFading, frame.SetTimeVisible, frame.SetFadeDuration = noop, noop, noop
-        frame.SetInsertMode = noop
-        function frame:AddMessage(text)
-          assert(self:IsVisible(), "BiS notices must appear on screen")
-          assert(self.fontSize >= 30, "BiS notices must use large text")
-          screenNotices[#screenNotices + 1] = text
-          self.lastMessage = text
-        end
-        function frame:Clear() self.lastMessage = nil end
+        function frame:HasFocus() return self.focused end
       end
       if parent then parent.children[#parent.children + 1] = frame end
       if name then _G[name] = frame end
@@ -998,6 +1002,13 @@ try {
     QuestInfo_Display()
     local timers = {}
     C_Timer = {After = function(_, callback) timers[#timers + 1] = callback end}
+    function C_Timer.NewTimer(delay, callback)
+      return {Cancel = function(self) self.cancelled = true end, delay = delay, callback = callback}
+    end
+    function GetTime() return 100 end
+    function time() return 10000 end
+    function date() return "21:30" end
+    function GetInstanceInfo() return "Hyjal Summit", "raid" end
     function RunQuestTimers()
       local pending = timers
       timers = {}
@@ -1140,6 +1151,13 @@ try {
     NUM_TOTAL_EQUIPPED_BAG_SLOTS = 4
     combinedBag:Hide()
     bagItems = {[0] = {itemID = 226773, itemLink = MakeLink(226773, "Feralheart Cowl")}}
+    function GetNumLootItems() return #lootSlots end
+    function GetLootSlotLink(slot) return lootSlots[slot] end
+    function GetLootRollItemLink() return rollLink end
+    LOOT_ITEM = "%s receives loot: %s."
+    lootSlots = {}
+    GroupLootFrame1 = CreateFrame("Frame", nil, UIParent)
+    function GroupLootFrame1:IsProtected() return false end
     C_Container = {
       GetContainerItemID = function(bagID) return bagItems[bagID] and bagItems[bagID].itemID end,
       GetContainerItemLink = function(bagID) return bagItems[bagID] and bagItems[bagID].itemLink end,
@@ -1234,6 +1252,15 @@ try {
   loadBiS();
   load("Core/Options.lua");
   execute(`
+    do
+      local show = Module.ShowLootAlert
+      function Module:ShowLootAlert(message, ...)
+        show(self, message, ...)
+        local card = self.alertCards[1]
+        assert(card:IsVisible() and card.message == message, "Display the newest alert on screen")
+        screenNotices[#screenNotices + 1] = message
+      end
+    end
     local function has(text, value) return text:find(value, 1, true) end
     local function colorOf(card) return table.concat(card.name.TextColor, ",") end
     cached[22267] = true
@@ -1457,7 +1484,7 @@ try {
       Module:OnDisable()
       Module:OnEnable()
       RunQuestTimers()
-      assert(#screenNotices == 12 and soundCount == #screenNotices and not screenNoticeFrame.lastMessage,
+      assert(#screenNotices == 12 and soundCount == #screenNotices and not (Module.alertCards and Module.alertCards[1]),
         "Play one chime per visible notice, not for deduplicated loot or notices canceled when BiS is disabled")
     end
     local function expectCenteredTag(button, anchor)
@@ -1863,22 +1890,18 @@ try {
     local cardLeft, cardBottom = row(1):GetRect()
     local iconLeft = row(1).icon:GetRect()
     local _, nextBottom, _, nextHeight = row(2):GetRect()
-    assert(iconLeft - cardLeft >= 10 and cardBottom - nextBottom - nextHeight >= 6, "Cards need internal padding and vertical gaps")
+    assert(iconLeft > cardLeft and cardBottom > nextBottom + nextHeight, "Neighboring items must not overlap")
     assert(row(1).icon:GetWidth() > 26 and row(1).icon:GetWidth() < 40)
     local rankLeft, itemLeft, sourceLeft = row(1).rank:GetRect(), row(1).name:GetRect(), row(1).source:GetRect()
     local _, _, itemWidth = row(1).name:GetRect()
     local _, _, sourceWidth = row(1).source:GetRect()
     local _, _, cardWidth = row(1):GetRect()
-    assert(rankLeft < iconLeft and iconLeft < itemLeft and itemLeft + itemWidth < sourceLeft)
-    assert(sourceWidth > 0 and sourceLeft + sourceWidth < cardLeft + cardWidth)
+    assert(iconLeft < itemLeft and itemLeft + itemWidth < rankLeft and sourceLeft == itemLeft)
+    assert(sourceWidth > 0 and sourceLeft + sourceWidth < rankLeft)
     local function expectAlignedItem(card)
-      local function middle(region)
-        local _, y, _, h = region:GetRect()
-        return y + h / 2
-      end
-      assert(math.abs(middle(card.icon) - middle(card.rank)) < 0.01
-        and math.abs(middle(card.icon) - middle(card.name)) < 0.01
-        and card.name.JustifyV == "MIDDLE", "Rank, icon, and name must share a vertical center")
+      assert(card.icon:GetLeft() + card.icon:GetWidth() < card.name:GetLeft())
+      assert(card.name:GetLeft() == card.source:GetLeft() and card.name:GetBottom() > card.source:GetTop(),
+        "Source must sit under the item name, clear of the icon")
     end
     expectAlignedItem(row(1))
     assert(has(row(1).rank.Text, "BiS") and row(1).name.Text == "Starsong Circlet")
@@ -1887,6 +1910,10 @@ try {
     local mask = assert(Module.rows[13404])
     local spellweaver = assert(Module.rows[22267])
     local function expectGuideBadges(panel, ...)
+      if panel ~= Module.details then
+        panel:Fire("OnClick", "LeftButton")
+        panel = Module.details
+      end
       local strip, texts, right, bottom = panel.guideBadges, {}, nil, nil
       local sx, sy, sw, sh = strip:GetRect()
       for index = 1, #addonTable.BiS.Catalog.GUIDE_BADGES do
@@ -1912,40 +1939,22 @@ try {
     expectGuideBadges(row(1))
     assert(has(row(2).rank.Text, "Good") and row(2).name.Text == "Crown of the Hollow Queen")
     expectGuideBadges(row(2))
-    local wowheadBadge, tbcBadge, realisticBadge, t1Badge = table.unpack(row(3).guideBadges.children)
+    expectGuideBadges(row(3))
+    local wowheadBadge, tbcBadge, realisticBadge, t1Badge = table.unpack(Module.details.guideBadges.children)
     local function badgeColor(badge) return table.concat(badge.label.TextColor, ",") end
     assert(badgeColor(wowheadBadge) ~= badgeColor(tbcBadge), "Each guide needs its own color")
     assert(badgeColor(t1Badge) == badgeColor(tbcBadge), "All WoWTBC.gg lists should use the WoWTBC.gg color")
-    local function expectCompactCardBadges(card)
-      local panel = card.guideBadges
-      local x, y, w, h = panel:GetRect()
-      local left, bottom, width, height = card:GetRect()
-      local sourceLeft, sourceBottom, sourceWidth, sourceHeight = card.source:GetRect()
-      local _, titleBottom = card.sourceTitle:GetRect()
-      local _, factionBottom = card.faction:GetRect()
-      assert(sourceLeft + sourceWidth < x and x + w < left + width, "Badge panel must sit to the right of acquisition text")
-      assert(y > bottom and y + h < bottom + height, "Badge panel extends outside the card")
-      assert(sourceBottom + sourceHeight < titleBottom and sourceHeight > 0, "Acquisition title overlaps the description")
-      if card.faction.Text ~= "" then
-        assert(factionBottom + card.faction:GetHeight() < select(2, card.name:GetRect()), "Faction overlaps a wrapped item name")
-      end
-      local rowBottom, widest = y + h, 0
-      for index = 1, #addonTable.BiS.Catalog.GUIDE_BADGES do
-        local badge = panel.badges[index]
-        if badge and badge:IsShown() then
-          local bx, by, bw, bh = badge:GetRect()
-          assert(bx > x and bx + bw < x + w and by > y, "A badge overflows the panel")
-          assert(by + bh < rowBottom and rowBottom - by - bh <= 6, "Badges must form a tight vertical stack")
-          assert(bw >= badge.label:GetStringWidth(), "A badge label was truncated")
-          rowBottom, widest = by, math.max(widest, bw)
-        end
-      end
-      assert(rowBottom - y <= 6 and w - widest <= 12, "Badge panel must shrink to its visible labels")
+    local function expectCompactCard(card)
+      expectAlignedItem(card)
+      assert(card.source:GetRight() < card.rank:GetLeft() and card.rank:GetRight() < card:GetRight(),
+        "Leave room for a primary rank beside the source")
+      assert(card.name:GetRight() < card.faction:GetLeft() and card.faction:GetRight() < card.rank:GetLeft())
+      assert(card.rank:GetBottom() > card.equippedLabel:GetBottom() + card.equippedLabel.fontSize)
     end
-    expectCompactCardBadges(row(3))
+    expectCompactCard(row(3))
     assert(spellweaver.name.Text == "Spellweaver's Turban" and has(spellweaver.rank.Text, "Good"))
-    assert(spellweaver.sourceTitle.Text == "Dungeon drop  ·  Upper Blackrock Spire" and has(spellweaver.source.Text, "General Drakkisath"))
-    assert(has(masterHat.sourceTitle.Text, "World drop") and has(masterHat.source.Text, "Auction House"))
+    assert(has(spellweaver.source.Text, "Dungeon drop  ·  Upper Blackrock Spire") and has(spellweaver.source.Text, "General Drakkisath"))
+    assert(has(masterHat.source.Text, "World drop") and has(masterHat.source.Text, "Auction House"))
     assert(mask.name.Text == "Mask of the Unforgiven" and has(mask.rank.Text, "Alt"))
     local uncachedColor = colorOf(feralheart)
     assert(colorOf(spellweaver) == "0,0.44,0.87", "A cached Rare item should open with its blue name")
@@ -2156,6 +2165,24 @@ try {
       row(1):Fire("OnClick", "LeftButton")
       assert(details:IsShown() and details.name.Text == "Earth Warder's Gloves" and has(Module.url.Text, "item=21318"),
         "A search result must open the acquisition route and its item URL")
+      do
+        local check = Module.slotButtons[1].check
+        local colors = {}
+        for rank, id in ipairs({278457, 278615, 22267, 278280, 226773}) do
+          inventory.HeadSlot = MakeLink(id, Module.browseCatalog.items[id].item[2])
+          events.PLAYER_EQUIPMENT_CHANGED(Module)
+          assert(check:IsShown() == (rank <= 4), "Only mark the first four Wowhead ranks")
+          if rank <= 4 then
+            local tint = table.concat(check.tint, ",")
+            assert(not colors[tint], "Each rank needs its own color")
+            colors[tint] = true
+            if rank == 1 then assert(check.tint[2] > check.tint[1] and check.tint[2] > check.tint[3]) end
+          end
+        end
+        inventory.HeadSlot = nil
+        events.PLAYER_EQUIPMENT_CHANGED(Module)
+        assert(not check:IsShown())
+      end
       search:TypeText("ironFEATHER")
       assert(Module.rows[15066] and Module.rows[15067] and Module.rows[252486], "Show all matching slots")
       search:TypeText("of")
@@ -2163,6 +2190,13 @@ try {
       assert(has(Module.note.Text, "all installed classes and specs") and pressAction(window, "Next"))
       assert(row(1).entry ~= first and has(Module.searchPaging.label.Text, "Page 2 /"), "Show the next page of a broad search")
       assert(pressAction(window, "Previous") and row(1).entry == first, "Return to the first page without dropping matches")
+      search:TypeText("Lady Starsong")
+      assert(Module.rows[278457] and Module.rows[278454] and has(Module.rows[278454].source.Text, "Lady Starsong"),
+        "Show both the circlet and dagger by boss, including the source that matched")
+      search:TypeText("cHiLlHoWl")
+      assert(Module.rows[278615] and has(Module.rows[278615].source.Text, "Barrow Deeps"))
+      search:TypeText("UBRS")
+      assert(Module.rows[22267] and has(Module.rows[22267].source.Text, "Upper Blackrock Spire"))
       search:TypeText("%")
       assert(Module.empty:IsShown() and not row(1):IsShown(), "Treat Lua pattern characters literally and clear old results")
       search:Fire("OnEscapePressed")
@@ -2206,14 +2240,13 @@ try {
     events.PLAYER_EQUIPMENT_CHANGED(Module)
     assert(allianceRing.faction.Text == "Alliance" and allianceRing.equippedLabel:IsShown())
     expectAlignedItem(allianceRing)
-    assert(allianceRing.faction:GetTop() < allianceRing.name:GetBottom()
-      and allianceRing.equippedLabel:GetTop() < allianceRing.rank:GetBottom(), "Secondary labels must stay below the item line")
+    expectCompactCard(allianceRing)
     assert(hordeRing.faction.Text == "Horde" and not hordeRing.equippedLabel:IsShown())
-    assert(allianceRing.sourceTitle.Text == "Dungeon quest  ·  Blackrock Depths"
+    assert(has(allianceRing.source.Text, "Dungeon quest  ·  Blackrock Depths")
       and has(allianceRing.source.Text, "The Princess's Surprise: Moira")
       and has(allianceRing.source.Text, "Royal Historian Archesonus, Ironforge")
       and has(allianceRing.source.Text, "King Magni Bronzebeard, Ironforge"))
-    assert(hordeRing.sourceTitle.Text == "Dungeon quest  ·  Blackrock Depths"
+    assert(has(hordeRing.source.Text, "Dungeon quest  ·  Blackrock Depths")
       and has(hordeRing.source.Text, "The Princess Saved?: Moira")
       and has(hordeRing.source.Text, "Thunderheart, Kargath (Badlands)") and has(hordeRing.source.Text, "Thrall, Orgrimmar"))
     assert(has(runeBand.source.Text, "Lord Valthalak") and runeBand.equippedLabel:IsShown())
@@ -2228,9 +2261,9 @@ try {
       and not has(details.body.Text, "The Fate of the Kingdom") and details.scroll:GetValue() == 0)
     channeler:Fire("OnClick", "LeftButton")
     assert(has(details.body.Text, "|cff90c7ff75 Undermine Reals|r") and not details.scroll:IsShown())
-    assert(has(channeler.sourceTitle.Text, "Booty Bay") and has(channeler.source.Text, "75 Undermine Reals"))
+    assert(has(channeler.source.Text, "Booty Bay") and has(channeler.source.Text, "75 Undermine Reals"))
     expectGuideBadges(channeler)
-    assert(has(donJulio.sourceTitle.Text, "PvP vendor") and has(donJulio.source.Text, "Exalted with Stormpike Guard"))
+    assert(has(donJulio.source.Text, "PvP vendor") and has(donJulio.source.Text, "Exalted with Stormpike Guard"))
     pick("Trinkets")
     assert(row(1).faction.Text == "" and row(2).faction.Text == "", "Reused neutral cards must not keep faction labels")
     assert(has(Module.rows[272438].source.Text, "125 Undermine Reals") and has(Module.rows[13968].source.Text, "General Drakkisath's Demise"))
@@ -2265,8 +2298,8 @@ try {
           local id = card.item[1]
           assert(not seen[id], "Expected one card per item, including duplicate ring and trinket placements: " .. id)
           seen[id] = true
-          assert(card.sourceTitle.Text ~= "" and card.source.Text ~= "")
-          expectCompactCardBadges(card)
+          assert(card.source.Text ~= "")
+          expectCompactCard(card)
           card:Fire("OnClick", "LeftButton")
           assert(has(details.name.Text, card.name.Text) and details.body.Text ~= "" and has(details.body.Text, "|c"))
         end
@@ -2359,7 +2392,7 @@ try {
       for _, slot in ipairs({"Hands", "Rings", "Trinkets"}) do
         pick(slot)
         for _, card in ipairs(Module.cards) do
-          if card:IsShown() then expectCompactCardBadges(card) end
+          if card:IsShown() then expectCompactCard(card) end
         end
       end
       press("120%")
@@ -2373,7 +2406,13 @@ try {
     Module.list:Fire("OnMouseWheel", -1)
     details.view:Fire("OnMouseWheel", -1)
     local listOffset, routeOffset = Module.scroll:GetValue(), details.scroll:GetValue()
-    assert(listOffset > 0 and routeOffset > 0 and not row(7):IsVisible())
+    assert(listOffset > 0 and routeOffset > 0)
+    local function visibleRows()
+      local count = 0
+      for _, card in ipairs(Module.cards) do if card:IsVisible() then count = count + 1 end end
+      return count
+    end
+    local normalRows = visibleRows()
     local function bounds(frame) return table.concat({frame:GetScale(), frame:GetRect()}, ",") end
     local windowBounds, detailBounds = bounds(window), bounds(details)
     local function checkScale(scale)
@@ -2403,7 +2442,7 @@ try {
     local lastTab = Module.slotButtons[#Module.slotButtons]
     assert(lastTab:IsVisible() and select(2, lastTab:GetRect()) >= select(2, lastTab.parent:GetRect()),
       "The final gear slot must fit in the sidebar at maximum scale")
-    expectCompactCardBadges(row(1))
+    expectCompactCard(row(1))
     do
       local picker = checkHeader(true)
       picker:Fire("OnClick")
@@ -2435,7 +2474,7 @@ try {
     for _ = 1, 9 do assert(pressAction(window, "−")) end
     checkScale(0.8)
     expectAlignedItem(row(1))
-    assert(row(7):IsVisible(), "Scaling down should show more rows without resizing the window")
+    assert(visibleRows() > normalRows, "Scaling down should show more rows without resizing the window")
     assert(pressAction(window, "80%"), "The scale percentage should be a reset button")
     checkScale(1)
     chats.fffbis("ironfeather")
@@ -2453,7 +2492,7 @@ try {
       "Closing clears the search and reopening returns to the selected slot")
     assert(window:GetWidth() * window.Scale <= UIParent:GetWidth() and window:GetHeight() * window.Scale <= UIParent:GetHeight())
     assert(not details:IsShown(), "Reopening the main window must not show the previous item")
-    expectCompactCardBadges(row(1))
+    expectCompactCard(row(1))
     window:ClearAllPoints()
     window:SetPoint("CENTER")
     row(1):Fire("OnClick", "LeftButton")
@@ -2677,7 +2716,7 @@ try {
     assert(row(1).item[1] == 272439 and has(row(1).rank.Text, "|cffffd064BiS\\nHP"))
     assert(row(3).item[1] == 11832 and has(row(3).rank.Text, "|cffffd064BiS\\nMP5"))
     assert(has(Module.note.Text, "healing power") and has(Module.note.Text, "mana per 5 sec"))
-    expectCompactCardBadges(row(1))
+    expectCompactCard(row(1))
     row(1):Fire("OnClick", "LeftButton")
     assert(has(details.body.Text, "Pix Xizzix") and has(details.body.Text, "125 Undermine Reals"))
     pick("Back")
@@ -2698,7 +2737,7 @@ try {
     assert(row(1).item[1] == 19312 and has(row(1).source.Text, "Exalted"))
     assert(pressAction(window, "WoWTBC Pre-Raid"))
     pick("Offhands")
-    assert(row(1).item[1] == 15805 and has(row(1).sourceTitle.Text, "Quest"))
+    assert(row(1).item[1] == 15805 and has(row(1).source.Text, "Quest"))
     pick("Head")
     assert(row(1).item[1] == 252561)
     assert(pressAction(window, "WoWTBC Realistic") and row(1).item[1] == 16693)
@@ -2757,8 +2796,8 @@ try {
         expectGuideBadges(row(2), "Wowhead #16: Optional")
         local card = row(2)
         assert(card.guideLabel:IsVisible() and card.guideLabel:GetStringWidth() <= card.guideLabel:GetWidth()
-          and card.guideLabel:GetTop() < card.name:GetBottom() and card.guideLabel:GetBottom() > card.faction:GetTop(),
-          "The class/spec label must fit on its own line between the item and slot labels")
+          and card.guideLabel:GetTop() < card.source:GetBottom() and card.guideLabel:GetBottom() > card:GetBottom(),
+          "The class/spec label must fit on its own line below the source")
         row(2):Fire("OnClick", "LeftButton")
         assert(has(details.body.Text, "Retribution Paladin") and has(details.body.Text, "9-60 Battery Pack")
           and Module.tracking.Text == "Tracking: Feral Tank Druid", "Show the result's own route without changing tracking")
@@ -2783,7 +2822,7 @@ try {
           end
         end
         assert(lines * rank.fontSize <= rank:GetHeight(), "The grade column clips wrapped lines")
-        assert(rank:GetLeft() + width < icon:GetLeft() and rank:GetBottom() >= card.equippedLabel:GetBottom() + card.equippedLabel.fontSize,
+        assert(rank:GetLeft() > icon:GetRight() and rank:GetBottom() >= card.equippedLabel:GetBottom() + card.equippedLabel.fontSize,
           "Full grading text must leave space for the icon and Equipped label")
       end
       assert(row(1).item[1] == 9449 and has(row(1).rank.Text, "BiS\\nAgain"))
@@ -2793,7 +2832,7 @@ try {
       expectRankFits(row(4))
       pick("Back")
       assert(has(row(1).rank.Text, "|cffffd064BiS\\nHit, Defensive"))
-      expectCompactCardBadges(row(1))
+      expectCompactCard(row(1))
       pick("Trinkets")
       local passive = assert(Module.rows[10418])
       assert(has(passive.rank.Text, "Defensive, Passive"))
@@ -3071,14 +3110,170 @@ try {
       window:DragSize(1, 1)
       handle:Fire("OnMouseUp", "LeftButton")
       checkHeader(true)
-      expectCompactCardBadges(row(2))
+      expectCompactCard(row(2))
       local last = Module.slotButtons[#Module.browseCatalog.slots]
       assert(last:IsVisible() and last:GetBottom() >= last.parent:GetBottom(), "The last slot must fit at minimum size and maximum content scale")
+      local function checkPages()
+        local selected = Module.selected
+        for _, label in ipairs({"Quick find", "Recent loot", "Instances", "Wishlist", "Progress", "Quick find"}) do
+          assert(pressAction(window, label))
+          local page = label == "Quick find" and Module.quickSearch or Module.journal
+          assert(page:IsVisible() and not Module.itemBody:IsVisible() and not Module.nav:IsVisible())
+          assert(not (Module.quickSearch:IsVisible() and Module.journal and Module.journal:IsVisible()))
+          local scale = page:GetEffectiveScale() / window:GetEffectiveScale()
+          assert(page:GetLeft() * scale >= window:GetLeft() and page:GetRight() * scale <= window:GetRight())
+          assert(page:GetTop() * scale < Module.searchBox:GetBottom() * Module.contentScale / 100
+            and page:GetBottom() * scale > window:GetBottom(), label .. " must fit below the toolbar")
+        end
+        Module.quickSearch.box:Fire("OnEscapePressed")
+        assert(Module.itemBody:IsVisible() and Module.nav:IsVisible() and Module.selected == selected)
+      end
+      checkPages()
       handle:Fire("OnMouseDown", "LeftButton")
       window:DragSize(RememberedBiSWidth, RememberedBiSHeight)
       assert(pressAction(window, "×") and not window.sizing, "Closing the window must finish an active resize")
       chats.fffbis()
       for _ = 1, 7 do assert(pressAction(window, "−")) end
+    end
+    do
+      chooseGuide("Balance")
+      local catalog = Module.trackedCatalog
+      local entry = catalog.items[278457]
+      local circlet = MakeLink(278457, "Starsong Circlet")
+      local options = Module.options.args.alerts
+      options.set({"duration"}, 0)
+      options.set({"sound"}, 0)
+      local before = soundCount
+      Module:PreviewAlert()
+      local preview = Module.alertCards[1]
+      assert(not preview.timer and preview:IsShown() and soundCount == before)
+      preview:Fire("OnClick", "RightButton")
+      assert(not preview:IsShown())
+      wipe(Module:GetRecentLoot())
+      lootSlots = {circlet, MakeLink(4338, "Mageweave Cloth")}
+      events.LOOT_READY(Module)
+      events.LOOT_OPENED(Module)
+      GroupLootFrame1.rollID, rollLink = 7, circlet
+      events.START_LOOT_ROLL(Module, "START_LOOT_ROLL", 7, 60000)
+      RunQuestTimers()
+      assert(#Module.alertCards == 1 and #Module:GetRecentLoot() == 2, "Don't announce a roll and loot slot twice")
+      local alert = Module.alertCards[1]
+      assert(alert.priority == 4 and has(alert.ranks[1].Text, "Balance") and has(alert.ranks[1].Text, "T1 #1"))
+      local roll = Module.rollBadges[GroupLootFrame1]
+      assert(roll:IsShown() and has(roll.label.Text, "Balance"))
+      events.CANCEL_LOOT_ROLL(Module, "CANCEL_LOOT_ROLL", 7)
+      assert(not roll:IsShown())
+      events.LOOT_CLOSED(Module)
+      alert:Fire("OnClick", "LeftButton")
+      assert(Module.details.itemID == 278457 and Module.details:IsVisible())
+      Module:OpenJournal("viewed")
+      assert(Module.journal.rows[1].entry == entry)
+      assert(not Module.details:IsShown(), "Unpinned details must not cover the journal")
+      Module.journal.buttons[1]:Fire("OnClick", "LeftButton")
+      assert(Module.details:IsVisible() and Module.itemBody:IsVisible() and not Module.journal:IsShown())
+      options.set({"duration"}, 10)
+      alert:Fire("OnUpdate", 5)
+      assert(alert.seconds.Text == "5s" and alert.bar:GetWidth() > 0)
+      alert.timer.callback()
+      assert(not alert:IsShown())
+      inventory.HeadSlot = MakeLink(22267, "Spellweaver's Turban")
+      events.PLAYER_EQUIPMENT_CHANGED(Module)
+      assert(pressAction(Module.details, "Compare with equipped") and has(Module.details.body.Text, "higher"))
+      inventory.HeadSlot = circlet
+      events.PLAYER_EQUIPMENT_CHANGED(Module)
+      local done, total, slots = Module:Progress(catalog)
+      assert(slots.Head and done > 0 and total >= done and Module:IsOwned(entry) == "Equipped")
+      inventory.HeadSlot = nil
+      Syndicator = {API = {IsReady = function() return true end, GetCurrentCharacter = function() return 1 end,
+        GetCharacter = function() return {bankTabs = {{slots = {{itemID = 278457, itemLink = circlet}}}}} end},
+        Constants = {CharacterBankTabsActive = true}}
+      Module:OnBagsChanged()
+      assert(Module:IsOwned(entry) == "Bank")
+      Syndicator = nil
+      Module:OnBagsChanged()
+      assert(not Module:IsOwned(entry))
+      assert(pressAction(Module.details, "Wishlist") and Module:IsWanted(entry))
+      Module:OpenJournal("wishlist")
+      local journal = Module.journal
+      assert(journal.count == 1 and journal.rows[1].entry == entry)
+      Module:ToggleExcluded(entry)
+      assert(journal.count == 0 and not Module:AlertMatches(circlet))
+      Module:OpenJournal("excluded")
+      assert(journal.count == 1)
+      journal.buttons[1].exclude:Fire("OnClick")
+      assert(not Module:IsExcluded(entry) and Module:AlertMatches(circlet))
+      Module:OpenJournal("progress")
+      assert(journal.count == total)
+      Module:OpenJournal("instances")
+      assert(journal.location == "Hyjal Summit" and journal.count > 1 and journal.rows[1].heading)
+      Module:OpenJournal("recent")
+      journal.filters["My class"]:Fire("OnClick")
+      assert(journal.count == 1 and journal.rows[1].entry == entry)
+      journal.filters.Received:Fire("OnClick")
+      assert(journal.count == 0)
+      journal:Hide()
+      options.set({"linked"}, true)
+      events.CHAT_MSG_RAID(Module, "CHAT_MSG_RAID", circlet .. circlet)
+      assert(#Module.alertCards == 1 and Module:GetRecentLoot()[1].status == "Linked")
+      options.set({"linked"}, false)
+      options.set({"awarded"}, true)
+      events.CHAT_MSG_LOOT(Module, "CHAT_MSG_LOOT", LOOT_ITEM:format("Other", circlet))
+      assert(#Module.alertCards == 2 and Module:GetRecentLoot()[1].status == "Awarded")
+      options.set({"awarded"}, false)
+      for i = 1, 105 do Module:RecordLoot(MakeLink(i, "Other"), "Received") end
+      assert(#Module:GetRecentLoot() == 100 and Module:GetRecentLoot()[100].id == 6)
+      chats.fffloot("Hyjal Summit")
+      do
+        local quick = Module.quickSearch
+        local function result(id)
+          for _, group in ipairs(quick.items) do if group.id == id then return group end end
+        end
+        assert(has(result(278457).source, "Hyjal Summit") and not result(22267))
+        quick.box:TypeText("General Drakkisath")
+        assert(result(22267) and result(22253) and not result(278457))
+        quick.box:TypeText("Council of Thorns")
+        assert(has(result(278457).source, "Council of Thorns"), "Search WoWTBC even when Wowhead lists a different source")
+        quick.box:TypeText("The Princess’s Surprise")
+        assert(result(12543) and not result(12545))
+      end
+      chats.fffloot("starsnog")
+      local quick = Module.quickSearch
+      assert(quick.box:HasFocus() and quick.items.fuzzy and quick.primary == entry)
+      quick.box:TypeText(MakeLink(10250, "Master's Hat of the Owl"))
+      assert(not quick.primary, "Never fuzzy-match a link with the wrong roll")
+      quick.box:TypeText("99999999")
+      assert(not quick.primary)
+      quick.box:TypeText("ring")
+      quick.box:Fire("OnArrowPressed", "DOWN")
+      assert(quick.selected == 2)
+      ChatFrameUtil.InsertLink(circlet)
+      assert(quick.primary == entry)
+      quick.box:Fire("OnEnterPressed")
+      assert(not quick:IsShown() and Module.details.itemID == 278457)
+      GameTooltip.link = circlet
+      GameTooltip:Show()
+      FictiveFixesForever_LootSearch(true)
+      assert(quick.primary == entry and quick:IsShown())
+      quick:Hide()
+      GameTooltip:Hide()
+      FictiveFixesForever_LootSearch(false)
+      assert(quick.recent and quick:IsShown())
+      quick.box:Fire("OnEscapePressed")
+      assert(not quick:IsShown())
+      local width, height = window:GetSize()
+      window:SetSize(920, 600)
+      for _, label in ipairs({"Recent loot", "Instances", "Wishlist", "Progress"}) do
+        assert(pressAction(window, label) and not Module.itemBody:IsVisible())
+        assert(journal:IsVisible() and journal.view:GetBottom() > journal:GetBottom())
+      end
+      assert(pressAction(window, "Quick find") and not journal:IsShown())
+      window:SetSize(width, height)
+      window:Hide()
+      assert(not quick:IsShown())
+      chats.fffloot("starsong")
+      assert(quick:IsVisible() and quick.parent == UIParent and not window:IsShown())
+      chats.fffbis()
+      assert(not quick:IsShown() and Module.itemBody:IsVisible())
     end
     Module:OnDisable()
     Addon.db.char.bisGuide = "druid-feral-dps"
@@ -3107,7 +3302,7 @@ try {
   `, "restore the resized main BiS window");
   execute(`
     UIParent:SetSize(1200, 500)
-    SavedRouteX, SavedRouteY = 940, 195
+    SavedRouteX, SavedRouteY = 940, 130
     function RouteScreenRect()
       local details = Module.details
       local x, y, w, h = details:GetRect()

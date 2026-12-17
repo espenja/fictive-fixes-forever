@@ -3,7 +3,7 @@ local Addon = addonTable.Addon
 local Module = Addon:GetModule("BiS")
 local BiS = addonTable.BiS
 local Catalog = BiS.Catalog
-local LinkName, MatchClassItem = Catalog.LinkName, Catalog.MatchClassItem
+local MatchClassItem = Catalog.MatchClassItem
 local CreateBadge, SetBadgeLabel, SetItemBadge, SetSpecBadgeIcons, SetBadgeShown =
   BiS.Widgets.CreateBadge, BiS.Widgets.SetBadgeLabel, BiS.Widgets.SetItemBadge, BiS.Widgets.SetSpecBadgeIcons, BiS.Widgets.SetBadgeShown
 
@@ -70,26 +70,34 @@ local function AttachQuestRewardTags(module)
   RefreshQuestRewardTags(module)
 end
 
-local function FindGuideQuestReward(module, questID)
+local function FindGuideQuestReward(module, questID, forAlert)
   if not HaveQuestData(questID) then return nil end
   local itemIndex, pending = 0, false
   local function AddReward(id, kind, index)
-    local entry = id and MatchClassItem(module.playerClass, id, GetQuestLogItemLink(kind, index, questID))
-    if entry then return entry end
-    pending = pending or entry == nil
+    if not id then pending = true; return end
+    local link = GetQuestLogItemLink(kind, index, questID)
+    if forAlert then
+      local matches, waiting = module:AlertMatches(link, id)
+      if matches then return matches, link end
+      pending = pending or waiting
+    else
+      local entry = MatchClassItem(module.playerClass, id, link)
+      if entry then return entry end
+      pending = pending or entry == nil
+    end
   end
   for index = 1, GetNumQuestLogChoices(questID, true) do
     if GetQuestLogChoiceInfoLootType(index, questID) == 0 then
       itemIndex = itemIndex + 1
       local id = select(6, GetQuestLogChoiceInfo(index, questID))
-      local entry = AddReward(id, "choice", itemIndex)
-      if entry then return entry end
+      local entry, link = AddReward(id, "choice", itemIndex)
+      if entry then return entry, link end
     end
   end
   for index = 1, GetNumQuestLogRewards(questID) do
     local id = select(6, GetQuestLogRewardInfo(index, questID))
-    local entry = AddReward(id, "reward", index)
-    if entry then return entry end
+    local entry, link = AddReward(id, "reward", index)
+    if entry then return entry, link end
   end
   if not pending then return false end
 end
@@ -241,42 +249,22 @@ local function AttachQuestTitleTags(module)
   RefreshQuestieTitles(module)
 end
 
-local function ShowBiSNotice(module, text)
-  local frame = module.noticeFrame
-  if not frame then
-    frame = CreateFrame("MessageFrame", nil, UIParent)
-    frame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 24, -96)
-    frame:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -24, -96)
-    frame:SetHeight(120)
-    frame:SetFrameStrata("HIGH")
-    frame:EnableMouse(false)
-    frame:SetFont(STANDARD_TEXT_FONT, 34, "OUTLINE")
-    frame:SetJustifyH("CENTER")
-    frame:SetInsertMode("TOP")
-    frame:SetFading(true)
-    frame:SetTimeVisible(5)
-    frame:SetFadeDuration(1)
-    module.noticeFrame = frame
-  end
-  frame:AddMessage(text, 1, 0.82, 0.36)
-  PlaySound(SOUNDKIT.UI_EPICLOOT_TOAST, "SFX")
-end
-
 local function NotifyAcceptedQuests(module)
   local quests = module.pendingQuestNotices
   for questID in pairs(quests) do
-    local entry = FindGuideQuestReward(module, questID)
-    if entry ~= nil then
+    local matches, link = FindGuideQuestReward(module, questID, true)
+    if matches ~= nil then
       quests[questID] = nil
-      if entry then
+      if matches then
         local title = C_QuestLog.GetTitleForQuestID(questID) or ("Quest #" .. questID)
-        ShowBiSNotice(module, "BIS quest: " .. title .. " — " .. entry.item[2])
+        module:ShowLootAlert("BIS quest: " .. title .. " — " .. matches[1].entry.item[2], link, matches)
       end
     end
   end
 end
 
 function Module:OnQuestAccepted(_, questID)
+  if not self:AlertSetting("quests") then return end
   self.pendingQuestNotices[questID] = true
   if not HaveQuestData(questID) then C_QuestLog.RequestLoadQuestByID(questID) end
   -- The accepted quest's rewards may not be ready until after the event.
@@ -292,27 +280,39 @@ function Module:OnQuestDataLoaded(_, questID, success)
   self:OnQuestTitleDataChanged()
 end
 
-local function BuildSelfLootPatterns()
+local ITEM_LINK = "|Hitem:%d+[^|]*|h%[[^|]+%]|h"
+
+local function BuildLootPatterns(selfLoot)
   local patterns = {}
-  local fields = {s = "|Hitem:%d+[^|]*|h%[([^|]+)%]|h", d = "%d+"}
-  for _, suffix in ipairs({"SELF", "SELF_MULTIPLE", "PUSHED_SELF", "PUSHED_SELF_MULTIPLE", "BONUS_ROLL_SELF", "BONUS_ROLL_SELF_MULTIPLE"}) do
-    local template = _G["LOOT_ITEM_" .. suffix]
+  local suffixes = selfLoot and {"_SELF", "_SELF_MULTIPLE", "_PUSHED_SELF", "_PUSHED_SELF_MULTIPLE", "_BONUS_ROLL_SELF", "_BONUS_ROLL_SELF_MULTIPLE"}
+    or {"", "_MULTIPLE", "_PUSHED", "_PUSHED_MULTIPLE", "_BONUS_ROLL", "_BONUS_ROLL_MULTIPLE"}
+  for _, suffix in ipairs(suffixes) do
+    local template = _G["LOOT_ITEM" .. suffix]
     if template then
       local escaped = template:gsub("%p", "%%%0")
       -- Escape locale punctuation before substituting %s/%d (including %1$s and %2$d).
       local ending = template:sub(-1) == "." and "$" or "%.?$"
-      patterns[#patterns + 1] = "^" .. escaped:gsub("%%%%[%d%%$]*([sd])", fields) .. ending
+      local index = 0
+      local pattern = escaped:gsub("%%%%([%d%%$]*)([sd])", function(position, kind)
+        index = index + 1
+        if kind == "d" then return "%d+" end
+        local field = tonumber(position:match("%d+")) or index
+        return (selfLoot or field == 2) and ITEM_LINK or ".-"
+      end)
+      patterns[#patterns + 1] = "^" .. pattern .. ending
     end
   end
   return patterns
 end
 
-local function QueueLootNotice(module, entry, name, questReward)
+local function QueueLootNotice(module, link, questReward)
+  local name = Catalog.LinkName(link)
+  local id = link:match("|Hitem:(%d+)")
   local batch = module.lootNotices
   if batch then
     -- One acquisition can reach us as both quest loot and chat, in either order.
     for _, notice in ipairs(batch) do
-      if notice.entry == entry and notice.name == name and not notice.paired and notice.questReward ~= questReward then
+      if notice.id == id and notice.name == name and not notice.paired and notice.questReward ~= questReward then
         notice.paired, notice.questReward = true, true
         return
       end
@@ -324,34 +324,42 @@ local function QueueLootNotice(module, entry, name, questReward)
       if module.lootNotices ~= batch then return end
       module.lootNotices = nil
       for _, notice in ipairs(batch) do
-        ShowBiSNotice(module, (notice.questReward and "BIS quest reward: " or "BIS loot: ") .. notice.name)
+        module:ObserveLoot(notice.link, "Received", notice.questReward and "Quest reward" or "Loot")
       end
     end)
   end
-  batch[#batch + 1] = {entry = entry, name = name, questReward = questReward}
+  batch[#batch + 1] = {id = id, name = name, link = link, questReward = questReward}
 end
 
 function Module:OnQuestLootReceived(_, _, link)
-  if issecretvalue and issecretvalue(link) then return end
-  local id = tonumber(link:match("|Hitem:(%d+)"))
-  local entry = MatchClassItem(self.playerClass, id, link)
-  if entry then QueueLootNotice(self, entry, LinkName(link) or entry.item[2], true) end
+  if (issecretvalue and issecretvalue(link)) or not link then return end
+  local item = link:match(ITEM_LINK)
+  if item then QueueLootNotice(self, item, true) end
 end
 
 function Module:OnLootMessage(_, text)
   if issecretvalue and issecretvalue(text) then return end
-  local link = text:match("(|Hitem:%d+[^|]*|h%[[^|]+%]|h)")
+  local link = text:match(ITEM_LINK)
   if not link then return end
-  local id = tonumber(link:match("|Hitem:(%d+)"))
-  local entry = MatchClassItem(self.playerClass, id, link)
-  if not entry then return end
   text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[%w_]+:", ""):gsub("|r", "")
   for _, pattern in ipairs(self.selfLootPatterns) do
-    local name = text:match(pattern)
-    if name then
-      QueueLootNotice(self, entry, name, false)
+    if text:match(pattern) then
+      QueueLootNotice(self, link, false)
       return
     end
+  end
+  for _, pattern in ipairs(self.otherLootPatterns) do
+    if text:match(pattern) then
+      self:ObserveLoot(link, "Awarded", "Other player")
+      return
+    end
+  end
+end
+
+function Module:OnLinkedItem(_, text)
+  if (issecretvalue and issecretvalue(text)) or not self:AlertSetting("linked") then return end
+  for link in text:gmatch(ITEM_LINK) do
+    self:ObserveLoot(link, "Linked", "Chat")
   end
 end
 
@@ -360,30 +368,30 @@ function Module:OnQuestTitleDataChanged()
   self.questTitleRefreshPending = true
   C_Timer.After(0, function()
     self.questTitleRefreshPending = nil
+    if not self.pendingQuestNotices then return end
+    NotifyAcceptedQuests(self)
     if not self.showBadges then return end
     wipe(self.questTitleMatches)
-    NotifyAcceptedQuests(self)
     RefreshQuestTitleTags(self)
     RefreshQuestieTitles(self)
   end)
 end
 
 function Module:EnableQuestTracking()
-  self.pendingQuestNotices = {}
-  self.selfLootPatterns = self.selfLootPatterns or BuildSelfLootPatterns()
   AttachQuestRewardTags(self)
   AttachQuestTitleTags(self)
-  self:RegisterEvent("QUEST_LOG_UPDATE", "OnQuestTitleDataChanged")
-  self:RegisterEvent("QUEST_DATA_LOAD_RESULT", "OnQuestDataLoaded")
-  self:RegisterEvent("QUEST_ACCEPTED", "OnQuestAccepted")
-  self:RegisterEvent("QUEST_REMOVED", "OnQuestRemoved")
-  self:RegisterEvent("QUEST_LOOT_RECEIVED", "OnQuestLootReceived")
-  self:RegisterEvent("CHAT_MSG_LOOT", "OnLootMessage")
 end
 
-function Module:ClearLootNotices()
-  self.lootNotices = nil
-  if self.noticeFrame then self.noticeFrame:Clear() end
+function Module:EnableQuestNotices()
+  self.pendingQuestNotices = {}
+  self.selfLootPatterns = self.selfLootPatterns or BuildLootPatterns(true)
+  self.otherLootPatterns = self.otherLootPatterns or BuildLootPatterns(false)
+  self:RegisterAlertEvent("QUEST_LOG_UPDATE", "OnQuestTitleDataChanged")
+  self:RegisterAlertEvent("QUEST_DATA_LOAD_RESULT", "OnQuestDataLoaded")
+  self:RegisterAlertEvent("QUEST_ACCEPTED", "OnQuestAccepted")
+  self:RegisterAlertEvent("QUEST_REMOVED", "OnQuestRemoved")
+  self:RegisterAlertEvent("QUEST_LOOT_RECEIVED", "OnQuestLootReceived")
+  self:RegisterAlertEvent("CHAT_MSG_LOOT", "OnLootMessage")
 end
 
 function Module:ClearQuestTags()

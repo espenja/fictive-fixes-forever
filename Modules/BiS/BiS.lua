@@ -7,7 +7,7 @@ local PROFILE_EVENTS = {"OnProfileChanged", "OnProfileCopied", "OnProfileReset"}
 
 local Module = Addon:NewModule("BiS")
 Module.displayName = "Best in Slot"
-Module.description = "Browse gear guides by class and specialization, with separate pre-raid tracking."
+Module.description = "Browse gear guides, inspect drops and track upgrades for your class."
 
 function Module:IsAvailable()
   return WOW_PROJECT_CAMELOT ~= nil and WOW_PROJECT_ID == WOW_PROJECT_CAMELOT
@@ -46,6 +46,9 @@ function Module:OnEnable()
     self:EnableBagTags()
     self:EnableQuestTracking()
   end
+  self:EnableAlerts()
+  self:EnableQuickSearch()
+  self:EnableJournal()
   Addon:RegisterChatCommand("fffbis", function(input)
     if not input or not input:find("%S") then self:Open(); return end
     if not input:match("^%s*[Tt][Ee][Ss][Tt]%s*$") then self:OpenSearch(input); return end
@@ -63,7 +66,8 @@ function Module:OnEnable()
   self:RegisterEvent("GET_ITEM_INFO_RECEIVED", "OnItemInfo")
   self:RegisterEvent("MERCHANT_SHOW", "OnMerchantChanged")
   self:RegisterEvent("MERCHANT_CLOSED", "OnMerchantChanged")
-  self:RegisterEvent("BAG_UPDATE_DELAYED", "RefreshVendorGuards")
+  self:RegisterEvent("BAG_UPDATE_DELAYED", "OnBagsChanged")
+  self:RegisterEvent("BANKFRAME_CLOSED", "OnBagsChanged")
 end
 
 function Module:OnDisable()
@@ -72,7 +76,10 @@ function Module:OnDisable()
   self.active, self.showBadges, self.previewBadges = nil, nil, nil
   self.merchantOpen = nil
   self.pendingQuestNotices = nil
-  self:ClearLootNotices()
+  self:DisableAlerts()
+  self:DisableQuickSearch()
+  self:DisableJournal()
+  self.ownedItems = nil
   Addon:UnregisterChatCommand("fffbis")
   self:ClearBagTags()
   self:ClearQuestTags()
@@ -93,6 +100,7 @@ end
 
 function Module:OnItemInfo(_, id, success)
   if not success then return end
+  self:RefreshAlertItemInfo(id)
   if self.pendingBagLinks and self.pendingBagLinks[id] then self:RefreshBagTags() end
   if self.showBadges and Catalog.MatchClassItem(self.playerClass, id) ~= false then self:RefreshQuestItemInfo() end
   self:RefreshItemInfo(id)

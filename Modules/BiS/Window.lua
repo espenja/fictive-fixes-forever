@@ -18,9 +18,75 @@ local CONTENT_SCALE_MIN, CONTENT_SCALE_MAX, CONTENT_SCALE_STEP = 80, 120, 5
 
 table.insert(UISpecialFrames, ESCAPE_FRAME)
 
+local function FitPage(module)
+  local page = module.activePage
+  if not page then return end
+  local surface = module.surface
+  local top = 101
+  if page == module.journal then
+    page:SetHeight(surface:GetHeight() - top - 16)
+  end
+  local scale = math.min(1, (surface:GetWidth() - 16) / page:GetWidth(),
+    (surface:GetHeight() - top - 16) / page:GetHeight())
+  page:SetScale(scale)
+  page:ClearAllPoints()
+  page:SetPoint("CENTER", surface, "CENTER", 0, -top / (2 * scale))
+end
+
+function Module:ClosePage()
+  if self.activePage then self.activePage:Hide() end
+end
+
+function Module:ShowPage(page)
+  local embedded = self.window and self.window:IsShown()
+  if self.activePage ~= page then self:ClosePage() end
+  if not page.pageInitialized then
+    page.pageInitialized = true
+    page:HookScript("OnHide", function()
+      if self.activePage ~= page then return end
+      self.activePage = nil
+      if page.embedded then
+        self.itemBody:Show()
+        self.nav:Show()
+        self.footer:Show()
+      end
+    end)
+  end
+  self.activePage = page
+  if embedded then
+    self:HideItemTooltip()
+    self.searchBox:ClearFocus()
+    self.url:ClearFocus()
+    if self.guideMenu then self.guideMenu:Hide() end
+    if self.exportPopup then self.exportPopup:Hide() end
+    if self.details and not self.details.pinned then self.details:Hide() end
+    self.itemBody:Hide()
+    self.nav:Hide()
+    self.footer:Hide()
+    if not page.embedded then page:SetParent(self.surface) end
+    page:SetFrameLevel(self.surface:GetFrameLevel() + 2)
+    page:SetMovable(false)
+    FitPage(self)
+  else
+    if page.embedded then
+      page:SetParent(UIParent)
+      page:ClearAllPoints()
+      page:SetPoint("CENTER")
+    end
+    if page == self.journal then page:SetHeight(468) end
+    page:SetMovable(true)
+    page:SetScale(math.min(1, (UIParent:GetWidth() - 24) / page:GetWidth(), (UIParent:GetHeight() - 24) / page:GetHeight()))
+  end
+  page.embedded = embedded
+  page:Show()
+  page:Raise()
+end
+
 local function LayoutWindowContents(module)
   SizeSurface(module.surface, module.window, module.contentScale)
   module:LayoutItemList()
+  FitPage(module)
+  module:RefreshJournal()
 end
 
 local function ApplyContentScale(module, percent)
@@ -60,12 +126,13 @@ local function CreateScaleControls(module, footer)
 end
 
 local function UpdateCatalogView(module)
+  module:ClosePage()
   local catalog = module.browseCatalog
   local data, wowtbc = catalog.wowhead, catalog.wowtbc
   if module.exportPopup then module.exportPopup:Hide() end
   module.renderedCatalog = catalog
   module.selected, module.guideView, module.wowheadSet = nil, catalog.phase and "wowhead" or "all", nil
-  module.title:SetText(catalog.name .. " · " .. (catalog.phase or "Pre-raid") .. " BiS")
+  module.title:SetText(catalog.name .. (catalog.phase and (" · " .. catalog.phase) or "") .. " BiS")
   local credits = {"WoW Forever"}
   if data then
     credits[#credits + 1] = data.author and ("Wowhead / " .. data.author) or "Wowhead"
@@ -279,6 +346,7 @@ local function CreateExportPopup(module)
 end
 
 local function ShowItemExport(module)
+  module:ClosePage()
   if module.guideMenu then module.guideMenu:Hide() end
   module:HideItemTooltip()
   local popup = module.exportPopup
@@ -313,21 +381,21 @@ function Module:SetSearchText(text)
   self.searchBox:SetText(text)
 end
 
-local function CreateSearchBox(module, footer)
-  local area = CreateFrame("Frame", nil, footer)
-  area:SetSize(260, 18)
-  area:SetPoint("TOP", -20, -3)
+local function CreateSearchBox(module, toolbar)
+  local area = CreateFrame("Frame", nil, toolbar)
+  area:SetSize(260, 24)
+  area:SetPoint("LEFT", 15, 0)
   local box = CreateFrame("EditBox", nil, area)
   box:SetPoint("TOPLEFT")
   box:SetPoint("BOTTOMRIGHT", -46, 0)
   Panel(box, COLOR.canvas)
-  box:SetFont(STANDARD_TEXT_FONT, 11, "")
+  box:SetFont(STANDARD_TEXT_FONT, 12, "")
   box:SetTextColor(unpack(COLOR.text))
   box:SetTextInsets(8, 8, 0, 0)
   box:SetAutoFocus(false)
   box:SetMaxLetters(0)
 
-  local placeholder = Text(box, 11, COLOR.muted, "Search items by name, ID, or link")
+  local placeholder = Text(box, 12, COLOR.muted, "Item, boss, instance, ID or link")
   placeholder:SetPoint("LEFT", 8, 0)
   local function Clear()
     box:ClearFocus()
@@ -335,9 +403,10 @@ local function CreateSearchBox(module, footer)
     module:SetSearchText("")
     module:ShowSlot(module.selected or 1)
   end
-  local clear = Action(area, "Clear", 42, 18, 10, Clear)
+  local clear = Action(area, "Clear", 42, 24, 11, Clear)
   clear:SetPoint("RIGHT")
   clear:Hide()
+  box:SetScript("OnEditFocusGained", function() module:ClosePage() end)
   box:SetScript("OnEscapePressed", Clear)
   box:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
   box:SetScript("OnTextChanged", function(self, userInput)
@@ -347,6 +416,28 @@ local function CreateSearchBox(module, footer)
     if userInput and UpdateSearchQuery(module, text) then module:ShowSlot(module.selected or 1) end
   end)
   module.searchBox = box
+end
+
+local function CreateToolbar(module, header)
+  local bar = CreateFrame("Frame", nil, module.surface)
+  bar:SetPoint("TOPLEFT", header, "BOTTOMLEFT")
+  bar:SetPoint("TOPRIGHT", header, "BOTTOMRIGHT")
+  bar:SetHeight(38)
+  Paint(bar, COLOR.card)
+  CreateSearchBox(module, bar)
+  local previous
+  local function Add(label, width, click)
+    local button = Action(bar, label, width, 24, 11, click)
+    if previous then button:SetPoint("RIGHT", previous, "LEFT", -5, 0)
+    else button:SetPoint("RIGHT", -14, 0) end
+    previous = button
+  end
+  Add("Settings", 59, function() Settings.OpenToCategory(module.settingsCategoryID) end)
+  Add("Progress", 60, function() module:OpenJournal("progress") end)
+  Add("Wishlist", 58, function() module:OpenJournal("wishlist") end)
+  Add("Instances", 68, function() module:OpenJournal("instances") end)
+  Add("Recent loot", 76, function() module:OpenJournal("recent") end)
+  Add("Quick find", 70, function() module:OpenQuickSearch() end)
 end
 
 local function BuildWindow(module)
@@ -376,7 +467,7 @@ local function BuildWindow(module)
     window:StopMovingOrSizing()
     module:PlaceDockedDetails()
   end)
-  module.title = Text(header, 21, COLOR.title)
+  module.title = Text(header, 19, COLOR.title)
   module.title:SetMaxLines(1)
   module.credits = Text(header, 11, COLOR.muted)
   module.credits:SetPoint("TOPLEFT", 21, -39)
@@ -396,20 +487,23 @@ local function BuildWindow(module)
   Text(choose, 10, COLOR.muted, "▾"):SetPoint("RIGHT", -8, 0)
   module.guidePicker = choose
   module.wowheadLink = Action(header, "Wowhead link", 86, 24, 11, function()
+    module:ClosePage()
     module.url:SetText(module.browseCatalog.wowhead.guide)
   end)
   module.wowtbcLink = Action(header, "WoWTBC.gg link", 98, 24, 11, function()
+    module:ClosePage()
     module.url:SetText(module.browseCatalog.wowtbc.guide)
   end)
   module.wowtbcLink:SetPoint("RIGHT", choose, "LEFT", -6, 0)
 
   local footer = CreateFrame("Frame", nil, surface)
+  module.footer = footer
   footer:SetPoint("BOTTOMLEFT", 1, 1)
   footer:SetPoint("BOTTOMRIGHT", -1, 1)
   footer:SetHeight(58)
   Paint(footer, COLOR.panel)
   Text(footer, 10, COLOR.accent, "ITEM / GUIDE URL"):SetPoint("TOPLEFT", 19, -7)
-  CreateSearchBox(module, footer)
+  CreateToolbar(module, header)
   CreateScaleControls(module, footer)
   local url = CreateFrame("EditBox", nil, footer)
   url:SetPoint("TOPLEFT", 19, -23)
@@ -425,6 +519,7 @@ local function BuildWindow(module)
   url:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
   local stopResize = CreateResizeHandle(module, window)
   window:SetScript("OnHide", function()
+    module:ClosePage()
     stopResize()
     if module.guideMenu then module.guideMenu:Hide() end
     if module.exportPopup then module.exportPopup:Hide() end
@@ -448,9 +543,10 @@ local function OpenWindow(module, query)
     return
   end
   if not module.active then
-    Addon:Print("Enable Best in Slot under /fff > Modules first.")
+    Addon:Print("Enable Best in Slot under /fff > Best in Slot first.")
     return
   end
+  module:ClosePage()
   if not module.window then BuildWindow(module) end
   if module.window:IsShown() then
     if not query then return end
@@ -475,4 +571,17 @@ end
 
 function Module:OpenSearch(query)
   OpenWindow(self, query)
+end
+
+function Module:InspectEntry(entry)
+  if not self.active then return end
+  self:OpenSearch(tostring(entry.item[1]))
+  local card = self.rows[entry.item[1]]
+  while card and card.entry ~= entry do card = card.nextMatch end
+  if card then
+    self:SelectCard(card)
+  else
+    -- Phase and repeated picks may be collapsed in the cross-guide search.
+    self:SelectCard({entry = entry, item = entry.item, suffix = entry.suffix})
+  end
 end

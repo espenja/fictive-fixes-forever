@@ -1,0 +1,8 @@
+<Bindings>
+  <Binding name="FFFLOOT" header="FICTIVEFIXESFOREVER" category="ADDONS">
+    FictiveFixesForever_LootSearch()
+  </Binding>
+  <Binding name="FFFLOOTHOVER" category="ADDONS">
+    FictiveFixesForever_LootSearch(true)
+  </Binding>
+</Bindings>
