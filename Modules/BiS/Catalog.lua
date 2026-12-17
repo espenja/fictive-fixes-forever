@@ -264,26 +264,27 @@ local function MatchClassItem(classToken, id, link)
   if waitingForLink then return nil end
   return false
 end
+
 local function GetClassItemSpecs(classToken, id, link)
   local entries = GetClassEntries(classToken, id)
   if not entries then return false end
-  local specs, seen, waitingForLink = {}, {}, false
+  if entries.fixedSpecs then return entries.fixedSpecs end
+  local specs, seen, hasSuffix = {}, {}, false
   for _, entry in ipairs(entries) do
     local matches = not entry.suffix
     if entry.suffix then
-      if link then
-        matches = HasSuffix(LinkName(link), entry.suffix)
-      else
-        waitingForLink = true
-      end
+      hasSuffix = true
+      matches = link and HasSuffix(LinkName(link), entry.suffix)
     end
     if matches and not seen[entry.spec] then
       seen[entry.spec] = true
       specs[#specs + 1] = entry.spec
     end
   end
+  -- Bag updates can reuse this list only when every guide accepts any roll.
+  if not hasSuffix then entries.fixedSpecs = specs end
   if #specs > 0 then return specs end
-  if waitingForLink then return nil end
+  if not link then return nil end
   return false
 end
 

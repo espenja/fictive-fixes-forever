@@ -3,6 +3,7 @@ local Addon = addonTable.Addon
 local Catalog = addonTable.BiS.Catalog
 local packs, GetCatalog = Catalog.packs, Catalog.GetCatalog
 local DEFAULT_GUIDES = {DRUID = "druid-balance", PALADIN = "paladin-retribution"}
+local PROFILE_EVENTS = {"OnProfileChanged", "OnProfileCopied", "OnProfileReset"}
 
 local Module = Addon:NewModule("BiS")
 Module.displayName = "Best in Slot"
@@ -11,10 +12,10 @@ Module.description = "Browse gear guides by class and specialization, with separ
 function Module:IsAvailable()
   return WOW_PROJECT_CAMELOT ~= nil and WOW_PROJECT_ID == WOW_PROJECT_CAMELOT
 end
+
 function Module:RefreshBadgeStyles()
-  if not self.active then return end
-  self:RefreshBagTags()
-  self:RefreshQuestTags()
+  if self.showBadges or self.previewBadges then self:RefreshBagTags() end
+  if self.showBadges then self:RefreshQuestTags() end
 end
 
 function Module:OnEnable()
@@ -36,9 +37,9 @@ function Module:OnEnable()
   end
   self.playerClass = playerClass
   self.active = true
-  Addon.db.RegisterCallback(self, "OnProfileChanged", "RefreshBadgeStyles")
-  Addon.db.RegisterCallback(self, "OnProfileCopied", "RefreshBadgeStyles")
-  Addon.db.RegisterCallback(self, "OnProfileReset", "RefreshBadgeStyles")
+  for _, event in ipairs(PROFILE_EVENTS) do
+    Addon.db.RegisterCallback(self, event, "RefreshBadgeStyles")
+  end
   self.merchantOpen = MerchantFrame and MerchantFrame:IsShown()
   self.showBadges = self.trackedCatalog ~= nil
   if self.showBadges then
@@ -67,7 +68,7 @@ end
 
 function Module:OnDisable()
   if not self.active then return end
-  Addon.db.UnregisterCallback(self)
+  for _, event in ipairs(PROFILE_EVENTS) do Addon.db.UnregisterCallback(self, event) end
   self.active, self.showBadges, self.previewBadges = nil, nil, nil
   self.merchantOpen = nil
   self.pendingQuestNotices = nil
@@ -92,6 +93,7 @@ end
 
 function Module:OnItemInfo(_, id, success)
   if not success then return end
+  if self.pendingBagLinks and self.pendingBagLinks[id] then self:RefreshBagTags() end
   if self.showBadges and Catalog.MatchClassItem(self.playerClass, id) ~= false then self:RefreshQuestItemInfo() end
   self:RefreshItemInfo(id)
 end

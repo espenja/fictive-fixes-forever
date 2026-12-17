@@ -29,11 +29,6 @@ for _, recipe in ipairs(Catalog.recipes) do
   end
 end
 
-table.sort(RECIPES, function(left, right)
-  if left.skill ~= right.skill then return left.skill < right.skill end
-  return left.name < right.name
-end)
-
 local seenHerbs = {}
 for _, recipe in ipairs(RECIPES) do
   for _, ingredient in ipairs(recipe.ingredients) do
@@ -44,10 +39,6 @@ for _, recipe in ipairs(RECIPES) do
     end
   end
 end
-
-table.sort(HERBS, function(left, right)
-  return left.data.name < right.data.name
-end)
 
 local function GetSettings()
   local settings = Module.db.profile
@@ -148,10 +139,6 @@ local function GetAuctionatorAPI()
   return api
 end
 
-local function GetFavoriteTable(settings, kind)
-  return settings.favorites[kind]
-end
-
 local function SplitSearchWords(text)
   local words = {}
   for word in string.gmatch(string.lower(text or ""), "%w+") do
@@ -201,6 +188,10 @@ local function MatchesSearch(words, queryWords)
     if not matched then return false end
   end
   return true
+end
+
+for _, herb in ipairs(HERBS) do
+  herb.searchWords = SplitSearchWords(herb.data.name)
 end
 
 local RECIPE_SEARCH_WORDS = {}
@@ -257,7 +248,7 @@ local function GetVisibleHerbs(settings, queryWords)
   local visible = {}
   local favorites = settings.favorites.herbs
   for _, herb in ipairs(HERBS) do
-    if MatchesSearch(SplitSearchWords(herb.data.name), queryWords) then
+    if MatchesSearch(herb.searchWords, queryWords) then
       visible[#visible + 1] = herb
     end
   end
@@ -290,7 +281,7 @@ end
 
 function Module:SetFavorite(kind, id)
   local settings = GetSettings()
-  local favorites = GetFavoriteTable(settings, kind)
+  local favorites = settings.favorites[kind]
   if favorites[id] then
     favorites[id] = nil
   else
@@ -469,7 +460,7 @@ local function HideTooltip(row)
 end
 
 local function SetFavoriteButton(row, settings)
-  local favorites = GetFavoriteTable(settings, row.favoriteKind)
+  local favorites = settings.favorites[row.favoriteKind]
   if favorites[row.favoriteID] then
     row.favorite.icon:SetVertexColor(1, 0.94, 0.42)
     row.favorite.icon:SetAlpha(1)
@@ -557,8 +548,7 @@ function Module:CreateRow(index)
   return row
 end
 
-local function ConfigureRecipeRow(module, row, index, topOffset, recipe)
-  local settings = GetSettings()
+local function ConfigureRecipeRow(module, row, index, topOffset, recipe, settings)
   local economics = module.economics and module.economics[recipe.spellID]
   local _, icon = module:QueryItemInfo(recipe.itemID)
   local outputCount = recipe.outputCount or 1
@@ -599,8 +589,7 @@ local function ConfigureRecipeRow(module, row, index, topOffset, recipe)
 end
 
 
-local function ConfigureHerbRow(module, row, index, herb)
-  local settings = GetSettings()
+local function ConfigureHerbRow(module, row, index, herb, settings)
   local _, icon = module:QueryItemInfo(herb.itemID)
   row:SetHeight(HERB_ROW_HEIGHT)
   row:ClearAllPoints()
@@ -678,13 +667,18 @@ local function UpdateSortIndicator(header, settings, sortKey)
   end
 end
 
+local function RestorePanelLayout(panel, settings)
+  local position, size = settings.position, settings.panelSize
+  panel:ClearAllPoints()
+  panel:SetScale(settings.panelScale)
+  panel:SetSize(size and size.width or PANEL_WIDTH, size and size.height or PANEL_HEIGHT)
+  panel:SetPoint(position.point or "CENTER", UIParent, position.relativePoint or "CENTER", position.x or 0, position.y or 0)
+end
+
 function Module:CreatePanel()
   local settings = GetSettings()
-  local position = settings.position
-  local size = settings.panelSize or {}
   local panel = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
-  panel:SetSize(size.width or PANEL_WIDTH, size.height or PANEL_HEIGHT)
-  panel:SetScale(settings.panelScale or 1)
+  RestorePanelLayout(panel, settings)
   panel:SetClampedToScreen(true)
   panel:SetFrameStrata("MEDIUM")
   panel:SetMovable(true)
@@ -697,7 +691,6 @@ function Module:CreatePanel()
   panel:EnableMouse(true)
   panel:SetBackdrop({bgFile = "Interface\\Buttons\\WHITE8X8"})
   panel:SetBackdropColor(0, 0, 0, 0.72)
-  panel:SetPoint(position.point or "CENTER", UIParent, position.relativePoint or "CENTER", position.x or 0, position.y or 0)
 
   local header = CreateFrame("Frame", nil, panel)
   header:SetHeight(HEADER_HEIGHT)
@@ -900,11 +893,6 @@ function Module:RefreshPanel()
     and GetVisibleHerbs(settings, queryWords)
     or GetVisibleRecipes(settings, queryWords, self.economics)
   self.panel:SetScale(settings.panelScale or 1)
-  if settings.panelSize then
-    self.panel:SetSize(settings.panelSize.width or PANEL_WIDTH, settings.panelSize.height or PANEL_HEIGHT)
-  else
-    self.panel:SetSize(PANEL_WIDTH, PANEL_HEIGHT)
-  end
   self.title:SetText(herbsView and "Alchemy herb prices" or "Alchemy recipe profits")
   if #visibleRows == 0 and #queryWords > 0 then
     self.hint:SetText(herbsView and "No matching herbs" or "No matching crafts")
@@ -933,10 +921,10 @@ function Module:RefreshPanel()
   for index, entry in ipairs(visibleRows) do
     local row = self.rows[index] or self:CreateRow(index)
     if herbsView then
-      ConfigureHerbRow(self, row, index, entry)
+      ConfigureHerbRow(self, row, index, entry, settings)
       contentHeight = contentHeight + HERB_ROW_HEIGHT
     else
-      contentHeight = contentHeight + ConfigureRecipeRow(self, row, index, contentHeight, entry)
+      contentHeight = contentHeight + ConfigureRecipeRow(self, row, index, contentHeight, entry, settings)
     end
   end
   for rowIndex = #visibleRows + 1, #self.rows do
@@ -962,10 +950,10 @@ function Module:OpenSettings()
   Settings.OpenToCategory(self.settingsCategoryID)
 end
 
-function Module:OnItemInfoReceived(_, itemID)
+function Module:OnItemInfoReceived(_, itemID, success)
   if self.pendingItemInfo[itemID] then
     self.pendingItemInfo[itemID] = nil
-    self:RefreshPanel()
+    if success ~= false then self:RefreshPanel() end
   end
 end
 
@@ -974,6 +962,7 @@ function Module:OnAddonLoaded(_, name)
 end
 
 function Module:OnProfileChanged()
+  RestorePanelLayout(self.panel, GetSettings())
   self:RefreshPanel()
 end
 
@@ -994,7 +983,11 @@ end
 
 function Module:OnEnable()
   self.pendingItemInfo = {}
-  if not self.panel then self:CreatePanel() end
+  if self.panel then
+    RestorePanelLayout(self.panel, GetSettings())
+  else
+    self:CreatePanel()
+  end
   Addon:RegisterChatCommand("fffalchemy", function() self:OpenPanel() end)
   self:RegisterEvent("ADDON_LOADED", "OnAddonLoaded")
   self:RegisterEvent("GET_ITEM_INFO_RECEIVED", "OnItemInfoReceived")

@@ -392,8 +392,10 @@ try {
         minPrice = price, totalQuantity = 27,
       }
     end
+    local unresolved = summary(1, 35, 41, 118500)
+    unresolved.itemLink = "item:1"
     bus:Fire(source, "full_incremental_scan_complete", {
-      summary(1, 30, 0, 120000), summary(1, 35, 41, 118500),
+      summary(1, 30, 0, 120000), unresolved,
       summary(1, 35, 52, 118600), summary(1, 35, 70, 118700), summary(4, 0, 0, 1),
     })
     assert(saved.char.snapshot.summary and #Module.results == 2,
@@ -407,6 +409,9 @@ try {
     local filters = {gear = gearFilter(), stats = {ITEM_MOD_AGILITY_SHORT = true}, minRequiredLevel = "25"}
     local rows = assert(Module:FindDeals(filters))
     assert(#rows == 0, "Do not use base stats for unresolved suffixes")
+    rows = assert(Module:FindDeals({gear = gearFilter(), stats = filters.stats}))
+    assert(#rows == 1 and rows[1].itemKey.itemSuffix == 0,
+      "Only the matching base level can use base stats, even when a summary variant carries the same link")
 
     catalog["item:1:variant"] = {
       id = 1, name = "Quickblade of Agility", subtype = "Swords", level = 35, requiredLevel = 25, vendor = 117000,

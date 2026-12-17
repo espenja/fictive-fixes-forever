@@ -23,7 +23,8 @@ local function ShouldBlockTurnIn()
     return false
   end
   -- Treat an unavailable aura (including in combat) as not confirmed.
-  return UnitExists("npc") and not C_UnitAuras.GetPlayerAuraBySpellID(WELL_RESTED)
+  return UnitExists("npc") and ((Module.shouldAurasBeSecret and Module.shouldAurasBeSecret())
+    or not C_UnitAuras.GetPlayerAuraBySpellID(WELL_RESTED))
 end
 
 local function CreateWarningFrame()
@@ -76,12 +77,18 @@ function Module:UpdateButtons()
   local progressBlocked = UpdateButton(QuestFrameCompleteButton, progressVisible, blocked)
   local rewardBlocked = UpdateButton(QuestFrameCompleteQuestButton, rewardVisible, blocked)
   local showWarning = progressBlocked or rewardBlocked or false
+  if not showWarning and self.shiftTimer then self:ClearOverride() end
   if showWarning and not warningFrame then warningFrame = CreateWarningFrame() end
   if warningFrame then warningFrame:SetShown(showWarning) end
 end
 
 function Module:OnUnitAura(_, unit)
-  if unit == "player" then self:UpdateButtons() end
+  if unit == "player" and QuestFrame:IsVisible() then self:UpdateButtons() end
+end
+
+function Module:OnAuraRestrictionsChanged()
+  -- The client changes aura access after the event fires.
+  if QuestFrame:IsVisible() then self:ScheduleTimer("UpdateButtons", 0) end
 end
 
 function Module:OnPlayerLevelUp(_, level)
@@ -102,7 +109,7 @@ function Module:OnShiftChanged(_, key, down)
     if self.shiftTimer then self:ClearOverride() end
     return
   end
-  if down ~= 1 or self.overrideQuestID then return end
+  if down ~= 1 or self.overrideQuestID or not warningFrame or not warningFrame:IsShown() then return end
 
   local questID = GetOpenNPCQuestID()
   if questID and ShouldBlockTurnIn() then
@@ -134,6 +141,7 @@ function Module:OnEnable()
     Addon:Print("Well Rested quest turn-ins are unavailable on this client.")
     return
   end
+  if self.reachedXPLevelCap or UnitLevel("player") >= XP_LEVEL_CAP then return end
 
   -- Automation can call this before the reward panel is shown. A secure post-hook
   -- cannot prevent the claim. CompleteQuest only advances to the reward panel.
@@ -159,12 +167,15 @@ function Module:OnEnable()
       end
     end)
     QuestFrame:HookScript("OnHide", function()
-      if self.overrideQuestID then self:ClearOverride() end
-      if warningFrame then warningFrame:Hide() end
+      if self.rewardGuard then self:UpdateButtons() end
     end)
     self.hooked = true
   end
 
+  self.shouldAurasBeSecret = C_Secrets and C_Secrets.ShouldAurasBeSecret
+  if self.shouldAurasBeSecret then
+    self:RegisterEvent("ADDON_RESTRICTION_STATE_CHANGED", "OnAuraRestrictionsChanged")
+  end
   self:RegisterEvent("UNIT_AURA", "OnUnitAura")
   self:RegisterEvent("PLAYER_LEVEL_UP", "OnPlayerLevelUp")
   self:RegisterEvent("MODIFIER_STATE_CHANGED", "OnShiftChanged")

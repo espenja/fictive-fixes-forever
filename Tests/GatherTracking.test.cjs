@@ -82,6 +82,7 @@ try {
       Module = {events = {}, enabled = true}
       function Module:IsEnabled() return self.enabled end
       function Module:RegisterEvent(event, method) self.events[event] = method end
+      function Module:UnregisterEvent(event) self.events[event] = nil end
       function Module:UnregisterAllEvents() self.events = {} end
       function Module:ScheduleTimer(method) pendingTimers[#pendingTimers + 1] = method end
       return Module
@@ -160,7 +161,7 @@ try {
     emit("PLAYER_ENTERING_WORLD")
     assert(not shown(), "Entering the world at level 60 with a sleeping bag shows no Well Rested warning")
     mining.active = false
-    emit("UNIT_AURA", "player")
+    emit("MINIMAP_UPDATE_TRACKING")
     assert(shown() == tracking, "The level cap does not suppress tracking reminders")
 
     level = 59
@@ -212,9 +213,15 @@ try {
     Module:OnEnable()
     assert(not shown(), "No warning for uncached, ordinary, unusable, or non-food items")
 
+    emit("GET_ITEM_INFO_RECEIVED", 2680, false)
+    assert(not shown(), "A failed lookup must not suggest food")
+    emit("BAG_UPDATE_DELAYED")
+    local beforeCache = tooltipReads
     catalog[2680].loading = false
     emit("GET_ITEM_INFO_RECEIVED", 2680, true)
-    assert(shown() == wolf and tooltipReads == 5, "Cached food is scanned once per item ID")
+    assert(shown() == wolf and tooltipReads == beforeCache + 3, "Cached food is scanned once per item ID")
+    emit("GET_ITEM_INFO_RECEIVED", 2680, true)
+    assert(tooltipReads == beforeCache + 3, "Duplicate item notifications do not rescan bags")
 
     local reads = tooltipReads
     xpBuff = true

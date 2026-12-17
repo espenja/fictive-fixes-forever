@@ -77,6 +77,7 @@ try {
       hooks[script] = callbacks
       callbacks[#callbacks + 1] = callback
     end}
+    function QuestFrame:IsVisible() return panel ~= nil end
     local warningFrame
     local function noop() end
     function CreateFrame()
@@ -84,7 +85,7 @@ try {
       warningFrame = {
         SetPoint = noop, SetHeight = noop, EnableMouse = noop,
         SetShown = function(self, shown) self.shown = shown end,
-        Hide = function(self) self.shown = false end,
+        IsShown = function(self) return self.shown end,
         CreateTexture = function() return {SetAllPoints = noop, SetColorTexture = noop} end,
         CreateFontString = function()
           local index = #lines + 1
@@ -129,7 +130,9 @@ try {
     function UnitLevel(unit) assert(unit == "player"); return level end
     function UnitExists(unit) return unit == "npc" and atNPC end
     function IsQuestCompletable() return questCompletable end
+    C_Secrets = {ShouldAurasBeSecret = function() return aurasSecret end}
     C_UnitAuras = {GetPlayerAuraBySpellID = function(id)
+      assert(not aurasSecret, "Never query a restricted aura")
       if id == 429959 and rested and not aurasUnavailable then return {} end
     end}
     messages = 0
@@ -175,11 +178,21 @@ try {
     aurasUnavailable = false
     emit("PLAYER_REGEN_ENABLED")
     assert(complete:IsEnabled(), "Restore normal turn-in once the buff is readable")
+    emit("ADDON_RESTRICTION_STATE_CHANGED")
+    aurasSecret = true
+    advance(0)
+    assert(not complete:IsEnabled() and GetQuestReward(2) == nil and claims == 1,
+      "Block both buttons and direct claims while aura access is restricted")
+    emit("ADDON_RESTRICTION_STATE_CHANGED")
+    aurasSecret = false
+    advance(0)
+    assert(complete:IsEnabled(), "Restore the reward button when aura access returns")
 
     rested = false
     emit("UNIT_AURA", "player")
     closeQuest()
     assert(not warningText(), "Closing the dialog directly hides the warning panel")
+    assert(complete:IsEnabled(), "Closing the dialog releases the guard's button lock")
     atNPC, rested = false, false
     questEvent("QUEST_COMPLETE")
     assert(complete:Click(3) == 3 and claims == 2, "Leave non-NPC quest dialogs and claims alone")
@@ -214,6 +227,25 @@ try {
     atNPC, rested, questCompletable, questID = true, false, true, 123
     Module:Enable()
     questEvent("QUEST_PROGRESS")
+
+    questCompletable = false
+    questEvent("QUEST_PROGRESS")
+    setShift("LSHIFT", true)
+    advance(2)
+    setShift("LSHIFT", false)
+    questCompletable = true
+    questEvent("QUEST_PROGRESS")
+    assert(not continue:IsEnabled(), "Holding Shift on an incomplete quest cannot pre-authorize a later turn-in")
+
+    setShift("LSHIFT", true)
+    advance(1)
+    rested = true
+    emit("UNIT_AURA", "player")
+    advance(1)
+    setShift("LSHIFT", false)
+    rested = false
+    emit("UNIT_AURA", "player")
+    assert(not continue:IsEnabled(), "Gaining Well Rested cancels a pending hold instead of leaving an unlock")
 
     setShift("LSHIFT", true)
     advance(1)

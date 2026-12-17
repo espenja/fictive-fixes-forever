@@ -29,10 +29,6 @@ Module.options = {
 }
 
 function Module:OnEnable()
-  local db = Addon.db
-  db.RegisterCallback(self, "OnProfileChanged", "Refresh")
-  db.RegisterCallback(self, "OnProfileCopied", "Refresh")
-  db.RegisterCallback(self, "OnProfileReset", "Refresh")
   if C_AddOns.IsAddOnLoaded("MBB") then
     self:Connect()
   else
@@ -61,6 +57,10 @@ function Module:Connect()
     end)
     self.hooked = true
   end
+  local db = Addon.db
+  db.RegisterCallback(self, "OnProfileChanged", "Refresh")
+  db.RegisterCallback(self, "OnProfileCopied", "Refresh")
+  db.RegisterCallback(self, "OnProfileReset", "Refresh")
   self:Refresh()
 end
 

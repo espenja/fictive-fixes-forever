@@ -81,7 +81,7 @@ function Module:WatchBagFrame(details)
     if frame.BagSlots then
       for _, event in ipairs({"OnShow", "OnHide", "OnSizeChanged"}) do
         frame.BagSlots:HookScript(event, function()
-          if self.panel and self.panel:GetParent() == frame then
+          if self.panel and self.panel:IsShown() and self.panel:GetParent() == frame then
             self:PositionPanel()
           end
         end)
@@ -247,7 +247,10 @@ function Module:CalculateValue()
     if metadata[link] == nil then
       local info = {C_Item.GetItemInfo(link)}
       if info[1] and type(info[11]) == "number" and type(info[14]) == "number" then
-        metadata[link] = {info = info}
+        metadata[link] = {
+          bound = Auctionator.Utilities.IsBound(info),
+          vendor = Auctionator.Utilities.IsVendorable(info) and math.floor(info[11]),
+        }
       else
         metadata[link] = false
         C_Item.RequestLoadItemDataByID(slot.itemID)
@@ -259,20 +262,18 @@ function Module:CalculateValue()
       return true
     end
 
-    local staticallyBound = Auctionator.Utilities.IsBound(details.info)
-    if slot.isBound == nil and not staticallyBound then
+    if slot.isBound == nil and not details.bound then
       result.missingBinding = result.missingBinding + count
       return true
     end
-    local canAuction = not slot.isBound and not staticallyBound
-    local canVendor = Auctionator.Utilities.IsVendorable(details.info)
-    local key = canVendor and (canAuction and "both" or "vendorOnly") or (canAuction and "auctionOnly")
+    local canAuction = not slot.isBound and not details.bound
+    local key = details.vendor and (canAuction and "both" or "vendorOnly") or (canAuction and "auctionOnly")
     if not key then
       return true
     end
     local row = result[key]
     row.count = row.count + count
-    local vendor = canVendor and math.floor(details.info[11]) or 0
+    local vendor = details.vendor or 0
     local auction = 0
     if canAuction then
       if not details.priceChecked then

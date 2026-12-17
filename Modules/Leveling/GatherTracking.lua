@@ -68,13 +68,19 @@ Module.options = {
 }
 
 local updateEvents = {
-  "PLAYER_REGEN_DISABLED",
-  "PLAYER_REGEN_ENABLED",
   "MINIMAP_UPDATE_TRACKING",
   "PLAYER_DEAD",
   "PLAYER_ALIVE",
   "PLAYER_UNGHOST",
   "SPELLS_CHANGED",
+}
+
+local buffEvents = {
+  PLAYER_REGEN_DISABLED = "UpdateWarning",
+  PLAYER_REGEN_ENABLED = "UpdateWarning",
+  PLAYER_LEVEL_UP = "RefreshXPFood",
+  UNIT_AURA = "OnUnitAura",
+  BAG_UPDATE_DELAYED = "RefreshXPFood",
 }
 
 local function ReadTooltipText(tooltip, populate, ...)
@@ -97,7 +103,7 @@ local KILL_XP_AMOUNT = "increased%s+by%s+(%d+)%%"
 
 local function ReadXPFoodTooltip(tooltip, bag, slot)
   local text = ReadTooltipText(tooltip, tooltip.SetBagItem, bag, slot)
-  local foodText, percent = text:match("(.-)" .. KILL_XP_TEXT .. "is%s+" .. KILL_XP_AMOUNT)
+  local foodText, percent = text:match("^(.-)" .. KILL_XP_TEXT .. "is%s+" .. KILL_XP_AMOUNT)
   if not foodText then return end
   local minutes, unit = foodText:match("well%s+fed.-%sfor%s+(%d+)%s+(%a+)")
   if unit == "min" or unit == "minute" or unit == "minutes" then
@@ -128,6 +134,8 @@ function Module:RefreshXPFood(event, newLevel)
   -- The level-up payload can reach the cap before UnitLevel and other events catch up.
   if event == "PLAYER_LEVEL_UP" and newLevel >= XP_LEVEL_CAP then
     self.reachedXPLevelCap = true
+    for name in pairs(buffEvents) do self:UnregisterEvent(name) end
+    if self.shouldAurasBeSecret then self:UnregisterEvent("ADDON_RESTRICTION_STATE_CHANGED") end
   end
   local best, pending
   if not self.reachedXPLevelCap and level > 0 and level < XP_LEVEL_CAP
@@ -136,7 +144,6 @@ function Module:RefreshXPFood(event, newLevel)
       self.xpFoodTooltip = CreateFrame("GameTooltip", XP_FOOD_TOOLTIP, nil, "GameTooltipTemplate")
     end
     local seen = {}
-    pending = {}
     for bag = 0, NUM_BAG_SLOTS do
       for slot = 1, C_Container.GetContainerNumSlots(bag) do
         local itemID = C_Container.GetContainerItemID(bag, slot)
@@ -146,6 +153,7 @@ function Module:RefreshXPFood(event, newLevel)
           if classID == Enum.ItemClass.Consumable then
             local name, _, _, _, minLevel = C_Item.GetItemInfo(itemID)
             if not name then
+              pending = pending or {}
               pending[itemID] = true
             elseif minLevel <= level and C_Item.IsUsableItem(itemID) then
               local percent, minutes = ReadXPFoodTooltip(self.xpFoodTooltip, bag, slot)
@@ -158,14 +166,22 @@ function Module:RefreshXPFood(event, newLevel)
       end
     end
   end
+  if pending and not self.pendingXPFood then
+    self:RegisterEvent("GET_ITEM_INFO_RECEIVED", "OnXPFoodItemInfo")
+  elseif self.pendingXPFood and not pending then
+    self:UnregisterEvent("GET_ITEM_INFO_RECEIVED")
+  end
   self.xpFood, self.pendingXPFood = best, pending
   self:UpdateWarning(event, newLevel)
 end
 
 function Module:OnXPFoodItemInfo(_, itemID, success)
-  if self.pendingXPFood and self.pendingXPFood[itemID] then
-    self.pendingXPFood[itemID] = nil
-    if success then self:RefreshXPFood() end
+  if not self.pendingXPFood[itemID] then return end
+  if success then return self:RefreshXPFood() end
+  self.pendingXPFood[itemID] = nil
+  if not next(self.pendingXPFood) then
+    self.pendingXPFood = nil
+    self:UnregisterEvent("GET_ITEM_INFO_RECEIVED")
   end
 end
 
@@ -199,11 +215,8 @@ function Module:OnEnable()
     self:RegisterEvent(event, "UpdateWarning")
   end
   self:RegisterEvent("PLAYER_ENTERING_WORLD", "RefreshXPFood")
-  self:RegisterEvent("PLAYER_LEVEL_UP", "RefreshXPFood")
-  if self.hasAuraAPI then
-    self:RegisterEvent("UNIT_AURA", "OnUnitAura")
-    self:RegisterEvent("BAG_UPDATE_DELAYED", "RefreshXPFood")
-    self:RegisterEvent("GET_ITEM_INFO_RECEIVED", "OnXPFoodItemInfo")
+  if self.hasAuraAPI and not self.reachedXPLevelCap and UnitLevel("player") < XP_LEVEL_CAP then
+    for event, method in pairs(buffEvents) do self:RegisterEvent(event, method) end
     if self.shouldAurasBeSecret then
       self:RegisterEvent("ADDON_RESTRICTION_STATE_CHANGED", "OnAuraRestrictionsChanged")
     end

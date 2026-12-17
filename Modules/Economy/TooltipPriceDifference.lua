@@ -43,8 +43,10 @@ function Module:HookAuctionator()
   end
 
   local tooltip = Auctionator.Tooltip
+  local config = Auctionator.Config
   if not tooltip or type(tooltip.AddVendorTip) ~= "function"
       or type(tooltip.AddAuctionTip) ~= "function"
+      or not config or type(config.Get) ~= "function" or not config.Options or not config.Options.AUCTION_TOOLTIPS
       or not Auctionator.Utilities
       or type(Auctionator.Utilities.CreatePaddedMoneyString) ~= "function" then
     Addon:Print("Tooltip price difference is inactive: this Auctionator version is not supported.")

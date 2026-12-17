@@ -1182,7 +1182,13 @@ try {
     UISpecialFrames = {}
     chats, events, messages = {}, {}, {}
     Addon = {
-      db = {char = {}, profile = {}, RegisterCallback = function() end, UnregisterCallback = function() end},
+      db = {
+        char = {}, profile = {},
+        RegisterCallback = function() end,
+        UnregisterCallback = function(_, event)
+          assert(type(event) == "string", "CallbackHandler requires an event name when disabling BiS")
+        end,
+      },
       NewModule = function(_, name)
         assert(name == "BiS")
         Module = {
@@ -1578,6 +1584,12 @@ try {
     questRewards[1][5] = "Master's Hat of Magic"
     QuestInfo_ShowRewards()
     assert(bagLabel(choice) == "BIS", "The recommended random suffix must be tagged")
+    questRewards[1][5] = nil
+    QuestInfo_ShowRewards()
+    assert(not bagLabel(choice), "Wait for the NPC reward's item link before matching its roll")
+    questRewards[1][5] = "Master's Hat of Magic"
+    events.GET_ITEM_INFO_RECEIVED(Module, "GET_ITEM_INFO_RECEIVED", 10250, true)
+    assert(bagLabel(choice) == "BIS", "A loaded roll must update the visible NPC reward without reopening the quest")
     questRewards[1][4], questRewards[1][5] = 21318, "Earth Warder's Gloves"
     QuestInfo_Display()
     LoadMockBaganator()
@@ -1661,6 +1673,12 @@ try {
     setBagItem(0, 10250, "Master's Hat of the Owl")
     expectClicksOnSlots("bag")
     setBagItem(0, 10250, "Master's Hat of Magic")
+    expectClicksOnSlots("guard")
+    setBagItem(0, 10250)
+    expectClicksOnSlots("bag")
+    bagItems[0].itemLink = MakeLink(10250, "Master's Hat of Magic")
+    events.GET_ITEM_INFO_RECEIVED(Module, "GET_ITEM_INFO_RECEIVED", 10250, true)
+    expectDefaultLabels("BIS")
     expectClicksOnSlots("guard")
     setBagItem(0, 18727, "Crimson Felt Hat")
     expectDefaultLabels("BIS")
@@ -2795,9 +2813,12 @@ try {
       local before = #screenNotices
       events.CHAT_MSG_LOOT(Module, "CHAT_MSG_LOOT", LOOT_ITEM_SELF:format(MakeLink(13258, "Slaghide Gauntlets of the Owl")))
       events.CHAT_MSG_LOOT(Module, "CHAT_MSG_LOOT", LOOT_ITEM_SELF:format(MakeLink(13258, "Slaghide Gauntlets of the Beast")))
+      events.QUEST_LOOT_RECEIVED(Module, "QUEST_LOOT_RECEIVED", 9001, MakeLink(13258, "Slaghide Gauntlets of the Bear"), 1)
       RunQuestTimers()
-      assert(#screenNotices == before + 1 and has(screenNotices[#screenNotices], "of the Beast"))
-      notices = notices + 1
+      assert(#screenNotices == before + 2 and has(screenNotices[before + 1], "of the Beast")
+        and has(screenNotices[before + 2], "BIS quest reward: Slaghide Gauntlets of the Bear"),
+        "Keep distinct rolls of the same guide item separate when loot and quest events arrive together")
+      notices = notices + 2
       assert(pressAction(window, "Slot rankings"))
       guideMenu.radios["Overall BiS"].click()
       assert(row(1).name.Text == "Slaghide Gauntlets of the Champion" and not row(1).equippedLabel:IsShown())

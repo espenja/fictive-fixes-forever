@@ -7,29 +7,22 @@ local LinkName, MatchClassItem = Catalog.LinkName, Catalog.MatchClassItem
 local CreateBadge, SetBadgeLabel, SetItemBadge, SetSpecBadgeIcons, SetBadgeShown =
   BiS.Widgets.CreateBadge, BiS.Widgets.SetBadgeLabel, BiS.Widgets.SetItemBadge, BiS.Widgets.SetSpecBadgeIcons, BiS.Widgets.SetBadgeShown
 
-local function MatchQuestLogReward(classToken, id, kind, index, questID)
-  if not id then return nil end
-  local link = GetQuestLogItemLink(kind, index, questID)
-  local match = MatchClassItem(classToken, id, link)
-  return match, link, match and Catalog.GetClassItemSpecs(classToken, id, link) or nil
-end
-
-local function MatchesQuestReward(classToken, button, questLog, position)
+local function QuestRewardSpecs(classToken, button, questLog, position)
   if not button:IsShown() or button.objectType ~= "item" then return false end
   local kind = button.type
   if kind ~= "choice" and kind ~= "reward" then return false end
   local index = button:GetID()
+  local id, link
   if questLog then
     -- The choice data includes currencies; tooltip/link indexes count only items.
     local query = kind == "choice" and GetQuestLogChoiceInfo or GetQuestLogRewardInfo
-    local id = select(6, query(kind == "choice" and position or index, button.questID))
-    return MatchQuestLogReward(classToken, id, kind, index, button.questID)
+    id = select(6, query(kind == "choice" and position or index, button.questID))
+    if id then link = GetQuestLogItemLink(kind, index, button.questID) end
+  else
+    id = select(6, GetQuestItemInfo(kind, index))
+    if id then link = GetQuestItemLink(kind, index) end
   end
-  local _, _, _, _, _, id = GetQuestItemInfo(kind, index)
-  if not id then return nil end
-  local link = GetQuestItemLink(kind, index)
-  local match = MatchClassItem(classToken, id, link)
-  return match, link, match and Catalog.GetClassItemSpecs(classToken, id, link) or nil
+  return id and Catalog.GetClassItemSpecs(classToken, id, link)
 end
 
 local function ClearQuestRewardTags(module)
@@ -48,19 +41,19 @@ local function RefreshQuestRewardTags(module)
 
   local tags = module.questRewardTags
   for position, button in ipairs(rewards.RewardButtons) do
-    local matches, _, specs = MatchesQuestReward(module.playerClass, button, questLog, position)
+    local specs = QuestRewardSpecs(module.playerClass, button, questLog, position)
     local tag = tags[button]
-    local iconWidth, iconHeight = button.Icon:GetSize()
-    if matches and not tag then
-      tag = CreateBadge(button)
-      tags[button] = tag
-    end
-    if matches then
+    if specs then
+      if not tag then
+        tag = CreateBadge(button)
+        tags[button] = tag
+      end
+      local iconWidth, iconHeight = button.Icon:GetSize()
       SetItemBadge(tag, button, module.playerClass, Addon.db.profile.bisBadgeStyle,
         iconWidth * 0.9, iconHeight * 0.45)
       SetSpecBadgeIcons(tag, button, specs, Addon.db.profile.bisSpecIconPlacement, Addon.db.profile.bisSpecIconSize)
     end
-    if tag then SetBadgeShown(tag, matches) end
+    if tag then SetBadgeShown(tag, specs) end
   end
 end
 
@@ -81,7 +74,7 @@ local function FindGuideQuestReward(module, questID)
   if not HaveQuestData(questID) then return nil end
   local itemIndex, pending = 0, false
   local function AddReward(id, kind, index)
-    local entry = MatchQuestLogReward(module.playerClass, id, kind, index, questID)
+    local entry = id and MatchClassItem(module.playerClass, id, GetQuestLogItemLink(kind, index, questID))
     if entry then return entry end
     pending = pending or entry == nil
   end
@@ -110,7 +103,6 @@ local function HasGuideReward(module, questID)
   end
   return not not match
 end
-
 
 local function SetMapBadgePadding(row, tag, padding)
   local oldPadding = tag.mapPadding or 0
@@ -320,7 +312,7 @@ local function QueueLootNotice(module, entry, name, questReward)
   if batch then
     -- One acquisition can reach us as both quest loot and chat, in either order.
     for _, notice in ipairs(batch) do
-      if notice.entry == entry and not notice.paired and notice.questReward ~= questReward then
+      if notice.entry == entry and notice.name == name and not notice.paired and notice.questReward ~= questReward then
         notice.paired, notice.questReward = true, true
         return
       end
@@ -410,5 +402,5 @@ end
 
 function Module:RefreshQuestItemInfo()
   self:OnQuestTitleDataChanged()
-  if QuestInfoFrame.questLog and QuestInfoFrame.rewardsFrame:IsVisible() then RefreshQuestRewardTags(self) end
+  if QuestInfoFrame.rewardsFrame:IsVisible() then RefreshQuestRewardTags(self) end
 end

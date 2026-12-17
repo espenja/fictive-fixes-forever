@@ -210,6 +210,9 @@ run("missing, late-loaded and incompatible Auctionator", `
   Auctionator = {Tooltip = {}}
   Module:OnEnable()
   assert(hookCount == 2 and #messages == 2)
+  Auctionator = {Tooltip = saved.Tooltip, Utilities = saved.Utilities}
+  Module:OnEnable()
+  assert(hookCount == 2 and #messages == 3, "Reject versions without the auction tooltip setting before installing hooks")
 `);
 
 assert(fs.readFileSync(path.join(addonPath, "Modules", "Modules.xml"), "utf8").includes('file="Economy\\TooltipPriceDifference.lua"'));

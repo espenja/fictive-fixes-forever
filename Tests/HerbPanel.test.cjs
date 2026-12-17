@@ -320,6 +320,20 @@ run(`{lists = {{id = "prices", name = "Price test", itemIDs = {}, craftQuantitie
   bagCounts[6370], bagCounts[3820], bagCounts[3372] = 2, 1, 0
   module:RefreshPanel()
   assert(module.rows[1].count.value == "1x/1x", "Lead Vials should not limit craftable count")
+  settings.lists[1].craftQuantities = {[274273] = 1}
+  bagCounts[248822], bagCounts[248821], bagCounts[13464], bagCounts[18256] = 1, 12, 9, 0
+  module:RefreshPanel()
+  assert(module.rows[1].count.value == "1x/1x", "Imbued Vials should not limit craftable count")
+  local api = Auctionator.API.v1
+  Auctionator = nil
+  module:RefreshPrices()
+  assert(module.hint.value == "No Auctionator")
+  prices[248822], prices[248821], prices[13464], prices[18256] = 10, 2, 3, 5
+  Auctionator = {API = {v1 = api}}
+  module:OnAddonLoaded("ADDON_LOADED", "Auctionator")
+  assert(module.hint.value == "Missing prices")
+  module.rows[1].scripts.OnEnter(module.rows[1])
+  assert(table.concat(GameTooltip.lines, "\\n"):find("Total per craft: 66c", 1, true), "missing sale price must not hide known costs")
 `, "full recipe cost and sale calculation");
 
 run(`{lists = {{id = "prices", name = "Price test", itemIDs = {}, craftQuantities = {[13459] = 1}}}, selectedList = "prices"}`, `
@@ -406,7 +420,6 @@ run(`{lists = {}, selectedList = ""}`, `
     function frame:SetText(value) self.text = value end
     return frame
   end
-  local buttons = {}
   UIParent = {
     GetLeft = function() return 0 end,
     GetTop = function() return 768 end,
@@ -414,7 +427,6 @@ run(`{lists = {}, selectedList = ""}`, `
   CreateFrame = function(kind, _, _, template)
     local frame = makeFrame()
     frame.template = template
-    if kind == "Button" then buttons[#buttons + 1] = frame end
     return frame
   end
   module:CreatePanel()
@@ -422,18 +434,18 @@ run(`{lists = {}, selectedList = ""}`, `
   assert(module.panel.size[2] == 60 and module.header.height == 48)
   assert(module.panel.resizable and module.panel.resizeBounds[1] == 360)
   assert(module.resizeHandle.size[1] == 14)
-  assert(buttons[1].point[2] == module.controlsHeader and buttons[1].size[2] == 16)
-  assert(buttons[1].template == nil and buttons[2].template == nil, "header buttons should have no default texture template")
-  local settingsButton = buttons[2]
-  assert(settingsButton and settingsButton.text == "Options")
+  local closeButton, settingsButton = module.closeButton, module.settingsButton
+  assert(closeButton.point[2] == module.controlsHeader and closeButton.size[2] == 16)
+  assert(closeButton.template == nil and settingsButton.template == nil, "header buttons should have no default texture template")
+  assert(settingsButton.label.text == "Options")
   assert(settingsButton.size[1] == 56)
-  assert(settingsButton.point[1] == "RIGHT" and settingsButton.point[2] == buttons[1])
+  assert(settingsButton.point[1] == "RIGHT" and settingsButton.point[2] == module.collapseButton)
   settingsButton.scripts.OnClick()
   assert(openCalls == 1 and openedCategory == 909)
   settingsButton.scripts.OnClick()
   assert(openCalls == 2 and openedCategory == 909)
-  local viewButton, scopeButton, refreshButton = buttons[3], buttons[4], buttons[5]
-  assert(viewButton.text == "Crafts" and scopeButton.text == "Realm" and refreshButton.text == "Refresh")
+  local viewButton, scopeButton, refreshButton = module.viewButton, module.scopeButton, module.refreshButton
+  assert(viewButton.label.text == "Crafts" and scopeButton.label.text == "Realm" and refreshButton.label.text == "Refresh")
   local priceRefreshes = 0
   function module:RefreshCraftPrices() priceRefreshes = priceRefreshes + 1 end
   function module:RefreshPanel() end
@@ -449,6 +461,14 @@ run(`{lists = {}, selectedList = ""}`, `
   assert(module.panel.size[1] == 640 and module.panel.size[2] == 420)
   assert(module.panel.point[1] == "TOPLEFT")
   assert(module.panel.point[4] == 100 and module.panel.point[5] == -68)
+  LibStub = function() return nil end
+  addon.db.profile.herbPanel = {}
+  module:OnProfileChanged()
+  assert(module.panel.point[1] == "TOPRIGHT" and module.panel.size[1] == 520)
+  addon.db.profile.herbPanel = panelSettings
+  module:OnProfileChanged()
+  assert(module.panel.point[1] == "TOPLEFT" and module.panel.point[4] == 100 and module.panel.point[5] == -68)
+  assert(module.panel.size[1] == 640 and module.panel.size[2] == 420)
   viewButton.scripts.OnClick()
   assert(module.viewMode == "crafts" and priceRefreshes == 1)
   refreshButton.scripts.OnClick()

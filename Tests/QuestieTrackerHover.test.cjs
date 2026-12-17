@@ -111,6 +111,18 @@ try {
     assert(questTextAlpha() == 0)
     Module:OnDisable()
     assert(not tick and questTextAlpha() == 0.3, "Disabling restores alpha even with a secure quest item")
+
+    Questie_BaseFrame = tracker(0.8)
+    Module:OnEnable()
+    Questie_BaseFrame:SetAlpha(0.4)
+    tick()
+    assert(Questie_BaseFrame.alpha == 0, "A Questie opacity change does not reveal the tracker outside its bounds")
+    x = 90
+    tick()
+    assert(Questie_BaseFrame.alpha == 0.4, "Hover uses Questie's latest opacity")
+    Questie_BaseFrame:SetAlpha(0.7)
+    Module:OnDisable()
+    assert(Questie_BaseFrame.alpha == 0.7, "Disabling while hovered leaves Questie's own opacity unchanged")
   `, "hover visibility behavior");
   console.log("PASS: Questie hover, scaled bounds, late loading, and alpha restoration");
 } finally {

@@ -38,30 +38,29 @@ function Module:StartWatching()
 end
 
 function Module:RestoreTrackerAlpha()
-  if self.tracker then
+  if self.tracker and self.tracker:GetAlpha() == 0 then
     self.tracker:SetAlpha(self.trackerAlpha)
-    self.tracker, self.trackerAlpha = nil, nil
   end
+  self.tracker, self.trackerAlpha = nil, nil
 end
 
 function Module:UpdateVisibility()
   local tracker = _G.Questie_BaseFrame
-  if tracker ~= self.tracker then
+  if self.tracker and tracker ~= self.tracker then
     self:RestoreTrackerAlpha()
-    if not tracker then
-      return
-    end
-    self.tracker, self.trackerAlpha = tracker, tracker:GetAlpha()
   end
-
-  if not tracker or not tracker:IsVisible() then
+  if not tracker or not tracker:IsVisible() then return end
+  if IsCursorOver(tracker) then
+    if self.tracker then self:RestoreTrackerAlpha() end
     return
   end
 
-  local alpha = IsCursorOver(tracker) and self.trackerAlpha or 0
-  if tracker:GetAlpha() ~= alpha then
+  -- Save only the alpha we replace, so Questie's own changes survive hover and disable.
+  local alpha = tracker:GetAlpha()
+  if alpha ~= 0 then
+    self.tracker, self.trackerAlpha = tracker, alpha
     -- Quest-item children can protect the tracker, but SetAlpha is not restricted.
-    tracker:SetAlpha(alpha)
+    tracker:SetAlpha(0)
   end
 end
 

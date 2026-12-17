@@ -1,4 +1,3 @@
-const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { lua, lauxlib, lualib, to_luastring, to_jsstring } = require(process.argv[2] || "fengari");
@@ -104,6 +103,43 @@ const script = `
   assert(herbPage.args.enabled.get() == true)
   herbPage.args.enabled.set(nil, false)
   assert(addon.lastFeature[1] == "HerbPanel" and addon.lastFeature[2] == false)
+
+  local buttons = {}
+  local function noop() end
+  local texture = {SetTexture = noop, SetSize = noop, SetPoint = noop, SetTexCoord = noop,
+    AddMaskTexture = noop, SetAllPoints = noop}
+  function CreateFrame(_, name)
+    local button = {SetSize = noop, SetPoint = noop, SetFrameStrata = noop,
+      RegisterForClicks = noop, SetHighlightTexture = noop,
+      CreateTexture = function() return texture end, CreateMaskTexture = function() return texture end,
+      SetScript = function(self, key, callback) self[key] = callback end}
+    buttons[name] = button
+    return button
+  end
+  modules.BiS = {active = false, Open = function(self) self.opened = true end}
+  modules.AlchemyProfits = {displayName = "Alchemy profits"}
+  function addon:GetModule(name) return modules[name] end
+  for _, module in ipairs({modules.HerbPanel, modules.AlchemyProfits}) do
+    function module:IsEnabled() return self.enabled end
+    function module:OpenSettings() self.destination = "settings" end
+    function module:OpenPanel() self.destination = "panel" end
+  end
+  addon:CreateMinimapButton()
+  for _, name in ipairs({"HerbPanel", "AlchemyProfits"}) do
+    local module = modules[name]
+    local button = buttons["FictiveFixesForever" .. name .. "MinimapButton"]
+    button:OnClick("LeftButton")
+    assert(module.destination == "settings", "A disabled launcher must open its own settings")
+    module.enabled = true
+    button:OnClick("LeftButton")
+    assert(module.destination == "panel", "Re-enabling must restore the launcher without a reload")
+  end
+  local gear = buttons.FictiveFixesForeverMinimapButton
+  gear:OnClick("RightButton")
+  assert(not modules.BiS.opened, "Do not open disabled BiS")
+  modules.BiS.active = true
+  gear:OnClick("RightButton")
+  assert(modules.BiS.opened, "Right-click should open active BiS")
 `;
 
 const status = lauxlib.luaL_dostring(state, to_luastring(script));

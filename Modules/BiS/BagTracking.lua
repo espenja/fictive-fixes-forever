@@ -13,11 +13,11 @@ local TEST_BADGES = {
   [7077] = {},                         -- Heart of Fire
 }
 
-
 function Module:AttachTooltipBadges()
   if self.tooltipBadgesAttached then return end
   self.tooltipBadgesAttached = true
   TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, data)
+    if not (self.showBadges or self.previewBadges) then return end
     if (tooltip ~= GameTooltip and tooltip ~= ItemRefTooltip)
       or tooltip:IsForbidden() or tooltip:GetPrimaryTooltipData() ~= data then return end
     local id = data.id
@@ -64,11 +64,14 @@ local function SetBagTag(module, button, visible, protect, classToken, specs)
 end
 
 local function MatchBagItem(module, id, link)
-  local guideBadge = module.showBadges and Catalog.MatchClassItem(module.playerClass, id, link)
-  if guideBadge and MatchesItemRoll(guideBadge, link) then
-    return true, module.playerClass, Catalog.GetClassItemSpecs(module.playerClass, id, link)
-  end
+  local specs = module.showBadges and Catalog.GetClassItemSpecs(module.playerClass, id, link)
+  if specs then return true, module.playerClass, specs end
   local previewBadge = module.previewBadges and TEST_BADGES[id]
+  -- A random roll cannot be checked until the client supplies its item link.
+  if not link and ((module.showBadges and specs == nil) or (previewBadge and previewBadge.suffix)) then
+    module.pendingBagLinks = module.pendingBagLinks or {}
+    module.pendingBagLinks[id] = true
+  end
   if previewBadge and MatchesItemRoll(previewBadge, link) then return true end
   return false
 end
@@ -139,6 +142,7 @@ function Module:OnBagAddonLoaded(_, name)
 end
 
 function Module:ClearBagTags()
+  if self.pendingBagLinks then wipe(self.pendingBagLinks) end
   if self.bagTags then for _, tag in pairs(self.bagTags) do SetBadgeShown(tag, false) end end
 end
 

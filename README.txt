@@ -13,7 +13,7 @@ the minimap to open the same settings panel. MiniMapButtonBag Reborn can
 collect the button automatically; look for FictiveFixesForeverMinimapButton
 in its button manager if it does not appear in the bar.
 
-General, Modules, and Profiles are provided through AceConfig and AceGUI.
+Expand FictiveFixesForever in Settings > AddOns to see each module's page.
 AceDB stores settings in FictiveFixesForeverDB. The Default profile is shared
 initially; additional profiles can be managed from the Profiles tab.
 
@@ -39,7 +39,7 @@ For example, a 1s 40c auction price and a 6c vendor price produce +1s 34c per
 item, or +24s 12c for a stack of 18. Unknown auction prices, missing vendor
 prices, and items for which Auctionator suppresses its Auction line are skipped.
 
-Disable it under /fff > Modules > Tooltip price difference. Changes take effect
+Disable it under /fff > Tooltip price difference. Changes take effect
 the next time the tooltip is built. Without Auctionator, the rest of the addon
 still works and the module reports that its integration is inactive.
 
@@ -54,12 +54,12 @@ Rapid transitions replace the current message and restart the animation, rather
 than stacking overlapping messages. Enabling the module does not emit a message
 until the next combat transition.
 
-Disable it under /fff > Modules > Combat notifications. Disabling immediately
+Disable it under /fff > Combat notifications. Disabling immediately
 hides the text and stops its animation. No other addon is required.
 
 Reminders
 ---------
-Under /fff > Modules > Reminders, choose Find Herbs, Find Minerals (Mining),
+Under /fff > Reminders, choose Find Herbs, Find Minerals (Mining),
 or Off. The gathering reminder appears when your selected tracker is available
 but turned off. Below level 60, a separate reminder appears outside combat
 if you carry a Cozy Sleeping Bag and its Well Rested buff is missing. A bag
@@ -78,7 +78,7 @@ Tracking enable setting.
 
 Well Rested quest turn-ins
 --------------------------
-Off by default. On WoW Forever, enable this per profile under /fff > Modules >
+Off by default. On WoW Forever, enable this per profile under /fff >
 Well Rested quest turn-ins. Below level 60, Continue and Complete Quest at
 quest givers are disabled while the sleeping bag's Well Rested aura is
 missing or cannot be read. Level 60 characters can turn in quests without
@@ -114,7 +114,7 @@ guard is back on.
 
 Questie tracker: show on hover
 -----------------------------
-Off by default. Requires Questie. Enable it under /fff > Modules >
+Off by default. Requires Questie. Enable it under /fff >
 Questie tracker: show on hover. The entire tracker, including quest text and
 item buttons, is transparent until the cursor enters its normal screen area,
 even if the tracker is locked. The option
@@ -124,13 +124,29 @@ modified.
 
 MiniMapButtonBag Reborn button size
 ----------------------------------
-Off by default. Requires MiniMapButtonBag Reborn. Under /fff > Modules >
+Off by default. Requires MiniMapButtonBag Reborn. Under /fff >
 MiniMapButtonBag Reborn button size, enable the override and set Button size
 from 10% to 150%. It scales both the launcher and the expanded buttons,
 preserving each button's original scale relative to the others.
 While enabled, use this slider instead of MMBB's own size slider. Disabling
 the override restores MMBB's current size without changing its saved settings.
 Changes that would resize buttons during combat are applied after combat.
+
+Herb panel and Alchemy profits
+------------------------------
+Use /fffherbs to track herbs or set craft targets under /fff > Herb panel.
+Switch to crafts to compare how many you can make with how many you want.
+The count ignores vials, but the cost includes them. Use Syndicator's realm
+counts to include materials stored on your other characters.
+
+Use /fffalchemy to compare recipes that require more than 250 Alchemy skill.
+Refresh reads Auctionator's saved prices. Each ingredient uses the cheaper
+available price from the auction house or a vendor. Herbs shows auction prices
+only. Net profit includes the 5% auction cut, but not listing deposits.
+If a price is missing, check the tooltip for the costs that are known.
+
+Both windows have minimap buttons. If a module is disabled, its button opens
+its settings instead. Each profile remembers the window's position and size.
 
 Bag + bank value
 ----------------
@@ -170,12 +186,12 @@ bank snapshot is reported rather than silently presented as a complete total.
 Both newer personal bank tabs and older bank bags are supported; they are not
 counted together. Equipped bags, equipped gear, mail, auctions already posted,
 guild banks, warband/account banks, and other characters are excluded.
-Disable the panel under /fff > Modules > Bag + bank value.
+Disable the panel under /fff > Bag + bank value.
 
 Gear Deals
 ----------
 After /reload, run an Auctionator full scan with Gear Deals enabled, then
-type /fffgear or open it under /fff > Modules > Gear Deals. Press Escape to
+type /fffgear or open it under /fff > Gear Deals. Press Escape to
 close the window, even while editing a filter. The latest full
 scan is saved per character; opening Gear Deals never runs a scan. Both the
 default summary scan and listing scans are supported. If a scan completed
@@ -245,7 +261,7 @@ send auction searches, place bids, buy items, or push items to other addons.
 Best in Slot (WoW Forever)
 --------------------------
 Use /fffbis, right-click the FictiveFixesForever minimap gear, or open it from
-/fff > Modules > Best in Slot. Use Class / Spec beside the guide links in the
+/fff > Best in Slot. Use Class / Spec beside the guide links in the
 header to choose among installed guides. The picker groups specs by class
 and highlights the guide you are browsing. Choosing a guide for your own
 class saves that spec for this character and tracks its gear. Browsing another
@@ -350,7 +366,7 @@ small in bags and is larger on selectable and guaranteed quest rewards. Item
 Item badges show BIS as a separate label. Druid item icons also show one matching
 spec icon: Cat Form (Feral DPS), Bear Form (Feral Tank), Moonfire (Balance), or
 Healing Touch (Restoration). Choose its corner and size (6–14 pixels) under
-/fff > Modules > Best in Slot. Lower-corner layouts hide the class icon to avoid
+/fff > Best in Slot. Lower-corner layouts hide the class icon to avoid
 overlap. Choose Center, Upper-left, or Lower-left to move the BIS text label.
 Hover an item for every matching spec, guide, rank, and warning.
 The map's quest list, Blizzard's objective tracker, and Questie's tracker also
@@ -382,8 +398,9 @@ BiSGuideImport.md for the source evidence, audits, and import procedure.
 Adding a feature
 ----------------
 Put new feature files in the matching folder under Modules: Economy (prices,
-bags, and shopping), Interface (display tweaks), or Leveling (tracking, buff
-reminders, and quest turn-ins). Add a Script entry in Modules\Modules.xml.
+bags, and shopping), Inventory (herbs and alchemy), Interface (display tweaks),
+or Leveling (tracking, reminders, and quest turn-ins). Add a Script entry in
+Modules\Modules.xml.
 Best in Slot owns Modules\BiS; new guides go under its Guides folder by class
 and are registered in BiS.xml. Paths are relative to the XML file declaring them.
 Module files load before AceAddon initialization; create modules at file scope.
@@ -430,7 +447,7 @@ Manual validation
 1. Enable Lua error reporting with /console scriptErrors 1, then /reload.
 2. With only this addon and Auctionator enabled, verify there are no Lua errors.
 3. Use /fff and the full slash command; both should open its Settings category.
-4. Verify General, Modules > Tooltip price difference, and Profiles are displayed.
+4. Check General and Profiles, then open the Tooltip price difference page.
 5. Create or switch profiles, reload, and confirm the selected profile persists.
 6. Hover an item with known vendor and auction prices. Verify the difference is
    directly below Auction and matches subtraction of the two displayed values.
@@ -511,6 +528,8 @@ between A-Z and Z-A. Click the net-profit header to switch between highest and
 lowest profit. Toggle Favorites on top and confirm favorite crafts move first.
 Switch to Herbs and back. Favorite a craft and herb, reload, and confirm both
 favorites and the checkbox setting persist. Move, resize, and scroll the window.
+Switch between profiles with different window positions and sizes. Check both
+windows after copying or resetting a profile and after disabling and re-enabling.
 Hover a recipe near each screen edge and confirm its detailed tooltip appears
 outside the panel on the side with room, staying on-screen when neither side fits.
 
@@ -525,6 +544,11 @@ Settings rendering and client-specific behavior require verification in WoW.
 Automated validation
 --------------------
 With Node.js, the local Auctionator addon, and an existing Fengari installation:
+  node Tests\CoreOptions.test.cjs <path-to-installed-fengari-package>
+  node Tests\HerbPanel.test.cjs <path-to-installed-fengari-package>
+  node Tests\AlchemyProfits.test.cjs <path-to-installed-fengari-package>
+  node Tests\MBBButtonScale.test.cjs <path-to-installed-fengari-package>
+  node Tests\QuestieTrackerHover.test.cjs <path-to-installed-fengari-package>
   node Tests\TooltipPriceDifference.test.cjs <path-to-installed-fengari-package>
   node Tests\CombatNotifications.test.cjs <path-to-installed-fengari-package>
   node Tests\GatherTracking.test.cjs <path-to-installed-fengari-package>

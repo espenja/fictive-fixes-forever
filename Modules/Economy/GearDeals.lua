@@ -136,7 +136,7 @@ function Module:ReceiveEvent(event, scan)
   local summary = event == self.browseScanEvent
   local listings, gear = {}, {}
   for _, row in pairs(scan) do
-    local link = row.itemLink
+    local link
     local reference, quantity, buyout, itemID, level, suffix, key
     if summary then
       local itemKey = row.itemKey
@@ -148,6 +148,7 @@ function Module:ReceiveEvent(event, scan)
       end
     else
       local info = row.replicateInfo or row.auctionInfo
+      link = row.itemLink
       if info and type(link) == "string" then
         reference, quantity, buyout = link, info[3], info[10]
       end
@@ -236,14 +237,15 @@ local function ReadItem(listing, getStats, cached)
     return cached
   end
 
-  local link = listing.link
+  -- A summary link can be shared by multiple auction keys. Only trust the key's tooltip.
+  local link = not listing.itemID and listing.link
   if listing.itemID and C_TooltipInfo and C_TooltipInfo.GetItemKey then
     local tooltip = C_TooltipInfo.GetItemKey(listing.itemID, listing.level, listing.suffix)
     if tooltip and tooltip.hyperlink and C_Item.GetItemInfoInstant(tooltip.hyperlink) == listing.itemID then
       link = tooltip.hyperlink
     end
   end
-  if cached and not link and cached.stats then return cached end
+  if cached and not link and (cached.stats or listing.suffix ~= 0 or not getStats) then return cached end
   local reference = link or listing.itemID
   local info = {C_Item.GetItemInfo(reference)}
   local requiredLevel = info[5]
@@ -322,15 +324,17 @@ function Module:FindDeals(filters)
     if not gearChoices.slots[listing.slot] then
       gearChoices.slots[listing.slot] = _G[listing.slot] or SLOTS[listing.slot] or TokenLabel(listing.slot)
     end
-    local itemKey = listing.link or key
+    local itemKey = listing.itemID and key or listing.link
     local item = metadata[itemKey]
     if item == nil then
       item = ReadItem(listing, getStats, self.itemMetadata[itemKey])
       if item then
         self.itemMetadata[itemKey] = item
-        for stat, value in pairs(item.stats or {}) do
-          if type(stat) == "string" and HasStat(value) and not statChoices[stat] then
-            statChoices[stat] = TokenLabel(stat)
+        if item.stats then
+          for stat, value in pairs(item.stats) do
+            if type(stat) == "string" and HasStat(value) and not statChoices[stat] then
+              statChoices[stat] = TokenLabel(stat)
+            end
           end
         end
       end
@@ -377,7 +381,7 @@ function Module:FindDeals(filters)
             -- estimates separate from confirmed variants so they cannot undercut them.
             local group = item.baseItem and ("base:%d:%d"):format(listing.itemID, listing.level)
               or (item.link:match("|H(item:[^|]+)|h") or item.link)
-            if deal.nameOverride and variantName ~= item.name then
+            if variantName and variantName ~= item.name then
               group = group .. "\t" .. variantName
             end
             local best = summaryDeals[group]

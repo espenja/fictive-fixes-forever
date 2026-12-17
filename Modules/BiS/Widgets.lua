@@ -161,6 +161,7 @@ local function SetBadgeClassIcon(tag, button, icon, classToken)
     tag.classIcon = iconParent:CreateTexture(nil, "OVERLAY")
     tag.classIconOwner = iconParent
     tag.classIconAnchor = nil
+    tag.classIconSize = nil
     tag.badgeClass = nil
   end
   if tag.classIconAnchor ~= icon then
@@ -196,6 +197,7 @@ local function SetItemBadge(tag, button, classToken, style, width, height)
   end
   SetBadgeClassIcon(tag, button, icon, classToken)
 end
+
 local function SetSpecBadgeIcons(tag, button, specs, placement, size)
   placement = SPEC_ICON_PLACEMENTS[placement] and placement or "topRight"
   local layout = SPEC_ICON_PLACEMENTS[placement]
@@ -207,10 +209,12 @@ local function SetSpecBadgeIcons(tag, button, specs, placement, size)
     tag.specIconParent = iconParent
   end
 
-  local selected, seen = {}, {}
-  for _, spec in ipairs(specs or {}) do
-    if SPEC_ICON_TEXTURES[spec] and not seen[spec] then
-      selected[#selected + 1], seen[spec] = spec, true
+  -- The catalog already returns each matching spec once.
+  local selected = tag.specIconSpecs
+  wipe(selected)
+  if specs then
+    for _, spec in ipairs(specs) do
+      if SPEC_ICON_TEXTURES[spec] then selected[#selected + 1] = spec end
     end
   end
   local count = #selected
@@ -234,9 +238,9 @@ local function SetSpecBadgeIcons(tag, button, specs, placement, size)
     end
     local info = tag.specIconInfo[index]
     if not info then info = {}; tag.specIconInfo[index] = info end
-    if tag.specIconSpecs[index] ~= spec then
+    if info.spec ~= spec then
       specIcon:SetTexture(SPEC_ICON_TEXTURES[spec])
-      tag.specIconSpecs[index] = spec
+      info.spec = spec
     end
     if created or info.icon ~= icon or info.placement ~= placement or info.size ~= iconSize then
       specIcon:ClearAllPoints()
