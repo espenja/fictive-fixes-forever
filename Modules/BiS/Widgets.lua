@@ -2,7 +2,7 @@ local _, addonTable = ...
 local BiS = addonTable.BiS
 local GUIDE_BADGES = BiS.Catalog.GUIDE_BADGES
 
-local RANK_COLOR = {BiS = "ffd064", ["Alternative BiS"] = "ffd064", Great = "8ee4ac", Good = "90c7ff", Option = "c4c8d1"}
+local RANK_COLOR = {BiS = "ffd064", ["Alternative BiS"] = "ffd064", Great = "8ee4ac", Good = "90c7ff", ["Pre-BiS"] = "8ee4ac", ["BoE/Craftable"] = "c4c8d1", Option = "c4c8d1"}
 local CARD_BADGE_PADDING, CARD_BADGE_GAP = 5, 2
 local GUIDE_BADGE_HEIGHT, GUIDE_BADGE_GAP = 13, 4
 local COLOR = {

@@ -23,6 +23,7 @@ local GUIDE_VIEWS = {
   {key = "wowhead", label = "Wowhead", width = 64},
   {key = "wowtbcRank", label = "WoWTBC Pre-Raid", width = 105},
   {key = "realisticRank", label = "WoWTBC Realistic", width = 110},
+  {key = "t1Rank", label = "WoWTBC T1", width = 78},
 }
 local INVENTORY_SLOTS = {
   Head = {"HeadSlot"}, Shoulders = {"ShoulderSlot"}, Back = {"BackSlot"}, Chest = {"ChestSlot"},
@@ -214,14 +215,19 @@ local function RenderCards(module, entries, fromSet, wowtbcView)
     local rank = entry.rank
     if pick then rank = pick.contextLabel or (SPLIT_SLOTS[entry.slot] and pick.position) or "Set pick"
     elseif wowtbcView then rank = entry.order[wowtbcView][module.placement] == 1 and "BiS" or "Alt" end
-    local tier, qualifier = rank:match("^([%a ]-)%s*%-%s*(.+)$")
-    tier = tier or (rank == "BIS" and "BiS" or rank)
-    if not RANK_COLOR[tier] then
-      local first, rest = rank:match("^(%a+) (.+)$")
-      if first == "BIS" then first = "BiS" end
-      if rest == "BIS" then rest = "BiS" end
-      if RANK_COLOR[first] then tier, qualifier = first, rest
-      elseif RANK_COLOR[rest] then tier, qualifier = rest, first end
+    local tier, qualifier
+    if RANK_COLOR[rank] then
+      tier = rank
+    else
+      tier, qualifier = rank:match("^([%a ]-)%s*%-%s*(.+)$")
+      tier = tier or (rank == "BIS" and "BiS" or rank)
+      if not RANK_COLOR[tier] then
+        local first, rest = rank:match("^(%a+) (.+)$")
+        if first == "BIS" then first = "BiS" end
+        if rest == "BIS" then rest = "BiS" end
+        if RANK_COLOR[first] then tier, qualifier = first, rest
+        elseif RANK_COLOR[rest] then tier, qualifier = rest, first end
+      end
     end
     local label = tier == "Alternative BiS" and "Alt BiS" or tier == "Optional" and "Option" or tier
     if qualifier then label = label .. "\n" .. qualifier end
@@ -284,7 +290,7 @@ function Module:ShowSlot(index)
   local slot = self.browseCatalog.slots[index]
   self.heading:SetText(slot.label)
   local view = self.guideView
-  local wowtbc = view == "wowtbcRank" or view == "realisticRank"
+  local wowtbc = view == "wowtbcRank" or view == "realisticRank" or view == "t1Rank"
   local sets = view == "wowhead" and self.browseCatalog.wowhead.sets
   local setIndex = sets and self.wowheadSet
   self.wowheadSetButton:SetShown(not not sets)

@@ -265,6 +265,16 @@ function Module:ToggleCollapsed()
   self:RefreshPanel()
 end
 
+function Module:ClosePanel()
+  GetSettings().showPanel = false
+  self:RefreshPanel()
+end
+
+function Module:OpenPanel()
+  GetSettings().showPanel = true
+  self:RefreshPanel()
+end
+
 function Module:ToggleView()
   self.viewMode = self.viewMode == "crafts" and "herbs" or "crafts"
   if self.viewMode == "crafts" then self:RefreshCraftPrices() end
@@ -569,8 +579,13 @@ function Module:CreatePanel()
   controlsHeader:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -28)
   controlsHeader:SetPoint("TOPRIGHT", panel, "TOPRIGHT", 0, -28)
 
+  local closeButton = CreateTextButton(controlsHeader, 22, "x")
+  closeButton:SetPoint("RIGHT", controlsHeader, "RIGHT", -8, 0)
+  closeButton:SetScript("OnClick", function()
+    Module:ClosePanel()
+  end)
   local collapseButton = CreateTextButton(controlsHeader, 20, "-")
-  collapseButton:SetPoint("RIGHT", controlsHeader, "RIGHT", -8, 0)
+  collapseButton:SetPoint("RIGHT", closeButton, "LEFT", -3, 0)
   collapseButton:SetScript("OnClick", function()
     Module:ToggleCollapsed()
   end)
@@ -674,6 +689,7 @@ function Module:CreatePanel()
   self.headerDivider = divider
   self.title = title
   self.hint = hint
+  self.closeButton = closeButton
   self.collapseButton = collapseButton
   self.settingsButton = settingsButton
   self.viewButton = viewButton
@@ -1260,6 +1276,7 @@ function Module:OnEnable()
   self.pendingItemInfo = {}
   self:LoadDraft()
   if not self.panel then self:CreatePanel() end
+  Addon:RegisterChatCommand("fffherbs", function() self:OpenPanel() end)
   self:RegisterEvent("ADDON_LOADED", "OnAddonLoaded")
   self:RegisterEvent("BAG_UPDATE_DELAYED", "ScheduleRefresh")
   self:RegisterEvent("BANKFRAME_OPENED", "ScheduleRefresh")
@@ -1274,6 +1291,7 @@ function Module:OnEnable()
   self:RefreshPanel()
 end
 function Module:OnDisable()
+  Addon:UnregisterChatCommand("fffherbs")
   self:UnregisterAllEvents()
   Addon.db.UnregisterCallback(self, "OnProfileChanged")
   Addon.db.UnregisterCallback(self, "OnProfileCopied")

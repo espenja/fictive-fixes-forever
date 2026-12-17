@@ -9,6 +9,7 @@ local GUIDE_BADGES = {
   {key = "wowhead", name = "Wowhead", color = {1, 0.59, 0.56}},
   {key = "wowtbcRank", name = "WoWTBC.gg Pre-Raid", short = "WoWTBC Pre-Raid", color = WOWTBC_COLOR},
   {key = "realisticRank", name = "WoWTBC.gg Realistic", short = "WoWTBC Realistic", color = WOWTBC_COLOR},
+  {key = "t1Rank", name = "WoWTBC.gg T1", short = "WoWTBC T1", color = WOWTBC_COLOR},
 }
 local SPLIT_SLOTS = {Rings = "Ring", Trinkets = "Trinket"}
 
@@ -47,7 +48,7 @@ local function BuildCatalog(pack, preRaid)
   local function GetSlot(label)
     local slot = bySlot[label]
     if not slot then
-      slot = {label = label, all = {}, wowhead = {}, wowtbcRank = {{}, {}}, realisticRank = {{}, {}}, byItem = {}}
+      slot = {label = label, all = {}, wowhead = {}, wowtbcRank = {{}, {}}, realisticRank = {{}, {}}, t1Rank = {{}, {}}, byItem = {}}
       if sets then slot.wowheadSets = {} end
       slots[#slots + 1], bySlot[label] = slot, slot
     end
@@ -111,9 +112,9 @@ local function BuildCatalog(pack, preRaid)
   end
 
   if wowtbc then
-    for mode = 1, 2 do
+    for mode = 1, 3 do
       local list = wowtbc.lists[mode]
-      local rankKey = mode == 1 and "wowtbcRank" or "realisticRank"
+      local rankKey = mode == 1 and "wowtbcRank" or mode == 2 and "realisticRank" or "t1Rank"
       if list then guideViews[rankKey] = true end
       for _, placement in ipairs(list or {}) do
         local position = placement[1]
@@ -160,7 +161,7 @@ local function BuildCatalog(pack, preRaid)
     end
     entry.guides = table.concat(guides, "  ·  ")
     entry.rank = entry.wowhead or entry.wowheadUnranked
-      or ((entry.wowtbcRank == "BiS" or entry.realisticRank == "BiS") and "BiS" or "Alt")
+      or ((entry.wowtbcRank == "BiS" or entry.realisticRank == "BiS" or entry.t1Rank == "BiS") and "BiS" or "Alt")
     local id = entry.item[1]
     entry.price = data and data.reals and data.reals[id]
     entry.acquisition = data and data.acquisition and data.acquisition[id]
@@ -170,13 +171,21 @@ local function BuildCatalog(pack, preRaid)
     end
     local info = entry.wowtbc
     if info then
+      local source = info[2] and info[2] ~= "" and info[2] or nil
+      local sourceType = info[3] and info[3] ~= "" and info[3] or nil
       local requirement = info.requirement and ("\nRequires " .. info.requirement .. ".") or ""
-      entry.wowtbcSource = info[2] .. (info[3] and ("  ·  " .. info[3]) or "") .. requirement
+      local missingSource = sourceType
+        and ("WoWTBC.gg lists this as " .. sourceType .. " but does not name the specific source.")
+        or "WoWTBC.gg does not list an acquisition source for this item."
+      entry.wowtbcSource = source and (source .. (sourceType and ("  ·  " .. sourceType) or "") .. requirement)
+        or ("Source not listed" .. (sourceType and ("  ·  " .. sourceType) or "") .. requirement)
       if not entry.acquisition then
+        local instructions = source or missingSource
+        local detailKind = sourceType and sourceType:match("^Quest") and "quest" or "key"
         entry.acquisition = {
-          title = info[3] or "Acquisition",
-          instructions = info[2] .. requirement,
-          detail = highlight(info[3] and info[3]:match("^Quest") and "quest" or "key", info[2]) .. requirement,
+          title = sourceType or (source and "Acquisition" or "Source not listed"),
+          instructions = instructions .. requirement,
+          detail = highlight(detailKind, source or missingSource) .. requirement,
         }
       end
     end
@@ -188,8 +197,8 @@ local function BuildCatalog(pack, preRaid)
       if entry.wowheadRepeats then
         for _, repeated in ipairs(entry.wowheadRepeats) do
           repeated.wowtbc = entry.wowtbc
-          repeated.wowtbcRank, repeated.realisticRank = entry.wowtbcRank, entry.realisticRank
-          repeated.order.wowtbcRank, repeated.order.realisticRank = entry.order.wowtbcRank, entry.order.realisticRank
+          repeated.wowtbcRank, repeated.realisticRank, repeated.t1Rank = entry.wowtbcRank, entry.realisticRank, entry.t1Rank
+          repeated.order.wowtbcRank, repeated.order.realisticRank, repeated.order.t1Rank = entry.order.wowtbcRank, entry.order.realisticRank, entry.order.t1Rank
           CompleteEntry(repeated)
         end
       end

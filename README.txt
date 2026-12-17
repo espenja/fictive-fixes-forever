@@ -276,15 +276,13 @@ The full list is selected: press Ctrl+C. In Baganator's category editor,
 paste beside Add IDs and click Add IDs. Baganator moves matching IDs that
 were manually assigned to another category into the selected category.
 
-Click a gear slot on the left. All guides keeps Wowhead's order and ranks
-first, then adds WoWTBC.gg's Pre-Raid and Realistic picks. Choose Wowhead,
-WoWTBC Pre-Raid, or WoWTBC Realistic above the cards to see that list alone
-in its published order. WoWTBC views have Ring 1/2 and Trinket 1/2 switches;
-one- and two-handed weapons keep their numbers from WoWTBC's combined list.
-Shared picks appear once in All guides. The red Wowhead and blue WoWTBC badges
-show each item's guide position in a compact stack to the right of its source
-on gear cards, and in How to Get It. Wowhead items on the same guide row share
-its number and keep their original rank.
+The All guides view keeps Wowhead's order and ranks first. It then adds
+WoWTBC.gg's Pre-Raid, Realistic, and T1 picks. Choose one guide above the cards
+to see its published order. WoWTBC views have Ring 1/2 and Trinket 1/2 switches.
+Split weapon lists keep their positions from WoWTBC's combined list. Shared
+picks appear once in All guides. Red Wowhead and blue WoWTBC badges show each
+item's position beside its source on cards and in How to Get It. Wowhead items
+on the same guide row share its number and keep its rank.
 For Feral DPS, choose Wowhead, then use Slot rankings to switch to Recommended
 BiS, T0.5 BiS, True BiS, or Hybrid BiS. The sets preserve Wowhead's exact picks
 for each slot, including Ring 1/2 and Trinket 1/2. All guides also includes
@@ -505,6 +503,23 @@ Manual validation
     rankings > Shoulders (Alliance Luminous). Check Weapons, then compare
     the WoWTBC Pre-Raid and Realistic picks for Offhands.
 
+Alchemy profits validation:
+Enable the module and Auctionator. Check that crafts show their sale price, cost,
+net profit, and compact material rows. Search for a craft and ingredient using a
+partial name or a small spelling error. Click the craft-name header to switch
+between A-Z and Z-A. Click the net-profit header to switch between highest and
+lowest profit. Toggle Favorites on top and confirm favorite crafts move first.
+Switch to Herbs and back. Favorite a craft and herb, reload, and confirm both
+favorites and the checkbox setting persist. Move, resize, and scroll the window.
+Hover a recipe near each screen edge and confirm its detailed tooltip appears
+outside the panel on the side with room, staying on-screen when neither side fits.
+
+Window launcher validation:
+Click the Herb panel and Alchemy profits minimap buttons. `/fffherbs` opens the
+Herb panel, and `/fffalchemy` opens Alchemy profits. Close each window with `x`
+and reopen it from its minimap button or slash command. Collapse the Herb panel,
+close it, reopen it, and confirm it remains collapsed.
+
 Settings rendering and client-specific behavior require verification in WoW.
 
 Automated validation
@@ -523,8 +538,8 @@ BiS test with `--guide <path-to-html>` after the Fengari path. It checks every
 ranked row, source, ID, name, faction, paired reference, and Reals price.
 For WoWTBC.gg, save the published data from
 https://wowtbc.gg/page-data/warcraftforever/bis-list/balance-druid/page-data.json
-and use `--wowtbc <path-to-json>` instead. It checks every Pre-Raid and
-Realistic placement, including the expanded alternatives and their sources.
+and use `--wowtbc <path-to-json>` instead. It checks Pre-Raid and Realistic
+placements, plus the Balance T1 list, with their alternatives and sources.
 For Feral DPS, use --feral-guide with the Wowhead Feral guide HTML and
 --feral-wowtbc with the Feral page-data JSON linked in BiSGuideImport.md.
 For Restoration, use --resto-guide with the December 10 Wowhead snapshot and
