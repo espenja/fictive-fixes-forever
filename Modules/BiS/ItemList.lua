@@ -180,6 +180,55 @@ local function LayoutCard(card, content, position, height, searching)
   card.guideLabel:SetShown(searching)
 end
 
+local SOURCE_COLORS = {
+  raid = {0.96, 0.58, 0.76}, raidQuest = {1, 0.72, 0.38},
+  dungeon = {0.48, 0.72, 1}, dungeonQuest = {1, 0.82, 0.38},
+  quest = {1, 0.82, 0.38}, pvp = {0.92, 0.55, 0.58},
+  reputation = {0.55, 0.84, 0.66}, vendor = {1, 0.70, 0.40},
+  craft = {0.48, 0.82, 0.77}, world = {0.76, 0.78, 0.84},
+}
+
+local function SourceKind(entry, source)
+  local title = entry.acquisition and entry.acquisition.title or ""
+  local text = (title .. " " .. source):lower()
+  if text:find("raid token", 1, true) then return "raidQuest" end
+  if text:find("pvp", 1, true) or text:find("honor vendor", 1, true)
+      or text:find("arena", 1, true) then return "pvp" end
+  if text:find("reputation", 1, true) or text:find("exalted", 1, true)
+      or text:find("revered", 1, true) or text:find("honored", 1, true) then return "reputation" end
+  if text:find("quest", 1, true) then
+    if text:find("dungeon", 1, true) then return "dungeonQuest" end
+    return "quest"
+  end
+  if text:find("raid drop", 1, true) or text:find("hyjal summit", 1, true)
+      or text:find("barrow deeps", 1, true) or text:find("onyxia's lair", 1, true) then return "raid" end
+  if text:find("dungeon drop", 1, true) or text:find("upper blackrock spire", 1, true)
+      or text:find("lower blackrock spire", 1, true) or text:find("blackrock depths", 1, true)
+      or text:find("scholomance", 1, true) or text:find("stratholme", 1, true)
+      or text:find("dire maul", 1, true) then return "dungeon" end
+  if text:find("vendor", 1, true) or text:find("pix xizzix", 1, true)
+      or text:find("undermine real", 1, true) then return "vendor" end
+  if text:find("craft", 1, true) or text:find("tailoring", 1, true)
+      or text:find("leatherworking", 1, true) or text:find("enchanting", 1, true) then return "craft" end
+  if text:find("world drop", 1, true) or text:find("boe", 1, true) then return "world" end
+end
+
+local function PresentSource(entry, source)
+  local acquisition = entry.acquisition
+  if acquisition and acquisition.title == "Wowhead source" then
+    local raw = acquisition.instructions
+    local lower = raw:lower()
+    if lower == "tbc" or lower == "unknown" or lower == "source not listed" then
+      return "Source not confirmed · " .. raw
+    end
+    local kind = SourceKind(entry, raw)
+    local labels = {raid = "Raid drop", dungeon = "Dungeon drop", dungeonQuest = "Dungeon quest",
+      quest = "Quest", pvp = "PvP vendor", reputation = "Reputation", vendor = "Vendor", craft = "Crafting", world = "World drop"}
+    if kind and labels[kind] then return labels[kind] .. " · " .. raw end
+  end
+  return source
+end
+
 local function RenderCards(module, entries, fromSet, wowtbcView)
   wipe(module.rows)
   module.content:SetWidth(module.list:GetWidth())
@@ -202,6 +251,7 @@ local function RenderCards(module, entries, fromSet, wowtbcView)
     local item, acquisition = pick and pick.item or entry.item, entry.acquisition
     local id = item[1]
     local source = searching and module.searchSources[entry] or (acquisition.title .. " · " .. acquisition.instructions)
+    source = PresentSource(entry, source)
     if entry.price then source = entry.price .. " Undermine Reals · " .. source end
     if pick and pick.contextLabel then source = pick.contextLabel .. ": " .. pick.position .. " · " .. source end
     card.item, card.entry, card.setPick = item, entry, pick
@@ -211,6 +261,7 @@ local function RenderCards(module, entries, fromSet, wowtbcView)
     card.faction:SetText(searching and (entry.slot .. (faction and (" · " .. faction) or "")) or faction or "")
     if searching then card.guideLabel:SetText(entry.guideName) end
     card.source:SetText((source:gsub("\n", " ")))
+    card.source:SetTextColor(unpack(SOURCE_COLORS[SourceKind(entry, source)] or COLOR.muted))
     card.star:SetShown(module:IsWanted(entry))
     local rank = entry.rank
     if pick then rank = pick.contextLabel or (SPLIT_SLOTS[entry.slot] and pick.position) or "Set pick"

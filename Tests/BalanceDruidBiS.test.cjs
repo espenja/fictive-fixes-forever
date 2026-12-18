@@ -2261,7 +2261,7 @@ try {
       and not has(details.body.Text, "The Fate of the Kingdom") and details.scroll:GetValue() == 0)
     channeler:Fire("OnClick", "LeftButton")
     assert(has(details.body.Text, "|cff90c7ff75 Undermine Reals|r") and not details.scroll:IsShown())
-    assert(has(channeler.source.Text, "Booty Bay") and has(channeler.source.Text, "75 Undermine Reals"))
+    assert(has(channeler.source.Text, "Booty Bay") and has(channeler.source.Text, "75 Undermine Reals"), "Channeler source: " .. channeler.source.Text)
     expectGuideBadges(channeler)
     assert(has(donJulio.source.Text, "PvP vendor") and has(donJulio.source.Text, "Exalted with Stormpike Guard"))
     pick("Trinkets")
@@ -3274,6 +3274,35 @@ try {
       assert(quick:IsVisible() and quick.parent == UIParent and not window:IsShown())
       chats.fffbis()
       assert(not quick:IsShown() and Module.itemBody:IsVisible())
+    end
+    do
+      pick("Neck")
+      assert(has(Module.rows[278495].source.Text, "Raid drop") and has(Module.rows[278495].source.Text, "Valdrus Blackthorne"))
+      assert(Module.rows[278495].source.TextColor[1] > Module.rows[278495].source.TextColor[3])
+      pick("Shoulders")
+      assert(has(Module.rows[278441].source.Text, "Raid drop") and has(Module.rows[278441].source.Text, "Nythus the Dreambound"))
+      pick("Wrists")
+      local unconfirmed = Module.rows[280208].source
+      assert(unconfirmed.TextColor[1] == addonTable.BiS.Widgets.COLOR.muted[1]
+        and has(unconfirmed.Text, "No specific boss source"), "Unknown sources stay neutral and explicit")
+      pick("Hands")
+      local gloves = Module.rows[281003].source
+      assert(gloves.TextColor[1] > gloves.TextColor[3] and has(gloves.Text, "Ravus and Darlissa")
+        and has(gloves.Text, "Blood Pact"), "Include the token boss and conversion quest")
+      pick("Rings")
+      assert(Module.rows[275982].source.TextColor[2] > Module.rows[275982].source.TextColor[1]
+        and has(Module.rows[275982].source.Text, "The Watchers Exalted"), "Mark faction rewards as reputation")
+      assert(Module.rows[19325].source.TextColor[1] > Module.rows[19325].source.TextColor[3]
+        and has(Module.rows[19325].source.Text, "PvP vendor"), "Mark PvP rewards with their own color")
+      assert(Module.rows[12543].source.TextColor[2] > Module.rows[12543].source.TextColor[3]
+        and has(Module.rows[12543].source.Text, "Dungeon quest"), "Dungeon quests use gold")
+      pick("Head")
+      assert(Module.rows[22267].source.TextColor[3] > Module.rows[22267].source.TextColor[1], "Dungeon drops use blue")
+      assert(Module.rows[226773].source.TextColor[1] > Module.rows[226773].source.TextColor[3], "Quests use gold")
+      assert(Module.rows[10250].source.TextColor[3] > Module.rows[10250].source.TextColor[1], "World drops use a neutral tint")
+      pick("Hands")
+      assert(Module.rows[273885].source.TextColor[2] > Module.rows[273885].source.TextColor[3], "Crafted items use teal")
+      pick("Head")
     end
     Module:OnDisable()
     Addon.db.char.bisGuide = "druid-feral-dps"

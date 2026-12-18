@@ -4,6 +4,7 @@
   <Script file="Economy\BagValue.lua"/>
   <Script file="Economy\GearDeals.lua"/>
   <Script file="Inventory\HerbPanel.lua"/>
+  <Script file="Inventory\HerbSession.lua"/>
   <Script file="Inventory\AlchemyCatalog.lua"/>
   <Script file="Inventory\AlchemyProfits.lua"/>
   <Script file="Interface\QuestieTrackerHover.lua"/>

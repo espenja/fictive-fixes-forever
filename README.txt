@@ -132,6 +132,19 @@ While enabled, use this slider instead of MMBB's own size slider. Disabling
 the override restores MMBB's current size without changing its saved settings.
 Changes that would resize buttons during combat are applied after combat.
 
+Herb session
+------------
+Use /fffharvest or gather your first herb to open the tracker. Drag it to move it.
+Close it with x to keep tracking in the background. Use Options to choose Forest,
+Frost, Dusk or Ember and turn floating harvests on or off.
+Each theme has a different crest between the totals. It lights up when you gather herbs.
+
+The last ten pickups show quantity and stack value, newest first. The bag total
+includes herbs you already owned. Gold per hour uses all herbs gathered since the
+first pickup, including those you sold, divided by elapsed time. Reset clears the
+session, as does reloading or logging out. Prices come from Auctionator's saved
+scan, before fees. No price means no quote; + ? means the total is incomplete.
+
 Herb panel and Alchemy profits
 ------------------------------
 Use /fffherbs to track herbs or set craft targets under /fff > Herb panel.
@@ -310,6 +323,10 @@ Open Instances to browse by dungeon, raid and boss or change the source to
 quests, crafting, reputation or vendors. Recognized instances are selected
 when you enter. Select a location manually if the client uses another name.
 The lists reflect published guide sources, not complete boss loot tables.
+BiS cards color their source line by category: raids are pink, dungeon drops blue,
+quests gold, PvP vendors rose, reputation green, vendors orange, crafts teal and
+world drops light gray. Raid-token items with a dungeon quest use amber. Unverified
+sources stay gray, so a guess does not look like a confirmed drop.
 
 Click Wishlist in the item details to save a target. Hide excludes that item
 for the spec from normal lists and alerts. Use Excluded to restore it. Search,
@@ -590,6 +607,7 @@ Automated validation
 With Node.js, the local Auctionator addon, and an existing Fengari installation:
   node Tests\CoreOptions.test.cjs <path-to-installed-fengari-package>
   node Tests\HerbPanel.test.cjs <path-to-installed-fengari-package>
+  node Tests\HerbSession.test.cjs <path-to-installed-fengari-package>
   node Tests\AlchemyProfits.test.cjs <path-to-installed-fengari-package>
   node Tests\MBBButtonScale.test.cjs <path-to-installed-fengari-package>
   node Tests\QuestieTrackerHover.test.cjs <path-to-installed-fengari-package>

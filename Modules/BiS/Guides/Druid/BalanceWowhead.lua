@@ -148,6 +148,24 @@ Source("PvP vendor", "Arathi Basin reputation",
 Source("PvP vendor", "Darkspear Islands reputation",
   Key("Theramore Expeditionary Force Revered") .. ".\nBuy from " .. Key("Bryanna Embreeze") .. ", Northwatch Hold (the Barrens).", 271928)
 
+local function TierRoute(id, reward, token, boss, raid, quest, dungeon)
+  Route("Raid token + dungeon quest", raid .. " / " .. dungeon,
+    token .. " from " .. boss .. "; turn in with " .. quest .. ".",
+    "Defeat " .. Key(boss) .. " in " .. Key(raid) .. " and loot " .. Item(token) .. ". Then complete "
+      .. Quest(quest) .. " in " .. Key(dungeon) .. " to choose " .. Item(reward) .. ".", id)
+end
+TierRoute(280998, "Grovekeeper Cowl", "Corrupted Helm of the Warden", "Onyxia", "Onyxia's Lair", "The Eyes of the Spire", "Upper Blackrock Spire")
+TierRoute(280999, "Grovekeeper Shoulderpads", "Corrupted Pauldrons of the Warden", "Kathris the Haunted", "Hyjal Summit", "The Weight of the World", "Stratholme")
+TierRoute(281000, "Grovekeeper Vest", "Corrupted Chestguard of the Warden", "The Wild King", "Hyjal Summit", "Heart of Flesh / Heart of Stone", "Shaper's Terrace")
+TierRoute(281003, "Grovekeeper Grips", "Corrupted Gloves of the Warden", "Ravus and Darlissa", "Barrow Deeps", "Blood Pact", "Dire Maul (West)")
+TierRoute(281001, "Grovekeeper Trousers", "Corrupted Leggings of the Warden", "Sonya Darkhallow", "Barrow Deeps", "A Kingly Tribute", "Dire Maul (North)")
+TierRoute(281002, "Grovekeeper Stompers", "Corrupted Boots of the Warden", "Tracker Stillwind", "Hyjal Summit", "The Path of Frost", "Scholomance")
+Route("Raid drop", "Hyjal Summit", "Valdrus Blackthorne.", "Defeat " .. Key("Valdrus Blackthorne") .. " in Hyjal Summit.", 278495)
+Route("Raid drop", "Hyjal Summit", "Nythus the Dreambound.", "Defeat " .. Key("Nythus the Dreambound") .. " in Hyjal Summit.", 278441, 278395)
+Route("Raid drop", "Hyjal Summit", "Council of Thorns.", "Defeat " .. Key("Council of Thorns") .. " in Hyjal Summit.", 278460)
+Route("Source unconfirmed", "Not verified", "No specific boss source is confirmed.",
+  "The current Wowhead Balance guide lists this item only as TBC. " .. Key("No boss source is confirmed") .. " in the loot records checked.", 280208)
+
 -- Ranked gear tables from the current Wowhead guide revision.
 local wowhead = {
   guide = "https://www.wowhead.com/forever/guide/classes/druid/balance/bis-gear",
