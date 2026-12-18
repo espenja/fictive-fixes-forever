@@ -5,6 +5,11 @@
   <Script file="Economy\GearDeals.lua"/>
   <Script file="Inventory\HerbPanel.lua"/>
   <Script file="Inventory\HerbSession.lua"/>
+  <Script file="Inventory\HerbLog.lua"/>
+  <Script file="Inventory\HerbJournal.lua"/>
+  <Script file="Inventory\HerbFairy.lua"/>
+  <Script file="Inventory\HerbGoals.lua"/>
+  <Script file="Inventory\HerbSeasons.lua"/>
   <Script file="Inventory\AlchemyCatalog.lua"/>
   <Script file="Inventory\AlchemyProfits.lua"/>
   <Script file="Interface\QuestieTrackerHover.lua"/>

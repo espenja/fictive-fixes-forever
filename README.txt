@@ -135,15 +135,45 @@ Changes that would resize buttons during combat are applied after combat.
 Herb session
 ------------
 Use /fffharvest or gather your first herb to open the tracker. Drag it to move it.
-Close it with x to keep tracking in the background. Use Options to choose Forest,
-Frost, Dusk or Ember and turn floating harvests on or off.
-Each theme has a different crest between the totals. It lights up when you gather herbs.
+Close it with x to keep tracking in the background. Pause stops the clock and
+ignores pickups until you resume. Reset, reload and logout end the session.
+They keep the history for this character. The next pickup starts a new session.
 
 The last ten pickups show quantity and stack value, newest first. The bag total
-includes herbs you already owned. Gold per hour uses all herbs gathered since the
-first pickup, including those you sold, divided by elapsed time. Reset clears the
-session, as does reloading or logging out. Prices come from Auctionator's saved
-scan, before fees. No price means no quote; + ? means the total is incomplete.
+includes herbs you already owned. The hourly rate uses all herbs gathered this
+session, even if you sold them. The 15m rate uses the last 15 active minutes,
+or the session so far if shorter. Both use current Auctionator prices before fees.
+No price means no quote. A total marked + ? excludes unpriced herbs.
+Multiple drops from one gathering cast count as one node. A red warning appears
+when three or fewer slots remain in your regular bags and herb bags combined.
+
+History and pickups
+  History compares sessions. Select one to see its best find and pickups.
+  Pickups on the tracker shows every pickup across this character's sessions.
+  Each line shows local date and time, zone, quantity and value at pickup.
+  A later auction scan won't change these saved prices. Scroll with the mouse
+  wheel or use Previous and Next. Herbs and Zones sort by value or quantity.
+  Zones includes travel time unless you pause. The log grows with each pickup.
+
+Farming goals
+  In Options, choose session gold, a herb and quantity, or a saved Herb Panel
+  craft list. The bar estimates the time left from your current gathering rate.
+  It waits for a pickup of each missing herb before estimating a whole list.
+  Save craft amounts in /fffherbs, then select the list in Herb session options.
+  Open Plan to see your stock, session pickups and what the missing herbs cost.
+  Turn on Realm counts for Syndicator's bags and banks on this realm.
+  Visit each character's bank to refresh its saved inventory.
+
+Fairy and harvest effects
+  Choose a personality, match the theme or pick a color. The fairy investigates
+  the cursor, rests on the foliage, and sleeps when you pause. It celebrates
+  Black Lotus, completed targets and each 25g of recorded harvest value.
+  Floating effects use the whole stack value. Change the gold thresholds for
+  the green glow, blue sparkles, purple trail and golden burst in Options.
+  Sound for golden bursts and Black Lotus is optional. Turn off Twinkling stars
+  and fairy to stop ambient movement. Floating harvests have a separate toggle.
+  The seasonal themes are Moonwell, Enchanted Garden, Emerald Dream, Autumn,
+  Black Lotus and Celestial. Forest, Frost, Dusk and Ember are still available.
 
 Herb panel and Alchemy profits
 ------------------------------
