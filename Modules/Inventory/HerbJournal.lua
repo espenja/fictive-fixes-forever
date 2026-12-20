@@ -3,6 +3,11 @@ local H = addonTable.Harvest
 local M = H.module
 local PAGE = 8
 local tabs = {"Sessions", "Pickups", "Herbs", "Zones", "Plan", "Runs", "Compare", "Farms"}
+local emptyMessages = {
+  Plan = "Choose a craft list in Herb session options.",
+  Runs = "No dungeon visits in this session.",
+  Compare = "Save two sessions to compare them.",
+}
 
 local function Stamp(at)
   return date("%Y-%m-%d  %H:%M:%S", at)
@@ -199,7 +204,7 @@ function H.DrawJournal()
       button.right:SetTextColor(unpack(theme.accent))
     end
   end
-  j.empty:SetText(j.tab == "Runs" and "No dungeon visits in this session." or j.tab == "Compare" and "Save two sessions to compare them." or "No pickups yet.")
+  j.empty:SetText(emptyMessages[j.tab] or "No pickups yet.")
   j.empty:SetShown(count == 0)
 end
 
