@@ -1,3 +1,4 @@
+-- Show tracking and leveling reminders using bag scans and current player buffs.
 local _, addonTable = ...
 local Addon = addonTable.Addon
 -- Keep the existing module key so profile enable settings carry over.
@@ -100,10 +101,13 @@ end
 
 local KILL_XP_TEXT = "experience%s+gained%s+from%s+kills%s+"
 local KILL_XP_AMOUNT = "increased%s+by%s+(%d+)%%"
+local XP_EFFECT = KILL_XP_TEXT .. KILL_XP_AMOUNT
+local XP_EFFECT_WITH_IS = KILL_XP_TEXT .. "is%s+" .. KILL_XP_AMOUNT
+local FOOD_EFFECT = "^(.-)" .. XP_EFFECT_WITH_IS
 
 local function ReadXPFoodTooltip(tooltip, bag, slot)
   local text = ReadTooltipText(tooltip, tooltip.SetBagItem, bag, slot)
-  local foodText, percent = text:match("^(.-)" .. KILL_XP_TEXT .. "is%s+" .. KILL_XP_AMOUNT)
+  local foodText, percent = text:match(FOOD_EFFECT)
   if not foodText then return end
   local minutes, unit = foodText:match("well%s+fed.-%sfor%s+(%d+)%s+(%a+)")
   if unit == "min" or unit == "minute" or unit == "minutes" then
@@ -121,12 +125,50 @@ local function HasXPFoodBuff(tooltip)
     if not aura then return false end
     if aura.name == "Well Fed" then
       local text = ReadTooltipText(tooltip, tooltip.SetUnitAura, "player", index, "HELPFUL")
-      if text:find(KILL_XP_TEXT .. KILL_XP_AMOUNT) or text:find(KILL_XP_TEXT .. "is%s+" .. KILL_XP_AMOUNT) then
+      if text:find(XP_EFFECT) or text:find(XP_EFFECT_WITH_IS) then
         return true
       end
     end
     index = index + 1
   end
+end
+
+local function CheckXPFood(tooltip, bag, slot, itemID, level, best, pending)
+  local classID = select(6, C_Item.GetItemInfoInstant(itemID))
+  if classID ~= Enum.ItemClass.Consumable then return best, pending end
+
+  local name, _, _, _, minLevel = C_Item.GetItemInfo(itemID)
+  if not name then
+    -- Retry uncached items when the client sends GET_ITEM_INFO_RECEIVED.
+    pending = pending or {}
+    pending[itemID] = true
+    return best, pending
+  end
+  if minLevel > level or not C_Item.IsUsableItem(itemID) then return best, pending end
+
+  local percent, minutes = ReadXPFoodTooltip(tooltip, bag, slot)
+  if not percent then return best, pending end
+  -- Prefer the largest XP bonus, then the longest duration. Keep the first exact tie.
+  if not best or percent > best.percent or (percent == best.percent and minutes > best.minutes) then
+    best = best or {}
+    best.name, best.percent, best.minutes = name, percent, minutes
+  end
+  return best, pending
+end
+
+local function ScanXPFood(tooltip, level)
+  local seen = {}
+  local best, pending
+  for bag = 0, NUM_BAG_SLOTS do
+    for slot = 1, C_Container.GetContainerNumSlots(bag) do
+      local itemID = C_Container.GetContainerItemID(bag, slot)
+      if itemID and not seen[itemID] then
+        seen[itemID] = true
+        best, pending = CheckXPFood(tooltip, bag, slot, itemID, level, best, pending)
+      end
+    end
+  end
+  return best, pending
 end
 
 function Module:RefreshXPFood(event, newLevel)
@@ -143,28 +185,7 @@ function Module:RefreshXPFood(event, newLevel)
     if not self.xpFoodTooltip then
       self.xpFoodTooltip = CreateFrame("GameTooltip", XP_FOOD_TOOLTIP, nil, "GameTooltipTemplate")
     end
-    local seen = {}
-    for bag = 0, NUM_BAG_SLOTS do
-      for slot = 1, C_Container.GetContainerNumSlots(bag) do
-        local itemID = C_Container.GetContainerItemID(bag, slot)
-        if itemID and not seen[itemID] then
-          seen[itemID] = true
-          local classID = select(6, C_Item.GetItemInfoInstant(itemID))
-          if classID == Enum.ItemClass.Consumable then
-            local name, _, _, _, minLevel = C_Item.GetItemInfo(itemID)
-            if not name then
-              pending = pending or {}
-              pending[itemID] = true
-            elseif minLevel <= level and C_Item.IsUsableItem(itemID) then
-              local percent, minutes = ReadXPFoodTooltip(self.xpFoodTooltip, bag, slot)
-              if percent and (not best or percent > best.percent or percent == best.percent and minutes > best.minutes) then
-                best = {name = name, percent = percent, minutes = minutes}
-              end
-            end
-          end
-        end
-      end
-    end
+    best, pending = ScanXPFood(self.xpFoodTooltip, level)
   end
   if pending and not self.pendingXPFood then
     self:RegisterEvent("GET_ITEM_INFO_RECEIVED", "OnXPFoodItemInfo")
@@ -248,11 +269,24 @@ local function GetTrackingWarning(spellID)
   return warning
 end
 
-function Module:UpdateWarning(event, newLevel)
-  if UnitIsDeadOrGhost("player") then
-    self.frame:Hide()
-    return
+local function ShowWarnings(self, tracking, wellRested, food)
+  -- Aura changes often leave every line unchanged. Each bag scan returns a new food record.
+  if tracking == self.shownTracking and wellRested == self.shownWellRested and food == self.shownFood then return end
+  self.shownTracking, self.shownWellRested, self.shownFood = tracking, wellRested, food
+  local message = tracking
+  if wellRested then
+    message = message and message .. "\n" .. wellRested or wellRested
   end
+  if food then
+    local line = ("Eat %s (+%d%% kill XP, %d min)"):format(food.name, food.percent, food.minutes)
+    message = message and message .. "\n" .. line or line
+  end
+  if message then self.text:SetText(message) end
+  self.frame:SetShown(not not message)
+end
+
+function Module:UpdateWarning(event, newLevel)
+  if UnitIsDeadOrGhost("player") then return ShowWarnings(self) end
 
   local settings = Addon.db.char
   local spellID = spellIDs[settings.gatherTracking]
@@ -268,20 +302,12 @@ function Module:UpdateWarning(event, newLevel)
     and C_Item.GetItemCount(COZY_SLEEPING_BAG, false) > 0
     and not C_UnitAuras.GetPlayerAuraBySpellID(WELL_RESTED)
     and "Well Rested is missing (Sleeping Bag)"
-  local warnings = {}
-  if tracking then warnings[#warnings + 1] = tracking end
-  if wellRested then warnings[#warnings + 1] = wellRested end
-  if food and canCheckBuffs and not HasXPFoodBuff(self.xpFoodTooltip) then
-    warnings[#warnings + 1] = ("Eat %s (+%d%% kill XP, %d min)"):format(food.name, food.percent, food.minutes)
-  end
-  if #warnings > 0 then self.text:SetText(table.concat(warnings, "\n")) end
-  self.frame:SetShown(#warnings > 0)
+  local missingFood = food and canCheckBuffs and not HasXPFoodBuff(self.xpFoodTooltip) and food
+  ShowWarnings(self, tracking, wellRested, missingFood)
 end
 
 function Module:OnDisable()
   self:UnregisterAllEvents()
   self.xpFood, self.pendingXPFood = nil, nil
-  if self.frame then
-    self.frame:Hide()
-  end
+  if self.frame then ShowWarnings(self) end
 end

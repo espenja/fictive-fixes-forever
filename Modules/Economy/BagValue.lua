@@ -1,18 +1,26 @@
-local addonName, addonTable = ...
+-- Refresh live bags and the personal bank only on request. Never mix two bank snapshots.
+local _, addonTable = ...
+local P = addonTable.Pricing
 local Addon = addonTable.Addon
 local Module = Addon:NewModule("BagValue")
 Module.displayName = "Bag + bank value"
-Module.description = "Show manually refreshed vendor and auction values for the current character's cached bags and personal bank."
+Module.description = "Show vendor and market values for the current character's bags and personal bank."
 Module.options = {
   type = "group",
   name = "Details",
   args = {
     description = {
       type = "description",
-      name = "Requires Baganator, Syndicator, and Auctionator. Click Refresh above the bags to calculate; opening bags never recalculates. Uses the current character only, even when browsing an alt. Bank contents and auction prices are cached estimates. Guild/warband banks, equipped items, mail, auction fees, and deposits are excluded.",
+      name = "Click Refresh above Baganator to price your live bags and personal bank. Uses Syndicator's cache when the bank is closed. Market uses Auctionator and known merchant purchase prices before fees. Equipped items, mail and shared banks are excluded.",
     },
   },
 }
+
+local ROW_LABELS = {
+  bags = "Bags", bank = "Bank", combined = "Combined",
+  both = "Vendor + market", vendorOnly = "Vendor only", auctionOnly = "Market only",
+}
+local PANEL_WIDTH = 504
 
 function Module:OnEnable()
   self.hookedFrames = self.hookedFrames or setmetatable({}, {__mode = "k"})
@@ -53,17 +61,16 @@ function Module:ConnectBagFrames()
   return true
 end
 
+local function IsBackpack(details)
+  if details.regionType ~= "ButtonFrame" or not details.tags then return false end
+  for _, tag in ipairs(details.tags) do
+    if tag == "backpack" then return true end
+  end
+  return false
+end
+
 function Module:WatchBagFrame(details)
-  if details.regionType ~= "ButtonFrame" then
-    return
-  end
-  local isBackpack = false
-  for _, tag in ipairs(details.tags or {}) do
-    isBackpack = isBackpack or tag == "backpack"
-  end
-  if not isBackpack then
-    return
-  end
+  if not IsBackpack(details) then return end
 
   local frame = details.region
   if not self.hookedFrames[frame] then
@@ -79,13 +86,14 @@ function Module:WatchBagFrame(details)
     end)
     self.hookedFrames[frame] = true
     if frame.BagSlots then
-      for _, event in ipairs({"OnShow", "OnHide", "OnSizeChanged"}) do
-        frame.BagSlots:HookScript(event, function()
-          if self.panel and self.panel:IsShown() and self.panel:GetParent() == frame then
-            self:PositionPanel()
-          end
-        end)
+      local function Reposition()
+        if self.panel and self.panel:IsShown() and self.panel:GetParent() == frame then
+          self:PositionPanel()
+        end
       end
+      frame.BagSlots:HookScript("OnShow", Reposition)
+      frame.BagSlots:HookScript("OnHide", Reposition)
+      frame.BagSlots:HookScript("OnSizeChanged", Reposition)
     end
   end
   if frame:IsShown() then
@@ -114,11 +122,13 @@ end
 function Module:UpdatePanelLayout()
   self.content:SetShown(not self.collapsed)
   self.refreshButton:SetShown(not self.collapsed)
+  self.debugButton:SetShown(not self.collapsed)
+  if self.collapsed and self.valueDebug then self.valueDebug:Hide() end
   self.toggleButton:SetText(self.collapsed and "Expand" or "Collapse")
   if self.collapsed then
     self.panel:SetSize(360, 34)
   else
-    self.panel:SetSize(460, math.max(230, 170 + self.statusText:GetStringHeight()))
+    self.panel:SetSize(PANEL_WIDTH, math.max(278, 236 + self.statusText:GetStringHeight()))
   end
 end
 
@@ -130,9 +140,86 @@ local function AddText(frame, font, x, y, width, justify)
   return text
 end
 
+local function HeaderButton(header, x, onClick)
+  local button = CreateFrame("Button", nil, header, "UIPanelButtonTemplate")
+  button:SetSize(78, 22)
+  button:SetPoint("TOPRIGHT", x, -6)
+  button:SetScript("OnClick", onClick)
+  return button
+end
+
+local scopes = {"Bag herbs", "Bags", "Bank", "Combined"}
+local columns = {"Market", "Vendor sell", "Best"}
+
+local function AddDebugItem(rows, item, count, column, bound)
+  if count == 0 then return end
+  local price, reason
+  if column == "Market" then
+    if bound then reason = "Bound" else price = item.auctionPrice end
+  elseif column == "Vendor sell" then
+    price, reason = item.vendor, "Not sellable"
+  else
+    price = item.vendor
+    if not bound and item.auctionPrice then price = math.max(price or 0, item.auctionPrice) end
+  end
+  -- Binding affects market eligibility, not the vendor's offer for identical stacks.
+  local market = not bound and column ~= "Vendor sell"
+  addonTable.ValueDebug.Add(rows, item.id, item.name, count, price, reason,
+    market and item.raw, market and item.buy, item.category, item.vendor, item.link)
+end
+
+local function DrawDebug(self)
+  local frame, result = self.valueDebug, self.result
+  if not frame or not frame:IsShown() then return end
+  local scope, column = scopes[frame.scope], columns[frame.column]
+  frame.scopeButton:SetText(scope)
+  frame.columnButton:SetText(column)
+  local bags, bank = scope ~= "Bank", scope == "Bank" or scope == "Combined"
+  local rows = {}
+  frame.copy:SetShown(result ~= nil and (not bank or result.bank ~= nil))
+  if not result or (bank and not result.bank) then
+    addonTable.ValueDebug.Display(frame, rows, result and "Bank not cached. Visit the bank and refresh." or "Click Refresh to calculate values.")
+    frame.total:SetText("--")
+    frame.count:SetText("--")
+    return
+  end
+  for _, item in pairs(result.items) do
+    if item and (scope ~= "Bag herbs" or item.herb) then
+      local tradeable = (bags and item.bags or 0) + (bank and item.bank or 0)
+      local bound = (bags and item.boundBags or 0) + (bank and item.boundBank or 0)
+      AddDebugItem(rows, item, tradeable, column, false)
+      AddDebugItem(rows, item, bound, column, true)
+    end
+  end
+  local source = bank and (result.liveBank and "Live bank" or "Cached bank") or "Live bags"
+  addonTable.ValueDebug.Display(frame, rows, source .. "  ·  " .. result.refreshed .. "  ·  Market before fees")
+end
+
+local function ToggleDebug(self)
+  local frame = self.valueDebug
+  if frame and frame:IsShown() then frame:Hide(); return end
+  if not frame then
+    frame = addonTable.ValueDebug.Create(self.panel, "Bag Value", function() self:Refresh() end)
+    self.valueDebug = frame
+    frame.scope, frame.column = 1, 1
+    local button = addonTable.Harvest.UI.Button
+    frame.scopeButton = button(frame, "", -152, 114, function()
+      frame.scope, frame.page = frame.scope % #scopes + 1, 1
+      DrawDebug(self)
+    end, -7)
+    frame.columnButton = button(frame, "", -40, 106, function()
+      frame.column, frame.page = frame.column % #columns + 1, 1
+      DrawDebug(self)
+    end, -7)
+  end
+  addonTable.ValueDebug.Anchor(frame)
+  frame:Show()
+  DrawDebug(self)
+end
+
 function Module:CreatePanel()
   local panel = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
-  panel:SetSize(460, 230)
+  panel:SetSize(PANEL_WIDTH, 278)
   panel:SetClampedToScreen(true)
   panel:SetBackdrop({
     bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
@@ -151,42 +238,40 @@ function Module:CreatePanel()
   local content = CreateFrame("Frame", nil, panel)
   content:SetPoint("TOPLEFT")
   content:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", 0, 34)
-  AddText(content, "GameFontNormalSmall", 202, -12, 114, "RIGHT"):SetText("Vendor")
-  AddText(content, "GameFontNormalSmall", 324, -12, 124, "RIGHT"):SetText("Auction")
+  AddText(content, "GameFontNormalSmall", 12, -12, 162):SetText("Location (items)")
+  AddText(content, "GameFontNormalSmall", 174, -12, 102, "RIGHT"):SetText("Vendor")
+  AddText(content, "GameFontNormalSmall", 282, -12, 102, "RIGHT"):SetText("Market")
+  AddText(content, "GameFontNormalSmall", 390, -12, 102, "RIGHT"):SetText("Best")
+  AddText(content, "GameFontNormalSmall", 12, -105, 470):SetText("By sale type")
 
   self.rows = {}
-  for index, key in ipairs({"both", "vendorOnly", "auctionOnly"}) do
+  for index, key in ipairs({"bags", "bank", "combined", "both", "vendorOnly", "auctionOnly"}) do
     local y = -12 - index * 21
-    self.rows[key] = {
-      label = AddText(content, "GameFontHighlightSmall", 12, y, 188),
-      vendor = AddText(content, "GameFontHighlightSmall", 202, y, 114, "RIGHT"),
-      auction = AddText(content, "GameFontHighlightSmall", 324, y, 124, "RIGHT"),
+    if index > 3 then y = y - 29 end
+    local font = key == "combined" and "GameFontNormalSmall" or "GameFontHighlightSmall"
+    local row = {
+      label = AddText(content, font, 12, y, 162),
+      vendor = AddText(content, font, 174, y, 102, "RIGHT"),
+      auction = AddText(content, font, 282, y, 102, "RIGHT"),
+      best = AddText(content, font, 390, y, 102, "RIGHT"),
     }
-  end
-  self.rows.both.label:SetText("Vendor + auction")
-  self.rows.vendorOnly.label:SetText("Vendor only")
-  self.rows.auctionOnly.label:SetText("Auction only")
-  for _, row in pairs(self.rows) do
+    self.rows[key] = row
+    row.label:SetText(ROW_LABELS[key])
     row.vendor:SetText("--")
     row.auction:SetText("--")
+    row.best:SetText("--")
   end
-  AddText(content, "GameFontNormal", 12, -100, 188):SetText("Best known total")
-  self.totalText = AddText(content, "GameFontHighlight", 202, -100, 246, "RIGHT")
-  self.totalText:SetText("--")
-  self.statusText = AddText(content, "GameFontHighlightSmall", 12, -124, 436)
+  self.statusText = AddText(content, "GameFontHighlightSmall", 12, -190, PANEL_WIDTH - 24)
   self.statusText:SetText("Current character's bags + personal bank.\nClick Refresh to calculate. Nothing updates automatically.")
 
-  self.refreshButton = CreateFrame("Button", nil, header, "UIPanelButtonTemplate")
-  self.refreshButton:SetSize(78, 22)
-  self.refreshButton:SetPoint("TOPRIGHT", -96, -6)
-  self.refreshButton:SetText("Refresh")
-  self.refreshButton:SetScript("OnClick", function()
-    self:Refresh()
+  self.debugButton = HeaderButton(header, -182, function() ToggleDebug(self) end)
+  self.debugButton:SetText("Debug")
+  panel:SetScript("OnHide", function()
+    if self.valueDebug then self.valueDebug:Hide() end
   end)
-  self.toggleButton = CreateFrame("Button", nil, header, "UIPanelButtonTemplate")
-  self.toggleButton:SetSize(78, 22)
-  self.toggleButton:SetPoint("TOPRIGHT", -10, -6)
-  self.toggleButton:SetScript("OnClick", function()
+  self.refreshButton = HeaderButton(header, -96, function() self:Refresh() end)
+  self.refreshButton:SetText("Refresh")
+  self.toggleButton = HeaderButton(header, -10, function()
     self.collapsed = not self.collapsed
     self:UpdatePanelLayout()
   end)
@@ -194,6 +279,127 @@ function Module:CreatePanel()
   self.content = content
   self.collapsed = true
   self:UpdatePanelLayout()
+end
+
+local function ReadItem(link, itemID)
+  local info = {C_Item.GetItemInfo(link)}
+  if not info[1] or type(info[11]) ~= "number" or type(info[14]) ~= "number" then
+    C_Item.RequestLoadItemDataByID(itemID)
+    return false
+  end
+  local class, bind = info[12], info[14]
+  local herb = class == 7 and info[13] == 9
+  local gear = class == 2 or class == 4
+  local utilities = Auctionator and Auctionator.Utilities
+  local bound = bind ~= 0 and bind ~= 2 and bind ~= 3
+  local vendorable = info[11] > 0
+  if utilities and utilities.IsBound then bound = utilities.IsBound(info) end
+  if utilities and utilities.IsVendorable then vendorable = utilities.IsVendorable(info) end
+  return {
+    id = itemID, name = info[1], link = link,
+    bound = bound or info[3] == 0 or class == 12,
+    herb = herb, variant = gear or class == 17,
+    category = herb and "Herbs" or gear and "Gear" or (class == 5 or class == 7) and "Materials" or "Other",
+    vendor = vendorable and math.floor(info[11]),
+  }
+end
+
+local function MarketPrice(result, item)
+  if item.auctionPrice == nil then
+    local cached = not item.variant and result.byID[item.id]
+    if cached then
+      item.auctionPrice, item.raw, item.buy = cached.auctionPrice, cached.raw, cached.buy
+    else
+      item.auctionPrice, item.raw, item.buy = P.Quote(item.id, item.variant and item.link)
+      if not item.variant then result.byID[item.id] = item end
+    end
+  end
+  return item.auctionPrice
+end
+
+local function AddTotals(totals, count, vendor, auction, best, unpriced)
+  totals.count = totals.count + count
+  totals.vendor = totals.vendor + vendor
+  totals.auction = totals.auction + auction
+  totals.best = totals.best + best
+  totals.unpriced = totals.unpriced + unpriced
+end
+
+local function AddSlot(result, slot, location, link, count)
+  if not slot.itemID then return true end
+  if type(count) ~= "number" or count < 1 then
+    return nil, "An item has no valid stack count. Let inventory updates finish and try again."
+  end
+
+  -- Share item data across containers, but check binding on each stack separately.
+  local metadata = result.items
+  local details = link and metadata[link]
+  if not link then
+    C_Item.RequestLoadItemDataByID(slot.itemID)
+  elseif details == nil then
+    details = ReadItem(link, slot.itemID)
+    metadata[link] = details
+  end
+  if not details then
+    result.missingData = result.missingData + count
+    return true
+  end
+  if slot.isBound == nil and not details.bound then
+    result.missingBinding = result.missingBinding + count
+    return true
+  end
+
+  local canAuction = not slot.isBound and not details.bound
+  local row
+  if details.vendor then
+    row = canAuction and result.both or result.vendorOnly
+  elseif canAuction then
+    row = result.auctionOnly
+  else
+    return true
+  end
+  -- Retain counts alongside the exact quotes from this manual refresh. Never rescan on toggle.
+  local field
+  if location == result.bags then field = canAuction and "bags" or "boundBags"
+  else field = canAuction and "bank" or "boundBank" end
+  details[field] = (details[field] or 0) + count
+  local price = canAuction and MarketPrice(result, details)
+  local unpriced = canAuction and not price and count or 0
+  local vendor = (details.vendor or 0) * count
+  local auction = (price or 0) * count
+  -- Pick the better sale price per stack, not after adding different items together.
+  local best = math.max(vendor, auction)
+  AddTotals(row, count, vendor, auction, best, unpriced)
+  AddTotals(location, count, vendor, auction, best, unpriced)
+  if location == result.bags and details.herb then result.bagHerbs = result.bagHerbs + auction end
+  return true
+end
+
+local function AddBag(result, item)
+  return AddSlot(result, item, result.bags, item.hyperlink, item.stackCount)
+end
+
+local function AddBank(result, item)
+  return AddSlot(result, item, result.bank, item.hyperlink, item.stackCount)
+end
+
+local function AddCachedBank(result, containers, tabbed)
+  for _, container in pairs(containers) do
+    local slots = container
+    if tabbed then slots = container.slots end
+    if type(slots) ~= "table" then
+      return nil, "An inventory container snapshot is incomplete. Visit the bank and Refresh again."
+    end
+    for _, slot in pairs(slots) do
+      local ok, message = AddSlot(result, slot, result.bank, slot.itemLink, slot.itemCount)
+      if not ok then return nil, message end
+    end
+  end
+  return true
+end
+
+local function NewTotals()
+  return {count = 0, vendor = 0, auction = 0, best = 0, unpriced = 0}
 end
 
 function Module:CalculateValue()
@@ -209,122 +415,37 @@ function Module:CalculateValue()
   if api.IsBagEventPending() then
     return nil, "Syndicator is updating inventory. Click Refresh again shortly."
   end
-  if not Auctionator or not Auctionator.API or not Auctionator.API.v1
-      or type(Auctionator.API.v1.GetAuctionPriceByItemLink) ~= "function"
-      or not Auctionator.Utilities or type(Auctionator.Utilities.IsVendorable) ~= "function"
-      or type(Auctionator.Utilities.IsBound) ~= "function"
-      or type(Auctionator.Utilities.CreatePaddedMoneyString) ~= "function" then
-    return nil, "A compatible Auctionator installation is required."
-  end
   local character = api.GetCurrentCharacter()
-  local data = character and api.GetCharacter(character)
-  if not data or type(data.bags) ~= "table" then
-    return nil, "No bag snapshot is available for the current character."
-  end
-
   local result = {
     character = character,
-    both = {count = 0, vendor = 0, auction = 0, unpriced = 0},
-    vendorOnly = {count = 0, vendor = 0, auction = 0, unpriced = 0},
-    auctionOnly = {count = 0, vendor = 0, auction = 0, unpriced = 0},
-    best = 0, missingData = 0, missingBinding = 0,
+    items = {}, byID = {}, bank = NewTotals(),
+    both = NewTotals(),
+    vendorOnly = NewTotals(),
+    auctionOnly = NewTotals(),
+    bags = NewTotals(), bagHerbs = 0, missingData = 0, missingBinding = 0,
   }
-  local metadata = {}
-  local function AddSlot(slot)
-    if not slot.itemID then
-      return true
-    end
-    local count = slot.itemCount
-    if type(count) ~= "number" or count < 1 then
-      return nil, "A cached item has no valid stack count. Let Syndicator update and try again."
-    end
-    local link = slot.itemLink
-    if not link then
-      result.missingData = result.missingData + count
-      C_Item.RequestLoadItemDataByID(slot.itemID)
-      return true
-    end
-    if metadata[link] == nil then
-      local info = {C_Item.GetItemInfo(link)}
-      if info[1] and type(info[11]) == "number" and type(info[14]) == "number" then
-        metadata[link] = {
-          bound = Auctionator.Utilities.IsBound(info),
-          vendor = Auctionator.Utilities.IsVendorable(info) and math.floor(info[11]),
-        }
-      else
-        metadata[link] = false
-        C_Item.RequestLoadItemDataByID(slot.itemID)
-      end
-    end
-    local details = metadata[link]
-    if not details then
-      result.missingData = result.missingData + count
-      return true
-    end
-
-    if slot.isBound == nil and not details.bound then
-      result.missingBinding = result.missingBinding + count
-      return true
-    end
-    local canAuction = not slot.isBound and not details.bound
-    local key = details.vendor and (canAuction and "both" or "vendorOnly") or (canAuction and "auctionOnly")
-    if not key then
-      return true
-    end
-    local row = result[key]
-    row.count = row.count + count
-    local vendor = details.vendor or 0
-    local auction = 0
-    if canAuction then
-      if not details.priceChecked then
-        details.auctionPrice = Auctionator.API.v1.GetAuctionPriceByItemLink(addonName, link)
-        details.priceChecked = true
-      end
-      if type(details.auctionPrice) == "number" and details.auctionPrice > 0 then
-        auction = math.floor(details.auctionPrice)
-      else
-        row.unpriced = row.unpriced + count
-      end
-    end
-    row.vendor = row.vendor + vendor * count
-    row.auction = row.auction + auction * count
-    result.best = result.best + math.max(vendor, auction) * count
-    return true
-  end
-
-  local function AddContainer(slots)
-    if type(slots) ~= "table" then
-      return nil, "An inventory container snapshot is incomplete. Visit the bank and Refresh again."
-    end
-    for _, slot in pairs(slots) do
-      local ok, message = AddSlot(slot)
-      if not ok then
-        return nil, message
-      end
-    end
-    return true
-  end
-  for _, bag in pairs(data.bags) do
-    local ok, message = AddContainer(bag)
-    if not ok then
-      return nil, message
-    end
-  end
+  local ok, message = P.ScanBags(AddBag, result)
+  if not ok then return nil, message end
   local tabbed = Syndicator.Constants.CharacterBankTabsActive
-  local bank = data.bank
-  if tabbed then
-    bank = data.bankTabs
+  local live, err = P.ScanBank(AddBank, result, tabbed)
+  if err then return nil, err end
+  result.liveBank = live
+  if not live then
+    local data = character and api.GetCharacter(character)
+    local bank = data and data.bank
+    if tabbed then bank = data and data.bankTabs end
+    if type(bank) == "table" and next(bank) ~= nil then
+      ok, message = AddCachedBank(result, bank, tabbed)
+      if not ok then return nil, message end
+    else
+      result.bank = nil
+    end
   end
-  result.bankCached = type(bank) == "table" and next(bank) ~= nil
-  for _, container in pairs(bank or {}) do
-    local slots = container
-    if tabbed then
-      slots = container.slots
-    end
-    local ok, message = AddContainer(slots)
-    if not ok then
-      return nil, message
-    end
+  result.byID = nil
+  if result.bank then
+    local combined = {}
+    for key, value in pairs(result.bags) do combined[key] = value + result.bank[key] end
+    result.combined = combined
   end
   return result
 end
@@ -337,30 +458,30 @@ function Module:Refresh()
     return
   end
   self.result = result
-  local formatMoney = Auctionator.Utilities.CreatePaddedMoneyString
-  local labels = {both = "Vendor + auction", vendorOnly = "Vendor only", auctionOnly = "Auction only"}
+  result.refreshed = date("%H:%M:%S")
+  local formatMoney = Auctionator and Auctionator.Utilities and Auctionator.Utilities.CreatePaddedMoneyString or addonTable.Harvest.Money
   for key, row in pairs(self.rows) do
     local values = result[key]
-    row.label:SetText(labels[key] .. " (" .. values.count .. ")")
-    row.vendor:SetText(key == "auctionOnly" and "--" or formatMoney(values.vendor))
-    local auctionText = formatMoney(values.auction)
-    if values.unpriced > 0 then
-      auctionText = auctionText .. "*"
-    end
-    row.auction:SetText(key == "vendorOnly" and "--" or auctionText)
+    row.label:SetText(values and ROW_LABELS[key] .. " (" .. values.count .. ")" or ROW_LABELS[key])
+    row.vendor:SetText(values and key ~= "auctionOnly" and formatMoney(values.vendor) or "--")
+    local auction = values and key ~= "vendorOnly" and formatMoney(values.auction) or "--"
+    if values and values.unpriced > 0 then auction = auction .. "*" end
+    row.auction:SetText(auction)
+    row.best:SetText(values and formatMoney(values.best) or "--")
   end
-  self.totalText:SetText(formatMoney(result.best))
   local notes = {
-    result.character .. " | Refreshed " .. date("%H:%M:%S") .. " | Gross estimates.",
-    result.bankCached and "Bank: cached snapshot; visit the bank to update it." or "Bank not cached: visit your bank, then Refresh.",
+    (result.character or "Current character") .. " | Refreshed " .. result.refreshed .. " | Gross estimates.",
+    "Market: bag herbs " .. formatMoney(result.bagHerbs) .. " · Other bag items " .. formatMoney(result.bags.auction - result.bagHerbs),
+    result.liveBank and "Bank: live." or result.bank and "Bank: cached snapshot; visit the bank to update it." or "Bank not cached: visit your bank, then Refresh.",
   }
   local unpriced = result.both.unpriced + result.auctionOnly.unpriced
   if unpriced > 0 then
-    notes[#notes + 1] = "* No auction price for " .. unpriced .. " items; total uses known vendor values."
+    notes[#notes + 1] = "* No market price for " .. unpriced .. " items; Best uses known vendor values."
   end
   if result.missingData > 0 or result.missingBinding > 0 then
     notes[#notes + 1] = "Excluded: " .. result.missingData .. " items need item data, " .. result.missingBinding .. " need binding data. Refresh again after data loads or a bank visit."
   end
   self.statusText:SetText(table.concat(notes, "\n"))
   self:UpdatePanelLayout()
+  DrawDebug(self)
 end

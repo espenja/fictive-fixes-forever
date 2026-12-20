@@ -1,3 +1,4 @@
+-- Hide Questie's tracker outside its bounds without changing how it handles clicks.
 local _, addonTable = ...
 local Addon = addonTable.Addon
 local Module = Addon:NewModule("QuestieTrackerHover")

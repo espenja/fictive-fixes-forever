@@ -1,3 +1,4 @@
+-- Fit item comparisons around the guide window and restore shared tooltips afterwards.
 local _, addonTable = ...
 local Module = addonTable.Addon:GetModule("BiS")
 local SuffixLabel = addonTable.BiS.Catalog.SuffixLabel

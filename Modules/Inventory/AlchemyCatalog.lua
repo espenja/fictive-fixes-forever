@@ -1,3 +1,4 @@
+-- Lists Alchemy recipes and the ingredients used by the profits panel.
 local _, addonTable = ...
 
 -- Recipe skills and cast reagents were checked against current WoW Forever spell data.

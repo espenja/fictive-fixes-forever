@@ -1,0 +1,195 @@
+-- Coordinate visible map layers and run one shared timer for selected routes.
+local _, addonTable = ...
+local H = addonTable.Harvest
+local M, R = H.module, H.Routes
+local world, mini = {}, {}
+local events, listening, timer, interval
+local zone, ghost, overlay
+local worldCount, shared, visible = 0, 0, 0
+
+function R.VisibleCount()
+  return visible
+end
+
+local function SetCount(count)
+  if visible == count then return end
+  visible = count
+  R.UpdateCount()
+end
+
+local function Gathering()
+  if not (C_Minimap and C_Minimap.GetNumTrackingTypes and C_Minimap.GetTrackingInfo) then return false end
+  local spellName = C_Spell and C_Spell.GetSpellName
+  for i = 1, C_Minimap.GetNumTrackingTypes() do
+    local info = C_Minimap.GetTrackingInfo(i)
+    if info and info.active then
+      if info.spellID == 2383 or info.spellID == 2580 then return true end
+      if not info.spellID and spellName and info.name
+        and (info.name == spellName(2383) or info.name == spellName(2580)) then return true end
+    end
+  end
+  return false
+end
+
+local function HideWorld()
+  if overlay and overlay.map then
+    overlay:Hide()
+    overlay.map = nil
+  end
+  worldCount, shared = 0, 0
+end
+
+local function DrawWorld()
+  local frame = WorldMapFrame
+  if not frame or not frame:IsShown() then return HideWorld() end
+  local map = frame:GetMapID()
+  local canvas = frame.GetCanvas and frame:GetCanvas() or frame.ScrollContainer and frame.ScrollContainer.Child
+  if not map or not canvas then return HideWorld() end
+  local w, h = canvas:GetWidth(), canvas:GetHeight()
+  if w <= 0 or h <= 0 then return HideWorld() end
+  if not overlay then
+    overlay = CreateFrame("Frame", nil, canvas)
+    overlay:EnableMouse(false)
+    overlay.lines, overlay.used = {}, 0
+  end
+  if overlay.canvas ~= canvas then
+    if overlay.canvas then
+      overlay:ClearAllPoints()
+      overlay:SetParent(canvas)
+    end
+    overlay:SetAllPoints(canvas)
+    overlay.canvas, overlay.map = canvas, nil
+  end
+  -- Map detail tiles can load after the first draw. Use the map's pin layer,
+  -- and reapply it if the canvas resets its children's levels on reopening.
+  local levels = frame.GetPinFrameLevelsManager and frame:GetPinFrameLevelsManager()
+  local level = levels and levels:GetValidFrameLevel("PIN_FRAME_LEVEL_AREA_POI") or canvas:GetFrameLevel() + 10
+  if overlay:GetFrameLevel() ~= level then overlay:SetFrameLevel(level) end
+  if overlay.map == map and overlay.width == w and overlay.height == h then
+    if overlay.used > 0 and not overlay:IsShown() then overlay:Show() end
+    return
+  end
+  overlay.map, overlay.width, overlay.height = map, w, h
+  worldCount, shared = 0, 0
+  local used = 0
+  for _, route in ipairs(world) do
+    if route.map == map then
+      worldCount = worldCount + 1
+      if map == zone and route.mini then shared = shared + 1 end
+      local points, color = route.points, route.color
+      for i = 2, #points + (route.closed and 1 or 0) do
+        local p, q = points[i - 1], points[i] or points[1]
+        if not q.gap then
+          used = used + 1
+          H.RouteLine(overlay, overlay.lines, used, p.x, p.y, q.x, q.y,
+            color[1], color[2], color[3], route.opacity, route.thickness)
+        end
+      end
+    end
+  end
+  if ghost then
+    used = H.DrawGhost(overlay, overlay.lines, ghost, map, 0.38, 0.87, 1, used)
+  else
+    for i = used + 1, overlay.used do overlay.lines[i]:Hide() end
+  end
+  overlay.used = used
+  overlay:SetShown(used > 0)
+end
+
+local function ClearLayers()
+  wipe(world)
+  wipe(mini)
+  ghost = nil
+  HideWorld()
+  R.DrawMini(nil)
+end
+
+local function Draw(x, y, map)
+  if #world > 0 or ghost then DrawWorld() end
+  local onMini = #mini > 0 and R.DrawMini(mini, x, y, map)
+  -- Count each active route once, even when both maps show the same zone.
+  SetCount(worldCount + (onMini and #mini - shared or 0))
+end
+
+local function Tick()
+  if InCombatLockdown() then return R.RefreshMaps() end
+  local x, y, map
+  if #mini > 0 then
+    x, y, map = H.PlayerPosition()
+    if map and map ~= zone then return R.RefreshMaps() end
+  end
+  Draw(x, y, map)
+end
+
+local function SetTimer(period)
+  if period == interval then return end
+  if timer then M:CancelTimer(timer) end
+  interval = period
+  timer = period and M:ScheduleRepeatingTimer(Tick, period)
+end
+
+function R.StopMaps()
+  if listening then
+    events:UnregisterAllEvents()
+    listening = false
+  end
+  SetTimer(nil)
+  ClearLayers()
+  SetCount(0)
+end
+
+-- HerbSession already handles some of these events. Don't replace its handlers.
+local function Listen()
+  if listening then return end
+  if not events then
+    events = CreateFrame("Frame")
+    events:SetScript("OnEvent", R.RefreshMaps)
+  end
+  events:RegisterEvent("PLAYER_ENTERING_WORLD")
+  events:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+  events:RegisterEvent("ZONE_CHANGED")
+  events:RegisterEvent("ZONE_CHANGED_INDOORS")
+  events:RegisterEvent("MINIMAP_UPDATE_TRACKING")
+  events:RegisterEvent("PLAYER_REGEN_DISABLED")
+  events:RegisterEvent("PLAYER_REGEN_ENABLED")
+  listening = true
+end
+
+function R.RefreshMaps(_, event)
+  local db = R.db
+  if db.hidden or not (db.world or db.mini) or (#R.items == 0 and not (db.world and R.ghost)) then
+    return R.StopMaps()
+  end
+  Listen()
+  ClearLayers()
+  if event == "PLAYER_REGEN_DISABLED" or InCombatLockdown() then
+    SetTimer(nil)
+    return SetCount(0)
+  end
+  local x, y, map = H.PlayerPosition()
+  zone = map
+  -- Some maps expose the player's zone but not the precise coordinates.
+  if not zone and C_Map and C_Map.GetBestMapForUnit then
+    local ok, id = pcall(C_Map.GetBestMapForUnit, "player")
+    if ok and not (issecretvalue and issecretvalue(id)) then zone = id end
+  end
+  local gathering
+  for _, route in ipairs(R.items) do
+    local mode = route.visibility
+    local onWorld = db.world and route.world
+    local onMini = db.mini and route.mini and route.map == zone
+    if not route.trashed and (onWorld or onMini) then
+      if mode == "gather" and gathering == nil then gathering = Gathering() end
+      if mode == "always" or (mode == "zone" and route.map == zone)
+        or (mode == "gather" and gathering) or (mode == "manual" and route.enabled) then
+        if onWorld then world[#world + 1] = route end
+        if onMini then mini[#mini + 1] = route end
+      end
+    end
+  end
+  ghost = db.world and R.ghost
+  if #mini > 0 then SetTimer(0.1)
+  elseif #world > 0 or ghost then SetTimer(0.5)
+  else SetTimer(nil) end
+  Draw(x, y, map)
+end

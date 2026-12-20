@@ -1,5 +1,7 @@
+-- Tracks saved herb lists and craft targets using bag or realm inventory counts.
 local addonName, addonTable = ...
 local Addon = addonTable.Addon
+local Pricing = addonTable.Pricing
 local Module = Addon:NewModule("HerbPanel")
 
 Module.displayName = "Herb panel"
@@ -157,7 +159,6 @@ local function Trim(value)
   return value:match("^%s*(.-)%s*$")
 end
 
-
 local function IsValidCraftAmount(value)
   local amount = tonumber(value)
   return amount ~= nil and amount >= 1 and amount <= 9999 and amount == math.floor(amount)
@@ -165,7 +166,8 @@ end
 
 local function CopyCraftQuantities(craftQuantities)
   local copy = {}
-  for itemID, amount in pairs(craftQuantities or {}) do
+  if not craftQuantities then return copy end
+  for itemID, amount in pairs(craftQuantities) do
     itemID, amount = tonumber(itemID), tonumber(amount)
     if itemID and IsValidCraftAmount(amount) then
       copy[itemID] = amount
@@ -173,7 +175,6 @@ local function CopyCraftQuantities(craftQuantities)
   end
   return copy
 end
-
 
 local function NotifyOptions()
   local registry = LibStub("AceConfigRegistry-3.0", true)
@@ -205,6 +206,15 @@ function Module:EnsureDraft()
   end
 end
 
+local function RefreshSelectedList(module, changedID)
+  module:LoadDraft()
+  if module.viewMode == "crafts" then module:RefreshCraftPrices() end
+  module:RefreshPanel()
+  -- Changing the selection alone does not change any saved targets.
+  if changedID and targets.Changed then targets.Changed(changedID) end
+  NotifyOptions()
+end
+
 function Module:SaveDraft()
   self:EnsureDraft()
   local settings = GetSettings()
@@ -222,10 +232,10 @@ function Module:SaveDraft()
   end
 
   local list = selected or named
-  local itemIDs = list and list.itemIDs or {}
   local craftQuantities = CopyCraftQuantities(self.draftCraftQuantities)
-  if next(craftQuantities) then itemIDs = {} end
-  if #itemIDs == 0 and not next(craftQuantities) then
+  local hasCrafts = next(craftQuantities) ~= nil
+  local itemIDs = not hasCrafts and list and list.itemIDs or {}
+  if not hasCrafts and #itemIDs == 0 then
     Addon:Print("Herb panel: select a craft item before saving a new list.")
     return
   end
@@ -235,14 +245,10 @@ function Module:SaveDraft()
   end
   list.name = name
   list.itemIDs = itemIDs
-  if next(craftQuantities) then list.targetCounts = nil end
+  if hasCrafts then list.targetCounts = nil end
   list.craftQuantities = craftQuantities
   settings.selectedList = list.id
-  self:LoadDraft()
-  if self.viewMode == "crafts" then self:RefreshCraftPrices() end
-  self:RefreshPanel()
-  if targets.Changed then targets.Changed(list.id) end
-  NotifyOptions()
+  RefreshSelectedList(self, list.id)
   Addon:Print("Saved herb list: " .. name)
 end
 
@@ -257,11 +263,7 @@ function Module:DeleteSelectedList()
     end
   end
   settings.selectedList = ""
-  self:LoadDraft()
-  if self.viewMode == "crafts" then self:RefreshCraftPrices() end
-  self:RefreshPanel()
-  if targets.Changed then targets.Changed(selectedID) end
-  NotifyOptions()
+  RefreshSelectedList(self, selectedID)
   Addon:Print("Deleted the selected herb list.")
 end
 
@@ -409,10 +411,7 @@ Module.options = {
       set = function(_, value)
         local settings = GetSettings()
         settings.selectedList = value == NO_LIST and "" or value
-        Module:LoadDraft()
-        if Module.viewMode == "crafts" then Module:RefreshCraftPrices() end
-        Module:RefreshPanel()
-        NotifyOptions()
+        RefreshSelectedList(Module)
       end,
     },
     listName = {
@@ -451,7 +450,8 @@ Module.options = {
       name = "Delete selected list",
       confirm = true,
       disabled = function()
-        return not FindList(GetSettings(), GetSettings().selectedList)
+        local settings = GetSettings()
+        return not FindList(settings, settings.selectedList)
       end,
       func = function()
         Module:DeleteSelectedList()
@@ -519,6 +519,10 @@ local function CreateTextButton(parent, width, text)
     self.label:SetTextColor(color, color, color)
   end)
   return button
+end
+
+local function HideTooltip(owner)
+  if GameTooltip and GameTooltip:IsOwned(owner) then GameTooltip:Hide() end
 end
 
 local function RestorePanelLayout(panel, settings)
@@ -622,13 +626,13 @@ function Module:CreatePanel()
     button.label:SetTextColor(1, 0.82, 0.2)
     if not GameTooltip then return end
     GameTooltip:SetOwner(button, "ANCHOR_TOP")
-    GameTooltip:AddLine("Prices use Auctionator's latest scan.")
+    GameTooltip:AddLine("Sales use Auctionator's latest scan. Materials use the lower auction or vendor price.", 1, 1, 1, true)
     GameTooltip:AddLine("Net profit includes the 5% auction cut, not listing deposits.", 1, 1, 1, true)
     GameTooltip:Show()
   end)
   refreshButton:SetScript("OnLeave", function(button)
     button.label:SetTextColor(0.9, 0.9, 0.9)
-    if GameTooltip then GameTooltip:Hide() end
+    HideTooltip(button)
   end)
   local scrollFrame = CreateFrame("ScrollFrame", nil, panel)
   scrollFrame:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -52)
@@ -691,7 +695,6 @@ function Module:CreatePanel()
     if button == "LeftButton" then StopResize() end
   end)
 
-
   self.panel = panel
   self.header = header
   self.controlsHeader = controlsHeader
@@ -726,6 +729,9 @@ function Module:CreateRow(index)
 end
 
 local function ConfigureRow(module, row, index, craftView)
+  -- Each row keeps its index. Only switching views changes its anchors.
+  if row.craftView == craftView then return end
+  row.craftView = craftView
   local rowHeight = craftView and CRAFT_ROW_HEIGHT or ROW_HEIGHT
   row:SetHeight(rowHeight)
   row:ClearAllPoints()
@@ -768,13 +774,15 @@ local function GetCurrentRealmNormalized(api)
   if GetNormalizedRealmName then return GetNormalizedRealmName() end
 end
 
-local function GetTrackedCharacterCount(itemID)
+local function GetRealmSource()
   local api = Syndicator and Syndicator.API
   if not api or not api.GetInventoryInfoByItemID or (api.IsReady and not api.IsReady()) then
     return nil
   end
+  return api, GetCurrentRealmNormalized(api)
+end
 
-  local currentRealm = GetCurrentRealmNormalized(api)
+local function CountRealmItems(itemID, api, currentRealm)
   if not currentRealm then return nil end
   local inventory = api.GetInventoryInfoByItemID(itemID, true, false)
   if not inventory or not inventory.characters then return nil end
@@ -785,6 +793,10 @@ local function GetTrackedCharacterCount(itemID)
     end
   end
   return total
+end
+
+local function GetTrackedCharacterCount(itemID)
+  return CountRealmItems(itemID, GetRealmSource())
 end
 
 local function QueryItemInfo(itemID)
@@ -811,20 +823,17 @@ local function GetCraftCount(list, itemID)
   local quantities = list and list.craftQuantities or nil
   return tonumber(quantities and (quantities[itemID] or quantities[tostring(itemID)])) or 0
 end
-local function GetCraftableCount(itemID, bagCounts, useRealmCounts)
-  local recipe = HERB_CRAFT_RECIPES_BY_ITEM_ID[itemID]
-  if not recipe then return 0 end
+
+-- Vials affect the cost, but never limit the displayed craftable count.
+local function GetCraftableCount(recipe, counts, api, realm)
   local craftableCount
   for _, ingredient in ipairs(recipe.ingredients) do
     local ingredientID = ingredient[1]
     if not VIAL_ITEM_IDS[ingredientID] then
-      local count = bagCounts[ingredientID]
+      local count = counts[ingredientID]
       if count == nil then
-        count = useRealmCounts and GetTrackedCharacterCount(ingredientID) or nil
-        if count == nil then
-          count = GetBagCount(ingredientID)
-        end
-        bagCounts[ingredientID] = count
+        count = CountRealmItems(ingredientID, api, realm) or GetBagCount(ingredientID)
+        counts[ingredientID] = count
       end
       local possibleCrafts = math.floor(count / ingredient[2])
       if craftableCount == nil or possibleCrafts < craftableCount then
@@ -901,8 +910,44 @@ local function ShowCraftPriceTooltip(row)
   GameTooltip:Show()
 end
 
-local function HideCraftPriceTooltip(row)
-  if GameTooltip and GameTooltip:IsOwned(row) then GameTooltip:Hide() end
+local function PriceCraft(recipe, craftCount, GetRawAuctionPrice, GetMaterialPrice)
+  local ingredients = {}
+  local unitCost, missingCount = 0, 0
+  for index, ingredient in ipairs(recipe.ingredients) do
+    local itemID, quantity = ingredient[1], ingredient[2]
+    local unitPrice, source = GetMaterialPrice(itemID)
+    local cost = unitPrice and quantity * unitPrice
+    ingredients[index] = {
+      itemID = itemID,
+      quantity = quantity,
+      unitPrice = unitPrice,
+      totalCost = cost,
+      source = source,
+    }
+    if cost then
+      unitCost = unitCost + cost
+    else
+      missingCount = missingCount + 1
+    end
+  end
+
+  -- The missing price count includes the sale, but only missing reagents hide costs.
+  local salePrice = GetRawAuctionPrice(recipe.itemID)
+  local economics = {
+    craftCount = craftCount,
+    missingCount = missingCount + (salePrice and 0 or 1),
+    ingredients = ingredients,
+    salePrice = salePrice,
+  }
+  if missingCount > 0 then return economics end
+  economics.unitCost = unitCost
+  economics.totalCost = unitCost * craftCount
+  if salePrice then
+    -- Round after the 5% auction cut for each sale, not for the entire list.
+    economics.unitProfit = math.floor(salePrice * 0.95 + 0.5) - unitCost
+    economics.totalProfit = economics.unitProfit * craftCount
+  end
+  return economics
 end
 
 function Module:RefreshCraftPrices()
@@ -922,79 +967,14 @@ function Module:RefreshCraftPrices()
     return
   end
 
-  local auctionPrices, checkedAuctionPrices = {}, {}
-  local materialPrices, materialSources, checkedMaterialPrices = {}, {}, {}
-  local function GetAuctionPrice(itemID)
-    if not checkedAuctionPrices[itemID] then
-      checkedAuctionPrices[itemID] = true
-      local price = api.GetAuctionPriceByItemID(addonName, itemID)
-      if type(price) == "number" and price > 0 then
-        auctionPrices[itemID] = price
-      end
-    end
-    return auctionPrices[itemID]
-  end
-  local function GetMaterialPrice(itemID)
-    if not checkedMaterialPrices[itemID] then
-      checkedMaterialPrices[itemID] = true
-      local vendorPrice
-      if type(api.GetVendorPriceByItemID) == "function" then
-        vendorPrice = api.GetVendorPriceByItemID(addonName, itemID)
-      end
-      local auctionPrice = GetAuctionPrice(itemID)
-      if type(vendorPrice) == "number" and vendorPrice > 0 and (not auctionPrice or vendorPrice < auctionPrice) then
-        materialPrices[itemID] = vendorPrice
-        materialSources[itemID] = "Vendor"
-      elseif auctionPrice then
-        materialPrices[itemID] = auctionPrice
-        materialSources[itemID] = "Auctionator"
-      end
-    end
-    return materialPrices[itemID], materialSources[itemID]
-  end
-
+  local _, GetMaterialPrice, GetRawAuctionPrice = Pricing.CraftLookup(api)
   local hasMissingPrices = false
   for _, itemID in ipairs(itemIDs) do
     local recipe = HERB_CRAFT_RECIPES_BY_ITEM_ID[itemID]
     local craftCount = GetCraftCount(list, itemID)
-    local unitCost, missingCount = 0, 0
-    local ingredients = {}
-    for _, ingredient in ipairs(recipe.ingredients) do
-      local quantity = ingredient[2]
-      local ingredientPrice, source = GetMaterialPrice(ingredient[1])
-      local ingredientTotal = ingredientPrice and quantity * ingredientPrice or nil
-      ingredients[#ingredients + 1] = {
-        itemID = ingredient[1],
-        quantity = quantity,
-        unitPrice = ingredientPrice,
-        totalCost = ingredientTotal,
-        source = source,
-      }
-      if ingredientPrice == nil then
-        missingCount = missingCount + 1
-      else
-        unitCost = unitCost + ingredientTotal
-      end
-    end
-    local salePrice = GetAuctionPrice(itemID)
-    local economics = {
-      craftCount = craftCount,
-      missingCount = missingCount + (salePrice and 0 or 1),
-      ingredients = ingredients,
-      salePrice = salePrice,
-    }
+    local economics = PriceCraft(recipe, craftCount, GetRawAuctionPrice, GetMaterialPrice)
     self.craftEconomics[itemID] = economics
-    if missingCount == 0 then
-      economics.unitCost = unitCost
-      economics.totalCost = unitCost * craftCount
-    end
-    if economics.missingCount > 0 then
-      hasMissingPrices = true
-    else
-      local netSalePrice = math.floor(salePrice * 0.95 + 0.5)
-      economics.unitProfit = netSalePrice - unitCost
-      economics.totalProfit = economics.unitProfit * craftCount
-    end
+    if economics.missingCount > 0 then hasMissingPrices = true end
   end
   self.craftPriceStatus = hasMissingPrices and "Missing prices" or "Prices refreshed"
 end
@@ -1031,28 +1011,33 @@ local function GetCraftHerbRequirements(module, list)
   return itemIDs, required
 end
 
-local function CollectBagHerbs(module, herbs)
-  local seen = {}
-  for bag = 0, NUM_BAG_SLOTS do
-    for slot = 1, C_Container.GetContainerNumSlots(bag) do
-      local itemID = C_Container.GetContainerItemID(bag, slot)
-      if itemID and not seen[itemID] then
-        seen[itemID] = true
-        local classID, subclassID
-        if C_Item and C_Item.GetItemInfoInstant then
-          local _, _, _, _, _, itemClassID, itemSubclassID = C_Item.GetItemInfoInstant(itemID)
-          classID, subclassID = itemClassID, itemSubclassID
-        end
-        if classID == TRADE_GOODS_CLASS_ID and subclassID == HERB_SUBCLASS_ID then
-          herbs[itemID] = true
-        elseif (classID == nil or subclassID == nil) and C_Item and C_Item.RequestLoadItemDataByID
-          and not module.pendingItemInfo[itemID] then
-          module.pendingItemInfo[itemID] = true
-          C_Item.RequestLoadItemDataByID(itemID)
-        end
-      end
-    end
+local function IsBagHerb(module, itemID)
+  local classID, subclassID
+  if C_Item and C_Item.GetItemInfoInstant then
+    local _, _, _, _, _, itemClassID, itemSubclassID = C_Item.GetItemInfoInstant(itemID)
+    classID, subclassID = itemClassID, itemSubclassID
   end
+  if classID ~= nil and subclassID ~= nil then
+    return classID == TRADE_GOODS_CLASS_ID and subclassID == HERB_SUBCLASS_ID
+  end
+
+  -- An uncached item can join the list when its data arrives.
+  if C_Item and C_Item.RequestLoadItemDataByID and not module.pendingItemInfo[itemID] then
+    module.pendingItemInfo[itemID] = true
+    C_Item.RequestLoadItemDataByID(itemID)
+  end
+  return false
+end
+
+local function CollectBagHerb(scan, item)
+  local itemID = item.itemID
+  if not itemID or scan[itemID] then return end
+  scan[itemID] = true
+  if IsBagHerb(scan.module, itemID) then scan.herbs[itemID] = true end
+end
+
+local function CollectBagHerbs(module, herbs)
+  Pricing.ScanBags(CollectBagHerb, {module = module, herbs = herbs})
 end
 
 -- The session planner reads saved quantities, not the current options draft.
@@ -1079,7 +1064,7 @@ function targets.Herbs()
   return herbs
 end
 
-local function GetAllHerbItemIDs(module, showRealmCounts)
+local function GetAllHerbItemIDs(module, showRealmCounts, api, realm)
   local candidates, itemIDs = {}, {}
   CollectBagHerbs(module, candidates)
   if not showRealmCounts then
@@ -1093,7 +1078,7 @@ local function GetAllHerbItemIDs(module, showRealmCounts)
     candidates[herbID] = true
   end
   for herbID in pairs(candidates) do
-    local count = GetTrackedCharacterCount(herbID)
+    local count = CountRealmItems(herbID, api, realm)
     if (count and count > 0) or (count == nil and GetBagCount(herbID) > 0) then
       itemIDs[#itemIDs + 1] = herbID
       counts[herbID] = count
@@ -1102,6 +1087,7 @@ local function GetAllHerbItemIDs(module, showRealmCounts)
   SortHerbsByName(module, itemIDs)
   return itemIDs, counts
 end
+
 local function SetTargetCountColor(fontString, count, targetCount)
   if not targetCount or count == nil then
     fontString:SetTextColor(1, 1, 1)
@@ -1114,6 +1100,66 @@ local function SetTargetCountColor(fontString, count, targetCount)
   end
 end
 
+local function GetPanelHint(module, settings, list, itemCount, showRealmCounts, syndicatorReady)
+  if module.viewMode == "crafts" then
+    if not list then return "No list selected" end
+    if itemCount == 0 then return "No crafts selected" end
+    if module.craftPriceStatus == "Auctionator unavailable" then return "No Auctionator" end
+    if module.craftPriceStatus == "Missing prices" then return "Missing prices" end
+    if not showRealmCounts then return "Lowest AH/vendor prices" end
+  elseif itemCount == 0 then
+    if settings.showAllHerbs then
+      if showRealmCounts and not syndicatorReady then return "Syndicator unavailable" end
+      return showRealmCounts and "No herbs on realm" or "No herbs in bags"
+    end
+    if list.craftQuantities and next(list.craftQuantities) then return "No herb ingredients needed" end
+    return "Set craft quantities in options"
+  elseif not showRealmCounts then
+    return "Local bags"
+  end
+  if not syndicatorReady then return "Syndicator unavailable" end
+  return settings.showRealmCounts and "Realm bags + banks" or "Shift: realm"
+end
+
+local function LayoutPanel(module, panelSize, contentHeight)
+  local height = panelSize and panelSize.height
+  if not height then
+    height = PANEL_BASE_HEIGHT + contentHeight
+    if contentHeight > 0 then height = math.max(PANEL_MIN_HEIGHT, height) end
+  end
+  if panelSize then
+    module.panel:SetSize(panelSize.width or PANEL_WIDTH, height)
+  else
+    module.panel:SetHeight(height)
+  end
+  local scrollFrame = module.scrollFrame
+  if scrollFrame and module.rowContainer then
+    module.rowContainer:SetSize(math.max(1, scrollFrame:GetWidth()), math.max(1, contentHeight))
+    scrollFrame:UpdateScrollChildRect()
+    local scrollRange = scrollFrame:GetVerticalScrollRange()
+    if scrollFrame:GetVerticalScroll() > scrollRange then scrollFrame:SetVerticalScroll(scrollRange) end
+    scrollFrame:Show()
+  end
+  if module.resizeHandle then module.resizeHandle:Show() end
+end
+
+local function SetRowEconomics(row, economics)
+  if economics and not row.craftEconomics then
+    row:SetScript("OnEnter", ShowCraftPriceTooltip)
+    row:SetScript("OnLeave", HideTooltip)
+  elseif not economics and row.craftEconomics then
+    row:SetScript("OnEnter", nil)
+    row:SetScript("OnLeave", nil)
+  end
+  row.craftEconomics = economics
+end
+
+local function SetHerbCount(row, count, targetCount)
+  local displayCount = count ~= nil and tostring(count) or "—"
+  if targetCount then displayCount = displayCount .. "/" .. tostring(targetCount) end
+  row.count:SetText(displayCount)
+  SetTargetCountColor(row.count, count, targetCount)
+end
 
 function Module:RefreshPanel()
   if not self.panel then return end
@@ -1123,18 +1169,23 @@ function Module:RefreshPanel()
   end
   local settings = GetSettings()
   local craftView = self.viewMode == "crafts"
-  local allBagHerbs = settings.showAllHerbs
+  local showAllHerbs = settings.showAllHerbs
   local list = FindList(settings, settings.selectedList)
-  if not settings.showPanel or (not craftView and not allBagHerbs and not list) then
+  if not settings.showPanel or (not craftView and not showAllHerbs and not list) then
     self.panel:Hide()
     return
   end
 
-  local shiftDown = not craftView and IsShiftKeyDown()
-  local showRealmCounts = settings.showRealmCounts or shiftDown
+  -- Shift temporarily expands the herb view without changing the saved scope.
+  local showRealmCounts = settings.showRealmCounts or (not craftView and IsShiftKeyDown())
   self.panel:SetScale(settings.panelScale or 1)
-  self.title:SetText(craftView and (list and list.name or "Crafts")
-    or (allBagHerbs and (showRealmCounts and "Tracked herbs on realm" or "All herbs in bags") or list.name))
+  if craftView then
+    self.title:SetText(list and list.name or "Crafts")
+  elseif showAllHerbs then
+    self.title:SetText(showRealmCounts and "Tracked herbs on realm" or "All herbs in bags")
+  else
+    self.title:SetText(list.name)
+  end
   SetButtonLabel(self.collapseButton, settings.collapsed and "+" or "-")
   SetButtonLabel(self.viewButton, craftView and "Herbs" or "Crafts")
   SetButtonLabel(self.scopeButton, settings.showRealmCounts and "Bags" or "Realm")
@@ -1155,111 +1206,50 @@ function Module:RefreshPanel()
     return
   end
 
-  local itemIDs, requiredCounts, realmCounts
+  -- Resolve Syndicator once per refresh, not once per herb or reagent.
+  local api, realm
+  if showRealmCounts then api, realm = GetRealmSource() end
+  local itemIDs, targetCounts, realmCounts
   if craftView then
     itemIDs = GetSelectedCraftItemIDs(list)
-  elseif allBagHerbs then
-    itemIDs, realmCounts = GetAllHerbItemIDs(self, showRealmCounts)
+  elseif showAllHerbs then
+    itemIDs, realmCounts = GetAllHerbItemIDs(self, showRealmCounts, api, realm)
   elseif list.craftQuantities and next(list.craftQuantities) then
-    itemIDs, requiredCounts = GetCraftHerbRequirements(self, list)
+    itemIDs, targetCounts = GetCraftHerbRequirements(self, list)
   else
-    itemIDs = list.itemIDs or {}
+    itemIDs, targetCounts = list.itemIDs or {}, list.targetCounts
   end
 
-  local syndicatorReady = Syndicator and Syndicator.API
-    and Syndicator.API.GetInventoryInfoByItemID
-    and (not Syndicator.API.IsReady or Syndicator.API.IsReady())
-  if craftView then
-    if not list then
-      self.hint:SetText("No list selected")
-    elseif #itemIDs == 0 then
-      self.hint:SetText("No crafts selected")
-    elseif self.craftPriceStatus == "Auctionator unavailable" then
-      self.hint:SetText("No Auctionator")
-    elseif self.craftPriceStatus == "Missing prices" then
-      self.hint:SetText("Missing prices")
-    elseif showRealmCounts then
-      self.hint:SetText(syndicatorReady and "Realm bags + banks" or "Syndicator unavailable")
-    else
-      self.hint:SetText("Lowest AH/vendor prices")
-    end
-  elseif #itemIDs == 0 then
-    if allBagHerbs and showRealmCounts and not syndicatorReady then
-      self.hint:SetText("Syndicator unavailable")
-    elseif allBagHerbs then
-      self.hint:SetText(showRealmCounts and "No herbs on realm" or "No herbs in bags")
-    elseif list.craftQuantities and next(list.craftQuantities) then
-      self.hint:SetText("No herb ingredients needed")
-    else
-      self.hint:SetText("Set craft quantities in options")
-    end
-  elseif showRealmCounts then
-    self.hint:SetText(syndicatorReady and (shiftDown and not settings.showRealmCounts and "Shift: realm" or "Realm bags + banks") or "Syndicator unavailable")
-  else
-    self.hint:SetText("Local bags")
-  end
-
-  local rowHeight = craftView and CRAFT_ROW_HEIGHT or ROW_HEIGHT
-  local contentHeight = #itemIDs * rowHeight
-  local panelSize = settings.panelSize
-  local panelWidth = panelSize and panelSize.width or PANEL_WIDTH
-  local defaultHeight = PANEL_BASE_HEIGHT + contentHeight
-  if contentHeight > 0 then defaultHeight = math.max(PANEL_MIN_HEIGHT, defaultHeight) end
-  local panelHeight = panelSize and panelSize.height or defaultHeight
-  if panelSize then
-    self.panel:SetSize(panelWidth, panelHeight)
-  else
-    self.panel:SetHeight(panelHeight)
-  end
-  if self.scrollFrame and self.rowContainer then
-    self.rowContainer:SetSize(math.max(1, self.scrollFrame:GetWidth()), math.max(1, contentHeight))
-    self.scrollFrame:UpdateScrollChildRect()
-    local scrollRange = self.scrollFrame:GetVerticalScrollRange()
-    if self.scrollFrame:GetVerticalScroll() > scrollRange then
-      self.scrollFrame:SetVerticalScroll(scrollRange)
-    end
-    self.scrollFrame:Show()
-  end
-  if self.resizeHandle then self.resizeHandle:Show() end
-  local craftBagCounts = craftView and {} or nil
+  self.hint:SetText(GetPanelHint(self, settings, list, #itemIDs, showRealmCounts, api ~= nil))
+  LayoutPanel(self, settings.panelSize, #itemIDs * (craftView and CRAFT_ROW_HEIGHT or ROW_HEIGHT))
+  local ingredientCounts = craftView and {} or nil
   for index, itemID in ipairs(itemIDs) do
     local row = self.rows[index] or self:CreateRow(index)
     ConfigureRow(self, row, index, craftView)
     local name, icon = self:UpdateItemInfo(itemID)
     row.icon:SetTexture(icon)
     local economics = craftView and self.craftEconomics and self.craftEconomics[itemID] or nil
-    if economics and not row.craftEconomics then
-      row:SetScript("OnEnter", ShowCraftPriceTooltip)
-      row:SetScript("OnLeave", HideCraftPriceTooltip)
-    elseif not economics and row.craftEconomics then
-      row:SetScript("OnEnter", nil)
-      row:SetScript("OnLeave", nil)
-    end
-    row.craftEconomics = economics
+    SetRowEconomics(row, economics)
     if craftView then
       local recipe = HERB_CRAFT_RECIPES_BY_ITEM_ID[itemID]
       local craftCount = GetCraftCount(list, itemID)
       row.name:SetText(recipe.name)
-      local craftableCount = GetCraftableCount(itemID, craftBagCounts, showRealmCounts)
+      local craftableCount = GetCraftableCount(recipe, ingredientCounts, api, realm)
       row.count:SetText(craftableCount .. "x/" .. craftCount .. "x")
       SetTargetCountColor(row.count, craftableCount, craftCount)
       row.details:SetText(FormatCraftPriceDetails(economics, self.craftPriceStatus))
     else
       row.name:SetText(name)
       local count
-      if showRealmCounts then
-        count = realmCounts and realmCounts[itemID] or GetTrackedCharacterCount(itemID)
+      if realmCounts then
+        -- A bag fallback may put the herb on the list, but its realm count is still unknown.
+        count = realmCounts[itemID]
+      elseif showRealmCounts then
+        count = CountRealmItems(itemID, api, realm)
       else
         count = GetBagCount(itemID)
       end
-      local targetCount = requiredCounts and requiredCounts[itemID]
-        or (not requiredCounts and not allBagHerbs and list.targetCounts and list.targetCounts[itemID])
-      local displayCount = count ~= nil and tostring(count) or "—"
-      if targetCount then
-        displayCount = displayCount .. "/" .. tostring(targetCount)
-      end
-      row.count:SetText(displayCount)
-      SetTargetCountColor(row.count, count, targetCount)
+      SetHerbCount(row, count, targetCounts and targetCounts[itemID])
     end
     row:Show()
   end
@@ -1289,20 +1279,20 @@ function Module:OnAddonLoaded(_, name)
     self:RefreshPrices()
   end
 end
+
+local function RunScheduledRefresh()
+  Module.refreshTimer = nil
+  Module:RefreshPanel()
+end
+
 function Module:ScheduleRefresh()
   if self.refreshTimer then self:CancelTimer(self.refreshTimer, true) end
-  self.refreshTimer = self:ScheduleTimer(function()
-    self.refreshTimer = nil
-    self:RefreshPanel()
-  end, 0.1)
+  self.refreshTimer = self:ScheduleTimer(RunScheduledRefresh, 0.1)
 end
 
 function Module:OnProfileChanged()
   RestorePanelLayout(self.panel, GetSettings())
-  self:LoadDraft()
-  if self.viewMode == "crafts" then self:RefreshCraftPrices() end
-  self:RefreshPanel()
-  NotifyOptions()
+  RefreshSelectedList(self)
 end
 
 function Module:OnEnable()
@@ -1328,6 +1318,7 @@ function Module:OnEnable()
   Addon.db.RegisterCallback(self, "OnProfileReset", "OnProfileChanged")
   self:RefreshPanel()
 end
+
 function Module:OnDisable()
   Addon:UnregisterChatCommand("fffherbs")
   self:UnregisterAllEvents()
@@ -1338,6 +1329,10 @@ function Module:OnDisable()
     self:CancelTimer(self.refreshTimer, true)
     self.refreshTimer = nil
   end
-  if self.panel then self.panel:Hide() end
+  if self.panel then
+    HideTooltip(self.refreshButton)
+    for _, row in ipairs(self.rows) do HideTooltip(row) end
+    self.panel:Hide()
+  end
 end
 

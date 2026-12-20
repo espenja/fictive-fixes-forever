@@ -1,7 +1,28 @@
+-- Register native settings pages and create the addon's minimap buttons.
 local addonName, addonTable = ...
 local Addon = addonTable.Addon
 local AceConfigDialog = LibStub("AceConfigDialog-3.0")
 local AceConfig = LibStub("AceConfig-3.0")
+
+local function CreateModuleOptions(addon, name, module)
+  local settings = module.options
+  if settings then settings.order = 2 end
+  return {
+    type = "group",
+    name = module.displayName or name,
+    args = {
+      enabled = {
+        type = "toggle",
+        name = "Enable",
+        desc = module.description or ("Enable the " .. name .. " module."),
+        order = 1,
+        get = function() return addon.db.profile.modules[name] end,
+        set = function(_, value) addon:SetFeatureEnabled(name, value) end,
+      },
+      settings = settings,
+    },
+  }
+end
 
 function Addon:InitializeOptions()
   self.options = {
@@ -30,37 +51,20 @@ function Addon:InitializeOptions()
 
   for name, module in self:IterateModules() do
     local appName = addonName .. "_" .. name
-    local pageName = module.displayName or name
-    local settings = module.options
-    if settings then settings.order = 2 end
-
-    AceConfig:RegisterOptionsTable(appName, {
-      type = "group",
-      name = pageName,
-      args = {
-        enabled = {
-          type = "toggle",
-          name = "Enable",
-          desc = module.description or ("Enable the " .. name .. " module."),
-          order = 1,
-          get = function()
-            return self.db.profile.modules[name]
-          end,
-          set = function(_, value)
-            self:SetFeatureEnabled(name, value)
-          end,
-        },
-        settings = settings,
-      },
-    })
+    local page = CreateModuleOptions(self, name, module)
+    AceConfig:RegisterOptionsTable(appName, page)
     module.settingsPanel, module.settingsCategoryID = AceConfigDialog:AddToBlizOptions(
-      appName, pageName, self.settingsCategoryID
+      appName, page.name, self.settingsCategoryID
     )
   end
 end
 
 function Addon:OpenSettings()
   Settings.OpenToCategory(self.settingsCategoryID)
+end
+
+local function HideButtonTooltip(frame)
+  if GameTooltip:IsOwned(frame) then GameTooltip:Hide() end
 end
 
 local function CreateMinimapButton(name, iconPath, point, x, y)
@@ -86,9 +90,7 @@ local function CreateMinimapButton(name, iconPath, point, x, y)
   border:SetSize(53, 53)
   border:SetPoint("TOPLEFT")
 
-  button:SetScript("OnLeave", function(frame)
-    if GameTooltip:IsOwned(frame) then GameTooltip:Hide() end
-  end)
+  button:SetScript("OnLeave", HideButtonTooltip)
   return button
 end
 

@@ -1,3 +1,4 @@
+-- Render guide slots and paged search results, including ranks and ownership.
 local _, addonTable = ...
 local Addon = addonTable.Addon
 local Module = Addon:GetModule("BiS")
@@ -34,31 +35,20 @@ local INVENTORY_SLOTS = {
 }
 BiS.inventorySlots = INVENTORY_SLOTS
 
-local function ResolveItem(id, card, details)
-  local _, link, quality = C_Item.GetItemInfo(id)
-  local color = quality and ITEM_QUALITY_COLORS[quality]
-  local r, g, b = unpack(COLOR.title)
-  if color then r, g, b = color.r, color.g, color.b end
-  if card then
-    card.link = link
-    card.name:SetTextColor(r, g, b)
-    card.glow:SetVertexColor(r, g, b)
-    card.icon:SetTexture(select(5, C_Item.GetItemInfoInstant(id)) or 134400)
-  end
-  if details then details.name:SetTextColor(r, g, b) end
-end
-
 function Module:RefreshItemInfo(id)
   local card = self.window and self.window:IsShown() and self.rows[id]
   local details = self.details
   if details and (not details:IsShown() or details.itemID ~= id) then details = nil end
   while card do
-    ResolveItem(id, card, details)
-    details = nil
+    card.link = Widgets.SetItemAppearance(id, card.name, card.icon, card.glow)
+    if details then
+      details.name:SetTextColor(card.name:GetTextColor())
+      details = nil
+    end
     if self.tooltipOwner == card and GameTooltip:IsOwned(card) then self:ShowItemTooltip(card, card) end
     card = card.nextMatch
   end
-  if details then ResolveItem(id, nil, details) end
+  if details then Widgets.SetItemAppearance(id, details.name) end
 end
 
 function Module:RefreshEquipped()
@@ -67,12 +57,12 @@ function Module:RefreshEquipped()
   if not self.window or not self.window:IsShown() then return end
   if not self.searchQuery then
     local label = self.browseCatalog.slots[self.selected].label
-    local links = {}
+    local links
     for lane = 1, #INVENTORY_SLOTS[label] do
       local link = BiS.Equipped(label, lane)
-      if link then links[#links + 1] = link end
+      if link then links = links and (links .. "  /  " .. link) or link end
     end
-    self.equipped:SetText("Equipped: " .. (#links > 0 and table.concat(links, "  /  ") or "None in this slot"))
+    self.equipped:SetText("Equipped: " .. (links or "None in this slot"))
   end
   local catalog = self.browseCatalog
   for index, slot in ipairs(self.browseCatalog.slots) do
@@ -158,11 +148,7 @@ local function CreateCard(module)
   card:SetScript("OnLeave", function() module:HideItemTooltip() end)
   card:SetScript("OnClick", function(self)
     if IsModifiedClick("CHATLINK") then
-      local link = self.equipped or self.link
-      if link then
-        local insert = ChatFrameUtil and ChatFrameUtil.InsertLink or ChatEdit_InsertLink
-        insert(link)
-      end
+      Widgets.InsertChatLink(self.equipped or self.link)
     else
       module:SelectCard(self)
     end
@@ -213,6 +199,11 @@ local function SourceKind(entry, source)
   if text:find("world drop", 1, true) or text:find("boe", 1, true) then return "world" end
 end
 
+local SOURCE_LABELS = {
+  raid = "Raid drop", dungeon = "Dungeon drop", dungeonQuest = "Dungeon quest",
+  quest = "Quest", pvp = "PvP vendor", reputation = "Reputation", vendor = "Vendor", craft = "Crafting", world = "World drop",
+}
+
 local function PresentSource(entry, source)
   local acquisition = entry.acquisition
   if acquisition and acquisition.title == "Wowhead source" then
@@ -222,11 +213,34 @@ local function PresentSource(entry, source)
       return "Source not confirmed · " .. raw
     end
     local kind = SourceKind(entry, raw)
-    local labels = {raid = "Raid drop", dungeon = "Dungeon drop", dungeonQuest = "Dungeon quest",
-      quest = "Quest", pvp = "PvP vendor", reputation = "Reputation", vendor = "Vendor", craft = "Crafting", world = "World drop"}
-    if kind and labels[kind] then return labels[kind] .. " · " .. raw end
+    if SOURCE_LABELS[kind] then return SOURCE_LABELS[kind] .. " · " .. raw end
   end
   return source
+end
+
+local function RankLabel(entry, pick, wowtbcView, placement)
+  local order = wowtbcView and entry.order[wowtbcView][placement] or entry.order.wowhead
+  local rank = entry.rank
+  if pick then rank = pick.contextLabel or (SPLIT_SLOTS[entry.slot] and pick.position) or "Set pick"
+  elseif wowtbcView then rank = order == 1 and "BiS" or "Alt" end
+  local tier, qualifier
+  if RANK_COLOR[rank] then
+    tier = rank
+  else
+    tier, qualifier = rank:match("^([%a ]-)%s*%-%s*(.+)$")
+    tier = tier or (rank == "BIS" and "BiS" or rank)
+    if not RANK_COLOR[tier] then
+      local first, rest = rank:match("^(%a+) (.+)$")
+      if first == "BIS" then first = "BiS" end
+      if rest == "BIS" then rest = "BiS" end
+      if RANK_COLOR[first] then tier, qualifier = first, rest
+      elseif RANK_COLOR[rest] then tier, qualifier = rest, first end
+    end
+  end
+  local label = tier == "Alternative BiS" and "Alt BiS" or tier == "Optional" and "Option" or tier
+  if qualifier then label = label .. "\n" .. qualifier end
+  local prefix = not pick and order and ("#" .. order .. "  ") or ""
+  return prefix .. "|cff" .. (RANK_COLOR[tier] or RANK_COLOR.Option) .. label .. "|r"
 end
 
 local function RenderCards(module, entries, fromSet, wowtbcView)
@@ -263,30 +277,9 @@ local function RenderCards(module, entries, fromSet, wowtbcView)
     card.source:SetText((source:gsub("\n", " ")))
     card.source:SetTextColor(unpack(SOURCE_COLORS[SourceKind(entry, source)] or COLOR.muted))
     card.star:SetShown(module:IsWanted(entry))
-    local rank = entry.rank
-    if pick then rank = pick.contextLabel or (SPLIT_SLOTS[entry.slot] and pick.position) or "Set pick"
-    elseif wowtbcView then rank = entry.order[wowtbcView][module.placement] == 1 and "BiS" or "Alt" end
-    local tier, qualifier
-    if RANK_COLOR[rank] then
-      tier = rank
-    else
-      tier, qualifier = rank:match("^([%a ]-)%s*%-%s*(.+)$")
-      tier = tier or (rank == "BIS" and "BiS" or rank)
-      if not RANK_COLOR[tier] then
-        local first, rest = rank:match("^(%a+) (.+)$")
-        if first == "BIS" then first = "BiS" end
-        if rest == "BIS" then rest = "BiS" end
-        if RANK_COLOR[first] then tier, qualifier = first, rest
-        elseif RANK_COLOR[rest] then tier, qualifier = rest, first end
-      end
-    end
-    local label = tier == "Alternative BiS" and "Alt BiS" or tier == "Optional" and "Option" or tier
-    if qualifier then label = label .. "\n" .. qualifier end
-    local order = wowtbcView and entry.order[wowtbcView][module.placement] or entry.order.wowhead
-    local prefix = not pick and order and ("#" .. order .. "  ") or ""
-    card.rank:SetText(prefix .. "|cff" .. (RANK_COLOR[tier] or RANK_COLOR.Option) .. label .. "|r")
+    card.rank:SetText(RankLabel(entry, pick, wowtbcView, module.placement))
     card.nextMatch, module.rows[id] = module.rows[id], card
-    ResolveItem(id, card)
+    card.link = Widgets.SetItemAppearance(id, card.name, card.icon, card.glow)
     card:Show()
   end
   for position = count + 1, #module.cards do module.cards[position]:Hide() end
@@ -374,7 +367,9 @@ function Module:ShowSlot(index)
   if setIndex then entries = slot.wowheadSets[setIndex]
   elseif wowtbc then entries = entries[self.placement] end
   if entries and Addon.db.char.bisPreferences then
-    local filtered = {}
+    self.filteredEntries = self.filteredEntries or {}
+    local filtered = self.filteredEntries
+    wipe(filtered)
     for _, result in ipairs(entries) do
       if not self:IsExcluded(result.entry or result) then filtered[#filtered + 1] = result end
     end

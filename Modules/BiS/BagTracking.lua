@@ -1,11 +1,11 @@
+-- Mark guide items in bags and tooltips, and guard them while a vendor is open.
 local _, addonTable = ...
 local Addon = addonTable.Addon
 local Module = Addon:GetModule("BiS")
 local BiS = addonTable.BiS
 local Catalog = BiS.Catalog
 local HasSuffix, MatchesItemRoll = Catalog.HasSuffix, Catalog.MatchesItemRoll
-local CreateBadge, SetItemBadge, SetSpecBadgeIcons, SetBadgeShown =
-  BiS.Widgets.CreateBadge, BiS.Widgets.SetItemBadge, BiS.Widgets.SetSpecBadgeIcons, BiS.Widgets.SetBadgeShown
+local CreateBadge, StyleItemBadge, SetBadgeShown = BiS.Widgets.CreateBadge, BiS.Widgets.StyleItemBadge, BiS.Widgets.SetBadgeShown
 
 local TEST_BADGES = {
   [4338] = {},                         -- Mageweave Cloth
@@ -43,8 +43,7 @@ local function SetBagTag(module, button, visible, protect, classToken, specs)
       tag = CreateBadge(button.widgetContainer or button)
       module.bagTags[button] = tag
     end
-    SetItemBadge(tag, button, classToken, Addon.db.profile.bisBadgeStyle, 28, 12)
-    SetSpecBadgeIcons(tag, button, specs, Addon.db.profile.bisSpecIconPlacement, Addon.db.profile.bisSpecIconSize)
+    StyleItemBadge(tag, button, classToken, specs, 28, 12)
     if protect and not tag.vendorGuard then
       -- Consume clicks on our own frame without changing the secure bag button.
       local guard = CreateFrame("Button", nil, tag)
@@ -77,8 +76,9 @@ local function MatchBagItem(module, id, link)
 end
 
 local function MatchesLiveBagSlot(module, bagID, slot)
-  local link = C_Container.GetContainerItemLink(bagID, slot)
-  return MatchBagItem(module, C_Container.GetContainerItemID(bagID, slot), link)
+  local id = C_Container.GetContainerItemID(bagID, slot)
+  if not id then return false end
+  return MatchBagItem(module, id, C_Container.GetContainerItemLink(bagID, slot))
 end
 
 local function RefreshBlizzardBag(module, bag)

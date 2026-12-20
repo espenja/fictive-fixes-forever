@@ -1,5 +1,6 @@
 <Ui xmlns="http://www.blizzard.com/wow/ui/">
   <Script file="LibStub\LibStub.lua"/>
+  <Script file="LibDeflate\LibDeflate.lua"/>
   <Include file="CallbackHandler-1.0\CallbackHandler-1.0.xml"/>
   <Include file="AceAddon-3.0\AceAddon-3.0.xml"/>
   <Include file="AceEvent-3.0\AceEvent-3.0.xml"/>

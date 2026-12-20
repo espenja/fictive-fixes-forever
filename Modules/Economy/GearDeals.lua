@@ -1,3 +1,4 @@
+-- Filter Auctionator scan snapshots and save gear prices to a character's shopping list.
 local _, addonTable = ...
 local Addon = addonTable.Addon
 local Module = Addon:NewModule("GearDeals")
@@ -124,6 +125,16 @@ function Module:OnDisable()
   end
 end
 
+local function ReadEquipment(reference)
+  local _, _, _, slot, _, classID = C_Item.GetItemInfoInstant(reference)
+  if not slot or slot == "" or slot == "INVTYPE_NON_EQUIP" or slot == "INVTYPE_BAG" or slot == "INVTYPE_QUIVER" then
+    return false
+  end
+  local class = classID == Enum.ItemClass.Weapon and "weapon"
+    or classID == Enum.ItemClass.Armor and "armor" or "other"
+  return {class = class, slot = slot}
+end
+
 function Module:ReceiveEvent(event, scan)
   if not self.scanEvents or (event ~= self.scanEvents[1] and event ~= self.browseScanEvent) then
     return
@@ -137,14 +148,13 @@ function Module:ReceiveEvent(event, scan)
   local listings, gear = {}, {}
   for _, row in pairs(scan) do
     local link
-    local reference, quantity, buyout, itemID, level, suffix, key
+    local reference, quantity, buyout, itemID, level, suffix
     if summary then
       local itemKey = row.itemKey
       if itemKey and type(itemKey.itemID) == "number" and itemKey.itemID > 0
           and (itemKey.battlePetSpeciesID or 0) == 0 then
         itemID, level, suffix = itemKey.itemID, itemKey.itemLevel or 0, itemKey.itemSuffix or 0
         reference, quantity, buyout = itemID, 1, row.minPrice
-        key = ("browse:%d:%d:%d"):format(itemID, level, suffix)
       end
     else
       local info = row.replicateInfo or row.auctionInfo
@@ -155,23 +165,21 @@ function Module:ReceiveEvent(event, scan)
     end
     if reference and type(quantity) == "number" and quantity >= 1
         and type(buyout) == "number" and buyout > 0 then
-      if gear[reference] == nil then
-        local _, _, _, slot, _, classID = C_Item.GetItemInfoInstant(reference)
-        local class = classID == Enum.ItemClass.Weapon and "weapon"
-          or classID == Enum.ItemClass.Armor and "armor" or "other"
-        gear[reference] = slot and slot ~= "" and slot ~= "INVTYPE_NON_EQUIP"
-          and slot ~= "INVTYPE_BAG" and slot ~= "INVTYPE_QUIVER"
-          and {class = class, slot = slot} or false
-      end
       local item = gear[reference]
+      if item == nil then
+        item = ReadEquipment(reference)
+        gear[reference] = item
+      end
       if item then
-        key = key or Key(link, quantity)
-        if not listings[key] or buyout < listings[key].buyout then
+        local key = summary and ("browse:%d:%d:%d"):format(itemID, level, suffix) or Key(link, quantity)
+        local listing = listings[key]
+        if not listing then
           listings[key] = {
             link = link, itemID = itemID, level = level, suffix = suffix,
-            quantity = quantity, buyout = buyout, class = item.class,
-            slot = item.slot,
+            quantity = quantity, buyout = buyout, class = item.class, slot = item.slot,
           }
+        elseif buyout < listing.buyout then
+          listing.buyout = buyout
         end
       end
     end
@@ -195,8 +203,6 @@ local function HasStat(value)
 end
 
 local function MatchesStats(stats, selected, mode)
-  if not next(selected) then return true end
-  if not stats then return false end
   for key in pairs(selected) do
     local present = HasStat(stats[key])
     if mode == "all" and not present then return false end
@@ -216,13 +222,17 @@ local function ReadLimit(text)
   return value
 end
 
+local function AuctionKey(listing)
+  return {
+    itemID = listing.itemID, itemLevel = listing.level,
+    itemSuffix = listing.suffix, battlePetSpeciesID = 0,
+  }
+end
+
 local function BrowseVariantName(listing)
-  if not listing.itemID or listing.suffix == 0 then return end
+  if listing.suffix == 0 then return end
   if not listing.variantName and C_AuctionHouse and C_AuctionHouse.GetItemKeyInfo then
-    local info = C_AuctionHouse.GetItemKeyInfo({
-      itemID = listing.itemID, itemLevel = listing.level,
-      itemSuffix = listing.suffix, battlePetSpeciesID = 0,
-    })
+    local info = C_AuctionHouse.GetItemKeyInfo(AuctionKey(listing))
     if info and type(info.itemName) == "string" and info.itemName ~= "" then
       listing.variantName = info.itemName
     end
@@ -255,23 +265,51 @@ local function ReadItem(listing, getStats, cached)
     return cached or false
   end
 
-  local isVendorable = Auctionator and Auctionator.Utilities and Auctionator.Utilities.IsVendorable
   -- A base item's stats may be wrong for an unresolved suffix or item level.
   local baseItemLevel = not link and listing.suffix == 0 and C_Item.GetDetailedItemLevelInfo(reference)
   local canReadStats = link or (baseItemLevel and (listing.level == 0 or listing.level == baseItemLevel))
-  local item = {
+  local stats = getStats and canReadStats and getStats(link or info[2] or reference)
+  if cached and not link then
+    cached.stats = stats
+    return cached
+  end
+
+  local isVendorable = Auctionator and Auctionator.Utilities and Auctionator.Utilities.IsVendorable
+  return {
     name = info[1], link = link or info[2] or ("item:" .. listing.itemID), requiredLevel = requiredLevel,
     linkName = link and link:match("|Hitem:[^|]+|h%[(.-)%]|h"),
     quality = info[3],
     subtype = info[7] or "", vendor = (not isVendorable or isVendorable(info)) and info[11] or 0,
-    stats = getStats and canReadStats and getStats(link or info[2] or reference),
-    baseItem = not link,
+    stats = stats, baseItem = not link,
   }
-  if cached and item.baseItem then
-    cached.stats = item.stats
-    return cached
+end
+
+local function ResolveListing(listing, key, getStats, metadata, byLink, statChoices)
+  local itemKey = listing.itemID and key or listing.link
+  -- A failed lookup (false) is valid for this search only. Retry it on the next search.
+  if byLink and byLink[itemKey] ~= nil then return byLink[itemKey] end
+  local item = ReadItem(listing, getStats, metadata[itemKey])
+  if byLink then byLink[itemKey] = item end
+  if not item then return item end
+
+  metadata[itemKey] = item
+  if item.stats then
+    for stat, value in pairs(item.stats) do
+      if type(stat) == "string" and HasStat(value) and not statChoices[stat] then
+        statChoices[stat] = TokenLabel(stat)
+      end
+    end
   end
   return item
+end
+
+local function AddGearChoices(choices, listing, typeMenu, subtype)
+  local slots = choices.slots
+  if SLOTS[listing.class] then slots[listing.class] = SLOTS[listing.class] end
+  if not slots[listing.slot] then
+    slots[listing.slot] = _G[listing.slot] or SLOTS[listing.slot] or TokenLabel(listing.slot)
+  end
+  if subtype and subtype ~= "" then choices[typeMenu][subtype] = subtype end
 end
 
 local function MatchesBiSPick(pick, name)
@@ -280,6 +318,47 @@ local function MatchesBiSPick(pick, name)
     pick = pick.nextItemPick
   until not pick
   return false
+end
+
+local function MatchesQuery(item, variantName, query)
+  return item.name:lower():find(query, 1, true)
+    or (variantName and variantName:lower():find(query, 1, true))
+    or (item.linkName and item.linkName:lower():find(query, 1, true))
+    or item.subtype:lower():find(query, 1, true)
+end
+
+local function CollectDeal(deals, snapshot, key, listing, item, variantName, lossLimit)
+  local vendor = item.vendor * listing.quantity
+  local loss = listing.buyout - vendor
+  if lossLimit and loss > lossLimit then return end
+
+  local index
+  if snapshot.summary then
+    -- Several browse keys can resolve to one tooltip. Never let a base estimate
+    -- undercut a confirmed variant, and break price ties by the original key.
+    index = item.baseItem and ("base:%d:%d"):format(listing.itemID, listing.level)
+      or (item.link:match("|H(item:[^|]+)|h") or item.link)
+    if variantName and variantName ~= item.name then index = index .. "\t" .. variantName end
+    local best = deals[index]
+    if best and (best.buyout < listing.buyout or (best.buyout == listing.buyout and best.key <= key)) then
+      return
+    end
+  else
+    index = #deals + 1
+  end
+  deals[index] = {
+    key = key, link = item.link, name = variantName or item.linkName or item.name, requiredLevel = item.requiredLevel,
+    nameOverride = variantName and variantName ~= item.linkName and variantName or nil,
+    quality = item.quality, subtype = item.subtype, quantity = listing.quantity, buyout = listing.buyout,
+    vendor = vendor, loss = loss, time = snapshot.time, summary = snapshot.summary, baseItem = item.baseItem,
+    itemKey = listing.itemID and AuctionKey(listing),
+  }
+end
+
+local function CompareDeals(a, b)
+  if a.loss ~= b.loss then return a.loss < b.loss end
+  if a.buyout ~= b.buyout then return a.buyout < b.buyout end
+  return a.key < b.key
 end
 
 function Module:FindDeals(filters)
@@ -306,10 +385,14 @@ function Module:FindDeals(filters)
   local lossLimit = maxLoss and math.floor(maxLoss * 10000 + 0.000001)
   local getStats = C_Item.GetItemStats or GetItemStats
   local selected = filters.stats
-  if next(selected) and not getStats then
+  local hasStatFilter = next(selected) ~= nil
+  if hasStatFilter and not getStats then
     return nil, "This client does not expose gear stats to addons."
   end
-  local results, missing, metadata, summaryDeals = {}, 0, {}, {}
+  local deals, missing = {}, 0
+  -- Only listing scans can repeat the same link with different stack sizes.
+  local byLink
+  if not snapshot.summary then byLink = {} end
   local gearChoices, statChoices = GearSelections(), {}
   local gear = filters.gear
   local hasGearFilter = HasGearFilter(gear)
@@ -318,91 +401,40 @@ function Module:FindDeals(filters)
   local bisList = filters.bisList
   local bisItems = bisList and bisList ~= ALL_GEAR and addonTable.BiS.Catalog.GetCatalog(bisList).items
   for key, listing in pairs(snapshot.listings) do
-    if SLOTS[listing.class] then
-      gearChoices.slots[listing.class] = SLOTS[listing.class]
-    end
-    if not gearChoices.slots[listing.slot] then
-      gearChoices.slots[listing.slot] = _G[listing.slot] or SLOTS[listing.slot] or TokenLabel(listing.slot)
-    end
-    local itemKey = listing.itemID and key or listing.link
-    local item = metadata[itemKey]
-    if item == nil then
-      item = ReadItem(listing, getStats, self.itemMetadata[itemKey])
-      if item then
-        self.itemMetadata[itemKey] = item
-        if item.stats then
-          for stat, value in pairs(item.stats) do
-            if type(stat) == "string" and HasStat(value) and not statChoices[stat] then
-              statChoices[stat] = TokenLabel(stat)
-            end
-          end
-        end
-      end
-      metadata[itemKey] = item
-    end
+    -- Build filter menus from the whole scan, not just the matching deals.
+    local item = ResolveListing(listing, key, getStats, self.itemMetadata, byLink, statChoices)
     local typeMenu = listing.class == "weapon" and "weapons" or "types"
     local subtype = item and item.subtype
-    local variantName = item and BrowseVariantName(listing)
-    if subtype and subtype ~= "" then
-      gearChoices[typeMenu][subtype] = subtype
-    end
+    AddGearChoices(gearChoices, listing, typeMenu, subtype)
+    -- Cache suffix names while the auction house is open, even for filtered listings.
+    local variantName = item and listing.itemID and BrowseVariantName(listing)
     local bisPick = bisItems and bisItems[listing.itemID or C_Item.GetItemInfoInstant(listing.link)]
-    local inBiSScope = not bisItems or bisPick
-    if inBiSScope and (not hasGearFilter or gear.slots[listing.class] or gear.slots[listing.slot]
-        or (subtype and gear[typeMenu][subtype])) then
-      if not item or (next(selected) and not item.stats) then
+    if not bisItems or bisPick then
+      local matchesGear = not hasGearFilter or gear.slots[listing.class] or gear.slots[listing.slot]
+        or (subtype and gear[typeMenu][subtype])
+      -- A missing item could still match a selected subtype even if its slot doesn't match.
+      if not item then
+        if matchesGear or next(gear[typeMenu]) then missing = missing + 1 end
+      elseif matchesGear and hasStatFilter and not item.stats then
         missing = missing + 1
-      elseif item.vendor > 0 and (not hasQualityFilter or qualities[item.quality])
-          and (not bisPick or MatchesBiSPick(bisPick, variantName or item.linkName or (not item.baseItem and item.name)))
-          and MatchesStats(item.stats, selected, filters.statMode)
-          and (not minRequiredLevel or item.requiredLevel >= minRequiredLevel)
-          and (not maxRequiredLevel or item.requiredLevel <= maxRequiredLevel)
-          and (query == "" or item.name:lower():find(query, 1, true)
-            or (variantName and variantName:lower():find(query, 1, true))
-            or (item.linkName and item.linkName:lower():find(query, 1, true))
-            or item.subtype:lower():find(query, 1, true)) then
-        local vendor = item.vendor * listing.quantity
-        local loss = listing.buyout - vendor
-        if not lossLimit or loss <= lossLimit then
-          local deal = {
-            key = key, link = item.link, name = variantName or item.linkName or item.name, requiredLevel = item.requiredLevel,
-            nameOverride = variantName and variantName ~= item.linkName and variantName or nil,
-            quality = item.quality,
-            subtype = item.subtype, quantity = listing.quantity, buyout = listing.buyout,
-            vendor = vendor, loss = loss, time = snapshot.time,
-            summary = snapshot.summary, baseItem = item.baseItem,
-            itemKey = listing.itemID and {
-              itemID = listing.itemID, itemLevel = listing.level,
-              itemSuffix = listing.suffix, battlePetSpeciesID = 0,
-            },
-          }
-          if snapshot.summary then
-            -- Multiple browse keys can resolve to the same tooltip. Keep unresolved
-            -- estimates separate from confirmed variants so they cannot undercut them.
-            local group = item.baseItem and ("base:%d:%d"):format(listing.itemID, listing.level)
-              or (item.link:match("|H(item:[^|]+)|h") or item.link)
-            if variantName and variantName ~= item.name then
-              group = group .. "\t" .. variantName
-            end
-            local best = summaryDeals[group]
-            if not best or deal.buyout < best.buyout or (deal.buyout == best.buyout and key < best.key) then
-              summaryDeals[group] = deal
-            end
-          else
-            results[#results + 1] = deal
-          end
+      elseif matchesGear and item.vendor > 0 and (not hasQualityFilter or qualities[item.quality]) then
+        local resolvedName = variantName or item.linkName or (not item.baseItem and item.name)
+        if (not bisPick or MatchesBiSPick(bisPick, resolvedName))
+            and (not hasStatFilter or MatchesStats(item.stats, selected, filters.statMode))
+            and (not minRequiredLevel or item.requiredLevel >= minRequiredLevel)
+            and (not maxRequiredLevel or item.requiredLevel <= maxRequiredLevel)
+            and (query == "" or MatchesQuery(item, variantName, query)) then
+          CollectDeal(deals, snapshot, key, listing, item, variantName, lossLimit)
         end
       end
-    elseif inBiSScope and not item and next(gear[typeMenu]) then
-      missing = missing + 1
     end
   end
-  for _, deal in pairs(summaryDeals) do results[#results + 1] = deal end
-  table.sort(results, function(a, b)
-    if a.loss ~= b.loss then return a.loss < b.loss end
-    if a.buyout ~= b.buyout then return a.buyout < b.buyout end
-    return a.key < b.key
-  end)
+  local results = deals
+  if snapshot.summary then
+    results = {}
+    for _, deal in pairs(deals) do results[#results + 1] = deal end
+  end
+  table.sort(results, CompareDeals)
   return results, nil, missing, gearChoices, statChoices
 end
 
@@ -434,13 +466,16 @@ function Module:UpdateFilterMenus()
   for _, menu in ipairs(GEAR_MENUS) do
     local dropdown = self.gearDropdowns[menu.key]
     local selected, choices, order, stale = self.filters.gear[menu.key], {}, {}, {}
-    for key, label in pairs(gear[menu.key]) do choices[key] = label end
+    for key, label in pairs(gear[menu.key]) do
+      choices[key] = label
+      order[#order + 1] = key
+    end
     for key, label in pairs(selected) do
       if not choices[key] then
         choices[key], stale[key] = label .. " (not in scan)", label
+        order[#order + 1] = key
       end
     end
-    for key in pairs(choices) do order[#order + 1] = key end
     table.sort(order, function(a, b)
       if choices[a] == choices[b] then return a < b end
       return choices[a] < choices[b]
@@ -578,6 +613,14 @@ local function Section(parent, title, detail)
   if detail then Label(parent, Tint(MUTED, detail)) end
 end
 
+local function NewDropdown(label, width, multiple)
+  local dropdown = AceGUI:Create("Dropdown")
+  dropdown:SetLabel(label)
+  dropdown:SetRelativeWidth(width)
+  if multiple then dropdown:SetMultiselect(true) end
+  return dropdown
+end
+
 function Module:BuildWindow()
   local window = self.body
   self:HideItemTooltip()
@@ -624,9 +667,7 @@ function Module:BuildWindow()
       basics:AddChild(input)
     end
     local function Dropdown(parent, key, label, values, width, order, searchOnChange)
-      local dropdown = AceGUI:Create("Dropdown")
-      dropdown:SetLabel(label)
-      dropdown:SetRelativeWidth(width)
+      local dropdown = NewDropdown(label, width)
       dropdown:SetList(values, order)
       dropdown:SetValue(self.filters[key])
       dropdown:SetCallback("OnValueChanged", function(_, _, value)
@@ -644,10 +685,7 @@ function Module:BuildWindow()
     self.gearDropdowns = {}
     for _, menu in ipairs(GEAR_MENUS) do
       local key = menu.key
-      local dropdown = AceGUI:Create("Dropdown")
-      dropdown:SetLabel(menu.label)
-      dropdown:SetRelativeWidth(0.28)
-      dropdown:SetMultiselect(true)
+      local dropdown = NewDropdown(menu.label, 0.28, true)
       dropdown:SetCallback("OnValueChanged", function(widget, _, choice, checked)
         local gear = self.filters.gear
         local choices = self.gearChoices and self.gearChoices[key]
@@ -666,10 +704,7 @@ function Module:BuildWindow()
       self:Search()
     end)
     local statRow = Group(window, "Flow")
-    local quality = AceGUI:Create("Dropdown")
-    quality:SetLabel("Item rarity")
-    quality:SetRelativeWidth(0.23)
-    quality:SetMultiselect(true)
+    local quality = NewDropdown("Item rarity", 0.23, true)
     local qualityLabels = {}
     for _, value in ipairs(QUALITY_ORDER) do
       qualityLabels[value] = ColorQuality(value, _G["ITEM_QUALITY" .. value .. "_DESC"] or QUALITY_NAMES[value])
@@ -685,11 +720,8 @@ function Module:BuildWindow()
       SelectionText(widget, selected, "Any rarity")
     end)
     statRow:AddChild(quality)
-    local stats = AceGUI:Create("Dropdown")
+    local stats = NewDropdown("Stats (select any number)", 0.29, true)
     self.statDropdown = stats
-    stats:SetLabel("Stats (select any number)")
-    stats:SetRelativeWidth(0.29)
-    stats:SetMultiselect(true)
     stats:SetCallback("OnValueChanged", function(_, _, key, checked)
       self.filters.stats[key] = checked and true or nil
     end)
@@ -718,14 +750,102 @@ function Module:BuildWindow()
   end
 end
 
+local COLUMN_WIDTHS = {0.37, 0.16, 0.16, 0.16, 0.14}
+local COLUMN_TITLES = {"ITEM", "AUCTION", "VENDOR", "COST TO USE", "LIST"}
+
+local function Price(parent, value, caption, width, color)
+  Label(parent, Tint(color or "eef3fa", FormatMoney(value)) .. "\n" .. Tint(MUTED, caption), width)
+end
+
+local function ShowDealTooltip(widget)
+  local deal = widget:GetUserData("deal")
+  Module.tooltipOwner = widget.frame
+  GameTooltip:SetOwner(widget.frame, "ANCHOR_CURSOR")
+  local itemKey = deal.itemKey
+  if itemKey and GameTooltip.SetItemKey then
+    -- Browse results can have a variant tooltip even when their hyperlink is only the base item.
+    local getRequiredLevel = C_AuctionHouse and C_AuctionHouse.GetItemKeyRequiredLevel
+    local requiredLevel = getRequiredLevel and getRequiredLevel(itemKey)
+    GameTooltip:SetItemKey(itemKey.itemID, itemKey.itemLevel, itemKey.itemSuffix, requiredLevel)
+    if itemKey.itemSuffix ~= 0 then
+      GameTooltip:AddLine("Auction group only. Exact enchant stats require a listing scan.", 1, 0.82, 0, true)
+    end
+  elseif deal.summary and deal.baseItem then
+    GameTooltip:SetText(deal.name)
+    GameTooltip:AddLine("Exact item tooltip unavailable.", 1, 0.82, 0, true)
+  else
+    GameTooltip:SetHyperlink(deal.link)
+  end
+  GameTooltip:Show()
+end
+
+local function HideDealTooltip()
+  Module:HideItemTooltip()
+end
+
+local function SaveDeal(widget)
+  Module:AddToCart(widget:GetUserData("deal"))
+end
+
+local function RemoveDeal(widget)
+  Module:RemoveFromCart(widget:GetUserData("deal").key)
+end
+
+local function ResultRow(list, deal, inCart, saved)
+  local row = AceGUI:Create("SimpleGroup")
+  row:SetFullWidth(true)
+  row:SetWidth(list.frame:GetWidth())
+  row:SetLayout("Flow")
+  local name = AceGUI:Create("InteractiveLabel")
+  name:SetWidth(260)
+  name:SetRelativeWidth(COLUMN_WIDTHS[1])
+  local itemText = ItemDisplayName(deal)
+  local requiredLevel = deal.requiredLevel
+  if requiredLevel == nil and inCart then
+    requiredLevel = select(5, C_Item.GetItemInfo(deal.link))
+  end
+  local levelText = requiredLevel == 0 and "No level requirement"
+    or (requiredLevel and ("Requires level %d"):format(requiredLevel) or "Required level unknown")
+  local detail = levelText .. "  |  " .. deal.subtype
+  if inCart then detail = detail .. "  |  " .. date("%m-%d %H:%M", deal.time) end
+  local icon = select(5, C_Item.GetItemInfoInstant(deal.link))
+  if icon then
+    name:SetImageSize(26, 26)
+    name:SetImage(icon, 0.08, 0.92, 0.08, 0.92)
+  end
+  name:SetFontObject(GameFontHighlight)
+  name:SetText(itemText .. (deal.quantity > 1 and (" x" .. deal.quantity) or "")
+    .. "\n" .. Tint(MUTED, detail))
+  name:SetUserData("deal", deal)
+  name:SetCallback("OnEnter", ShowDealTooltip)
+  name:SetCallback("OnLeave", HideDealTooltip)
+  row:AddChild(name)
+  Price(row, deal.buyout, deal.summary and "Min price" or "Buyout", COLUMN_WIDTHS[2])
+  Price(row, deal.vendor, deal.baseItem and "Base vendor" or "Sell value", COLUMN_WIDTHS[3])
+  Price(row, deal.loss, deal.loss < 0 and "Profit" or deal.loss == 0 and "Break-even" or "Net cost",
+    COLUMN_WIDTHS[4], deal.loss <= 0 and PROFIT or "f6cb90")
+  local button
+  if inCart then
+    button = Button(row, "Remove", 88, RemoveDeal)
+  else
+    button = Button(row, saved and "On list" or "Add to list", 88, SaveDeal)
+    button:SetDisabled(saved)
+  end
+  button:SetUserData("deal", deal)
+  button:SetRelativeWidth(COLUMN_WIDTHS[5])
+  row:DoLayout()
+  return row
+end
+
 function Module:RenderResults(backward)
   if not self.list then return end
   local list = self.list
   self:HideItemTooltip()
   list:ReleaseChildren()
   local cart = self.db.char.cart
+  local inCart = self.mode == "cart"
   local entries
-  if self.mode == "cart" then
+  if inCart then
     entries = {}
     for _, deal in pairs(cart) do entries[#entries + 1] = deal end
     table.sort(entries, function(a, b)
@@ -755,85 +875,19 @@ function Module:RenderResults(backward)
     elseif not self.results then
       Label(list, "Click Search to filter the latest capture.")
     end
-    entries = self.results or {}
-    if self.results and #entries == 0 then
+    entries = self.results
+    if entries and #entries == 0 then
       Label(list, "No matching gear. Try changing the BiS list or widening the other filters.")
     end
   end
 
-  if #entries == 0 then
+  if not entries or #entries == 0 then
     self.body:DoLayout()
     return
   end
-  local columns = {0.37, 0.16, 0.16, 0.16, 0.14}
   local header = Group(list, "Flow")
-  for i, title in ipairs({"ITEM", "AUCTION", "VENDOR", "COST TO USE", "LIST"}) do
-    Label(header, Tint(MUTED, title), columns[i])
-  end
-  local function Price(parent, value, caption, width, color)
-    Label(parent, Tint(color or "eef3fa", FormatMoney(value)) .. "\n" .. Tint(MUTED, caption), width)
-  end
-  local function ResultRow(deal)
-    local row = AceGUI:Create("SimpleGroup")
-    row:SetFullWidth(true)
-    row:SetWidth(list.frame:GetWidth())
-    row:SetLayout("Flow")
-    local name = AceGUI:Create("InteractiveLabel")
-    name:SetWidth(260)
-    name:SetRelativeWidth(columns[1])
-    local itemText = ItemDisplayName(deal)
-    local requiredLevel = deal.requiredLevel
-    if requiredLevel == nil and self.mode == "cart" then
-      requiredLevel = select(5, C_Item.GetItemInfo(deal.link))
-    end
-    local levelText = requiredLevel == 0 and "No level requirement"
-      or (requiredLevel and ("Requires level %d"):format(requiredLevel) or "Required level unknown")
-    local detail = levelText .. "  |  " .. deal.subtype
-    if self.mode == "cart" then detail = detail .. "  |  " .. date("%m-%d %H:%M", deal.time) end
-    local icon = select(5, C_Item.GetItemInfoInstant(deal.link))
-    if icon then
-      name:SetImageSize(26, 26)
-      name:SetImage(icon, 0.08, 0.92, 0.08, 0.92)
-    end
-    name:SetFontObject(GameFontHighlight)
-    name:SetText(itemText .. (deal.quantity > 1 and (" x" .. deal.quantity) or "")
-      .. "\n" .. Tint(MUTED, detail))
-    name:SetCallback("OnEnter", function(widget)
-      self.tooltipOwner = widget.frame
-      GameTooltip:SetOwner(widget.frame, "ANCHOR_CURSOR")
-      local itemKey = deal.itemKey
-      if itemKey and GameTooltip.SetItemKey then
-        -- Browse results can have a variant tooltip even when their hyperlink is only the base item.
-        local getRequiredLevel = C_AuctionHouse and C_AuctionHouse.GetItemKeyRequiredLevel
-        local requiredLevel = getRequiredLevel and getRequiredLevel(itemKey)
-        GameTooltip:SetItemKey(itemKey.itemID, itemKey.itemLevel, itemKey.itemSuffix, requiredLevel)
-        if itemKey.itemSuffix ~= 0 then
-          GameTooltip:AddLine("Auction group only. Exact enchant stats require a listing scan.", 1, 0.82, 0, true)
-        end
-      elseif deal.summary and deal.baseItem then
-        GameTooltip:SetText(deal.name)
-        GameTooltip:AddLine("Exact item tooltip unavailable.", 1, 0.82, 0, true)
-      else
-        GameTooltip:SetHyperlink(deal.link)
-      end
-      GameTooltip:Show()
-    end)
-    name:SetCallback("OnLeave", function() self:HideItemTooltip() end)
-    row:AddChild(name)
-    Price(row, deal.buyout, deal.summary and "Min price" or "Buyout", columns[2])
-    Price(row, deal.vendor, deal.baseItem and "Base vendor" or "Sell value", columns[3])
-    Price(row, deal.loss, deal.loss < 0 and "Profit" or deal.loss == 0 and "Break-even" or "Net cost",
-      columns[4], deal.loss <= 0 and PROFIT or "f6cb90")
-    local button
-    if self.mode == "cart" then
-      button = Button(row, "Remove", 88, function() self:RemoveFromCart(deal.key) end)
-    else
-      button = Button(row, cart[deal.key] and "On list" or "Add to list", 88, function() self:AddToCart(deal) end)
-      button:SetDisabled(cart[deal.key] ~= nil)
-    end
-    button:SetRelativeWidth(columns[5])
-    row:DoLayout()
-    return row
+  for i, title in ipairs(COLUMN_TITLES) do
+    Label(header, Tint(MUTED, title), COLUMN_WIDTHS[i])
   end
   local footer = Group(list, "Flow")
   local first = math.min(self.firstResult, #entries)
@@ -857,7 +911,8 @@ function Module:RenderResults(backward)
   local step = backward and -1 or 1
   local placed = false
   for index = first, backward and 1 or #entries, step do
-    local row = ResultRow(entries[index])
+    local deal = entries[index]
+    local row = ResultRow(list, deal, inCart, cart[deal.key] ~= nil)
     local height = row.frame:GetHeight()
     if height > room then
       AceGUI:Release(row)
@@ -953,13 +1008,15 @@ function Module:Open()
     window.frame.fffGearDealsResizeHook = true
   end
   local pending, refresh
+  local function AfterResize()
+    pending = false
+    -- A pending callback may outlive this window's use of the pooled frame.
+    if window.frame.fffGearDealsOnResize == refresh then self:RenderResults() end
+  end
   refresh = function()
     if pending then return end
     pending = true
-    C_Timer.After(0, function()
-      pending = false
-      if window.frame.fffGearDealsOnResize == refresh then self:RenderResults() end
-    end)
+    C_Timer.After(0, AfterResize)
   end
   window.frame.fffGearDealsOnResize = refresh
   self:BuildWindow()

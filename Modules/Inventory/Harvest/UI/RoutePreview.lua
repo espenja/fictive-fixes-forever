@@ -1,0 +1,245 @@
+-- Edit a private copy of route waypoints until the user saves the changes.
+local _, addonTable = ...
+local H = addonTable.Harvest
+local R = H.Routes
+local preview
+
+local function Segment(frame, i, slot)
+  local points, route = frame.points, frame.route
+  local p, q = points[i - 1] or points[#points], points[i]
+  local color = route.color
+  H.RouteLine(frame.map, frame.lines, slot, p.x, p.y, q.x, q.y,
+    color[1], color[2], color[3], route.opacity, route.thickness)
+end
+
+local function Position(frame, dot, point)
+  local map = frame.map
+  dot:SetPoint("CENTER", map, "TOPLEFT", point.x * map:GetWidth(), -point.y * map:GetHeight())
+end
+
+local function Draw(frame)
+  local route, map, points = frame.route, frame.map, frame.points
+  H.ShowRouteArt(map, route.map)
+  local editing = frame.undoStack ~= nil
+  local closed = not route.recorded and #points > 2
+  local count, dots = 0, 0
+  for i, point in ipairs(points) do
+    frame.incoming[i] = nil
+    if (i > 1 or closed) and not point.gap then
+      count = count + 1
+      frame.incoming[i] = count
+      Segment(frame, i, count)
+    end
+    if editing or not route.recorded or i == 1 or point.gap then
+      dots = dots + 1
+      local dot = frame.dots[dots]
+      if not dot then
+        dot = map:CreateTexture(nil, "OVERLAY")
+        frame.dots[dots] = dot
+      end
+      local size = editing and 8 or 5
+      dot:SetSize(size, size)
+      if route.spawns then dot:SetColorTexture(1, 0.8, 0.12, 1)
+      else dot:SetColorTexture(editing and 0.42 or 1, 1, editing and 0.72 or 1, 1) end
+      Position(frame, dot, point)
+      dot:Show()
+    end
+  end
+  for i = count + 1, #frame.lines do frame.lines[i]:Hide() end
+  for i = dots + 1, #frame.dots do frame.dots[i]:Hide() end
+  frame.summary:SetText((editing and "Editing" or "Preview") .. "  ·  " .. #points .. " points")
+  frame.undo:SetShown(editing and #frame.undoStack > 0)
+  R.DrawCoverage(frame)
+end
+
+-- Measure hits in screen units so handles stay usable at every zoom level.
+local function Hit(frame, x, y, segment)
+  local width, height = frame.map:GetWidth(), frame.map:GetHeight()
+  local best, distance = nil, 9 * 9
+  local previous = frame.points[#frame.points]
+  for i, p in ipairs(frame.points) do
+    local dx, dy = p.x * width - x, p.y * height - y
+    if segment and frame.incoming[i] then
+      local vx, vy = (previous.x - p.x) * width, (previous.y - p.y) * height
+      local length = vx * vx + vy * vy
+      if length > 0 then
+        local t = math.max(0, math.min(1, -(dx * vx + dy * vy) / length))
+        dx, dy = dx + vx * t, dy + vy * t
+      end
+    end
+    local d = dx * dx + dy * dy
+    if d < distance and (not segment or frame.incoming[i]) then best, distance = i, d end
+    previous = p
+  end
+  return best
+end
+
+local function Drag(frame)
+  local map, points = frame.map, frame.points
+  local i = map.dragPoint
+  local x, y = H.RouteCursor(map)
+  if x == frame.lastX and y == frame.lastY then return end
+  frame.lastX, frame.lastY = x, y
+  local point = points[i]
+  point.x = math.min(1, math.max(0, (x + frame.dx) / map:GetWidth()))
+  point.y = math.min(1, math.max(0, (y + frame.dy) / map:GetHeight()))
+  Position(frame, frame.dots[i], point)
+  local nextIndex = i == #points and 1 or i + 1
+  if frame.incoming[i] then Segment(frame, i, frame.incoming[i]) end
+  if frame.incoming[nextIndex] then Segment(frame, nextIndex, frame.incoming[nextIndex]) end
+  map.coords:SetFormattedText("Point %d  ·  %.1f, %.1f", i, point.x * 100, point.y * 100)
+  if frame.route.spawns and GetTime() >= (frame.nextDraw or 0) then
+    frame.nextDraw = GetTime() + 0.08
+    R.DrawCoverage(frame)
+  end
+end
+
+local function FinishDrag(frame)
+  local i = frame.map.dragPoint
+  if not i then return end
+  Drag(frame)
+  frame:SetScript("OnUpdate", nil)
+  frame.map.dragPoint = nil
+  frame.map.coords:SetText("")
+  local p, old = frame.points[i], frame.original
+  if p.x ~= old.x or p.y ~= old.y then
+    table.insert(frame.undoStack, {index = i, old = old})
+    frame.undo:Show()
+  end
+  frame.original = nil
+  frame.nextDraw = nil
+  R.DrawCoverage(frame)
+end
+
+local function MouseDown(frame, button)
+  if not frame.undoStack or frame.map.dragPoint then return end
+  local map, points = frame.map, frame.points
+  local x, y = H.RouteCursor(map)
+  local insert = button == "LeftButton" and IsShiftKeyDown()
+  local i = Hit(frame, x, y, insert)
+  if not i then return end
+  local p = points[i]
+  if insert then
+    table.insert(frame.undoStack, {index = i, inserted = true})
+    table.insert(points, i, {map = p.map, x = x / map:GetWidth(), y = y / map:GetHeight()})
+  elseif button == "RightButton" then
+    if #points <= 2 then frame.summary:SetText("Keep at least two points."); return end
+    local following = points[i + 1]
+    table.insert(frame.undoStack, {index = i, removed = p, following = following})
+    -- Removing the first point of a recorded segment must not bridge a loading screen.
+    if following and (p.gap or i == 1) then
+      points[i + 1] = {x = following.x, y = following.y, map = following.map, gap = i > 1 or nil}
+    end
+    table.remove(points, i)
+  elseif button == "LeftButton" then
+    map.dragPoint, frame.original = i, p
+    frame.lastX, frame.lastY = x, y
+    frame.dx, frame.dy = p.x * map:GetWidth() - x, p.y * map:GetHeight() - y
+    points[i] = {x = p.x, y = p.y, map = p.map, gap = p.gap}
+    frame:SetScript("OnUpdate", Drag)
+    return
+  else return end
+  Draw(frame)
+end
+
+local function Undo(frame)
+  local change = table.remove(frame.undoStack)
+  local i = change.index
+  if change.points or change.settingsOnly then
+    frame.points, frame.mode, frame.radius = change.points or frame.points, change.mode, change.radius
+    frame.planning.settings:Set(change.mode, change.radius)
+  elseif change.inserted then table.remove(frame.points, i)
+  elseif change.removed then
+    table.insert(frame.points, i, change.removed)
+    if change.following then frame.points[i + 1] = change.following end
+  else frame.points[i] = change.old end
+  Draw(frame)
+end
+
+local function Edit(frame, editing)
+  frame.points, frame.undoStack = frame.route.points, nil
+  frame.mode, frame.radius = frame.route.mode, frame.route.radius
+  if editing then
+    -- The array is private. Only moved points need copies.
+    frame.points, frame.undoStack = {}, {}
+    for i, p in ipairs(frame.route.points) do frame.points[i] = p end
+  end
+  if not editing then R.ResetPlanning(frame) end
+  frame.edit:SetShown(not editing)
+  frame.save:SetShown(editing)
+  frame.cancel:SetShown(editing)
+  frame.hint:SetText(editing and "Drag a point to move it. Shift-click a line to add. Right-click a point to remove."
+    or (frame.route.spawns and "Yellow: waypoints. Green: covered. Red: missed. Recalculate to change the path."
+      or "Scroll to zoom. Drag the map to pan."))
+  Draw(frame)
+end
+
+local function CreatePreview()
+  local frame = H.UI.Dialog(546, 478)
+  frame:SetFrameLevel(500)
+  frame.title = H.Label(frame, "GameFontNormalLarge", "TOPLEFT", 18, -15)
+  H.UI.Window(frame)
+  frame.title:SetWidth(456)
+  frame.title:SetJustifyH("LEFT")
+  frame.title:SetWordWrap(false)
+  frame.summary = H.Label(frame, "GameFontNormal", "TOPLEFT", 18, -399)
+  frame.hint = H.Label(frame, "GameFontHighlightSmall", "TOPLEFT", 18, -419)
+  frame.hint:SetTextColor(0.8, 0.84, 0.85)
+  H.UI.Button(frame, "Close", -18, 58, function() frame:Hide() end, -11)
+  frame.map = H.CreateRouteMap(frame)
+  frame.map.view:SetPoint("TOPLEFT", 18, -48)
+  frame.lines, frame.dots, frame.incoming = {}, {}, {}
+  frame.redraw = function() Draw(frame) end
+  R.CreatePlanning(frame, function() Edit(frame, true) end)
+  frame.map.finishDrag = function() FinishDrag(frame) end
+  frame.map.view:SetScript("OnMouseDown", function(_, button) MouseDown(frame, button) end)
+  frame.map.view:SetScript("OnMouseUp", frame.map.finishDrag)
+  frame.edit = H.UI.Button(frame, "Edit points", -414, 114, function() Edit(frame, true) end, -440, "primary")
+  frame.undo = H.UI.Button(frame, "Undo", -452, 76, function() Undo(frame) end, -440)
+  frame.cancel = H.UI.Button(frame, "Cancel", -364, 80, function() Edit(frame, false) end, -440)
+  frame.save = H.UI.Button(frame, "Save points", -239, 117, function()
+    local route = frame.route
+    if route.spawns then
+      local mode, radius = frame.planning.settings:Get()
+      if mode ~= frame.mode or radius ~= (frame.radius or 0) then
+        frame.planning.note:SetText("Recalculate to apply changed settings, or cancel to keep the saved route.")
+        return
+      end
+      route.mode, route.radius = mode, radius
+    end
+    route.points = frame.points
+    route.closed = not route.recorded and #route.points > 2
+    Edit(frame, false)
+    if route.id then
+      route.revision, route.tag = (route.revision or 1) + 1, nil
+      H.Storage.Optimize()
+      R.Changed()
+    end
+    if frame.onSave then frame.onSave(route) end
+  end, -440, "primary")
+  frame:SetScript("OnHide", function()
+    frame:SetScript("OnUpdate", nil)
+    frame.route, frame.points, frame.undoStack, frame.original, frame.map.dragPoint = nil, nil, nil, nil, nil
+    frame.onSave = nil
+    frame.planning.settings.radius:ClearFocus()
+    H.HideCorridor(frame.map)
+    H.ResetRouteMap(frame.map)
+  end)
+  return frame
+end
+
+function R.Preview(route, editing, onSave)
+  if not preview then preview = CreatePreview() end
+  if preview:IsShown() then preview:Hide() end
+  preview.title:SetText(route.name)
+  preview.route, preview.onSave = route, onSave
+  preview.summary:SetTextColor(unpack(H.themes[H.settings().theme].accent))
+  if editing then R.ResetPlanning(preview) end
+  preview:Show()
+  Edit(preview, editing or false)
+  return preview
+end
+
+function R.ClosePreview()
+  if preview then preview:Hide() end
+end

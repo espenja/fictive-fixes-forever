@@ -1,0 +1,153 @@
+-- Combine older observations without mixing different exposure or tracking conditions.
+local _, addonTable = ...
+local H = addonTable.Harvest
+local S, I = H.Storage, H.Insights
+local floor, max, min = math.floor, math.max, math.min
+
+-- The scheduler only needs the oldest remaining detail in each tier. A shared
+-- bucket must keep its detail until both retention periods have passed.
+local function Due(at, tier, before, pending)
+  if not at then return false end
+  if at < before[tier] then return true end
+  if not pending[tier] or at < pending[tier] then pending[tier] = at end
+  return false
+end
+
+local function ObservationKey(b, before, pending)
+  if not b.date or not b.hour then return end
+  local active = b.active or b.attempts or b.deaths
+  local tier = b.watched and (active and "shared" or "encounters") or "activity"
+  if not Due(b.at, tier, before, pending) then return end
+  local cell = -1
+  if b.x and b.y then cell = min(23, floor(b.x * 24)) + min(15, floor(b.y * 16)) * 24 end
+  return ("%d:%d:%d:%d:%d:%d:%d:%q%q%q"):format(b.date, b.day or 0, b.hour, b.map or -1,
+    cell, b.watched and (b.watched > 0 and 2 or 1) or 0, b.active and 1 or 0,
+    b.zone or "", b.sub or "", b.route or "")
+end
+
+-- The impact map compares buckets to a mean that changes with the selected
+-- sessions. Only buckets with encounters can ever fall above that mean.
+local function AppendImpact(samples, b)
+  if b.impact then
+    for _, v in ipairs(b.impact) do samples[#samples + 1] = v end
+  elseif b.encounters and b.encounters > 0 then
+    local n = #samples
+    samples[n + 1], samples[n + 2], samples[n + 3] = b.watched, b.encounters, b.nodes
+  end
+end
+
+local function MergeImpact(a, b)
+  if not a.map or not a.x or not a.y or not a.watched or a.watched <= 0 then return end
+  if not a.impact and not b.impact and (a.encounters or 0) * b.watched == (b.encounters or 0) * a.watched then return end
+  if not a.impact then
+    local samples = {}
+    AppendImpact(samples, a)
+    a.impact = samples
+  end
+  AppendImpact(a.impact, b)
+end
+
+local totals = {
+  seconds = true, nodes = true, visits = true, misses = true,
+  active = true, moving = true, mounted = true, yards = true, dry = true, combat = true,
+  attempts = true, failed = true, deaths = true, watched = true, visibleSeconds = true,
+  encounters = true, friendly = true, hostile = true, repeatPlayers = true,
+  gatherers = true, quietNodes = true,
+}
+
+local function MergeObservation(a, b)
+  MergeImpact(a, b)
+  for key, value in pairs(b) do
+    if totals[key] then a[key] = (a[key] or 0) + value end
+  end
+  if b.value then a.value = 0.0 + (a.value or 0) + b.value end
+  if b.peak then a.peak = max(a.peak or 0, b.peak) end
+  if b.missing then a.missing = true end
+  if b.herbs then
+    a.herbs, a.herbValues = a.herbs or {}, a.herbValues or {}
+    for id, count in pairs(b.herbs) do
+      local previous, saved = a.herbs[id], b.herbValues and b.herbValues[id]
+      a.herbs[id] = (previous or 0) + count
+      if not saved or previous and not a.herbValues[id] then
+        a.herbValues[id], a.missing = false, true
+      else a.herbValues[id] = 0.0 + (a.herbValues[id] or 0) + saved end
+    end
+  end
+  return a
+end
+
+local function SiteKey(pass, before, pending)
+  if pass.visits or Due(pass.at, "sites", before, pending) then return I.SiteKey(pass) end
+end
+
+local function MergeSite(a, b)
+  -- Keep runs in order at each location. A different herb or route in the
+  -- middle counts toward the gap between gathers only if the filter includes it.
+  if a.id ~= b.id or a.day ~= b.day or a.hour ~= b.hour or a.route ~= b.route
+    or a.zone ~= b.zone or a.sub ~= b.sub then return end
+  if not a.visits then
+    local s = {at = a.at, map = a.map, x = a.x, y = a.y, id = a.id,
+      day = a.day, hour = a.hour, zone = a.zone, sub = a.sub, route = a.route}
+    I.AddPass(s, a)
+    a = s
+  end
+  I.AddPass(a, b)
+  return a
+end
+
+local function PriceKey(q, before, pending)
+  if not q.date or not q.prices then return end
+  local changed = not q.samples
+  if changed then
+    if not Due(q.at, "prices", before, pending) then return end
+    q.hour, q.samples = nil, {}
+    for id in pairs(q.prices) do q.samples[id] = 1 end
+  end
+  return ("%d:%q%q%q"):format(q.date, q.zone or "", q.sub or "", q.route or ""), changed
+end
+
+local function MergePrice(a, b)
+  for id, price in pairs(b.prices) do
+    local n, count = a.samples[id] or 0, b.samples[id]
+    local old = a.prices[id] or 0
+    a.samples[id] = n + count
+    a.prices[id] = old + (price - old) * (count / (n + count))
+  end
+  return a
+end
+
+-- Reuse the working copy and keep the first occurrence of each group in place.
+local function Fold(rows, keyFor, merge, before, pending)
+  if not rows or #rows == 0 then return false end
+  local groups, kept, changed = {}, 0, false
+  for _, row in ipairs(rows) do
+    local key, updated = keyFor(row, before, pending)
+    local index = key and groups[key]
+    local merged = index and merge(rows[index], row)
+    if merged then
+      rows[index], changed = merged, true
+    else
+      kept = kept + 1
+      rows[kept] = row
+      if key then groups[key] = kept end
+      if updated then changed = true end
+    end
+  end
+  for i = #rows, kept + 1, -1 do rows[i] = nil end
+  return changed
+end
+
+function S.Rollup(log, now, days, pressure)
+  local function Cutoff(n)
+    if pressure then return math.huge end
+    return n > 0 and now - n * 86400 or -math.huge
+  end
+  local before = {activity = Cutoff(days.activity), encounters = Cutoff(days.encounters),
+    sites = Cutoff(days.sites), prices = Cutoff(days.prices)}
+  before.shared = min(before.activity, before.encounters)
+  local pending = {}
+  local changed = Fold(log.observations, ObservationKey, MergeObservation, before, pending)
+  changed = Fold(log.sites, SiteKey, MergeSite, before, pending) or changed
+  changed = Fold(log.quotes, PriceKey, MergePrice, before, pending) or changed
+  return changed, pending
+end

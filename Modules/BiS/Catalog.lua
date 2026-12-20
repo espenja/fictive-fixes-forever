@@ -1,3 +1,4 @@
+-- Index guide picks by slot and class, and search across guides and phases.
 local _, addonTable = ...
 local highlight = addonTable.BiSHighlight
 local packs, catalogs, classItems = {}, {}, {}
@@ -30,12 +31,46 @@ local function LinkName(link)
   return link:match("|h%[(.-)%]|h")
 end
 
+local WOWTBC_RANK_KEYS = {"wowtbcRank", "realisticRank", "t1Rank"}
 local WOWTBC_SLOTS = {
   head = "Head", neck = "Neck", shoulder = "Shoulders", back = "Back", chest = "Chest",
   wrist = "Wrists", hands = "Hands", waist = "Waist", legs = "Legs", feet = "Feet",
   ["finger 1"] = "Rings", ["finger 2"] = "Rings", ["trinket 1"] = "Trinkets", ["trinket 2"] = "Trinkets",
   ["off hand"] = "Offhands",
 }
+
+local function WoWTBCSlot(pack, position)
+  -- Without a shared weapon slot, each item's handedness decides its slot.
+  if position == "weapon" or position == "main hand" then return pack.weaponSlot end
+  if position == "ranged" then return pack.rangedSlot or "Ranged" end
+  local label = WOWTBC_SLOTS[position]
+  if not label then error("Unknown WoWTBC.gg placement: " .. position) end
+  return label
+end
+
+local function AddWoWTBCSource(entry, info)
+  local source, sourceType = info[2], info[3]
+  if source == "" then source = nil end
+  if sourceType == "" then sourceType = nil end
+  local requirement = info.requirement and ("\nRequires " .. info.requirement .. ".") or ""
+  local typeLabel = sourceType and ("  ·  " .. sourceType) or ""
+  entry.wowtbcSource = (source or "Source not listed") .. typeLabel .. requirement
+
+  -- Keep the guide's own route or Wowhead source when available.
+  if entry.acquisition then return end
+  local instructions = source
+  if not instructions then
+    instructions = sourceType
+      and ("WoWTBC.gg lists this as " .. sourceType .. " but does not name the specific source.")
+      or "WoWTBC.gg does not list an acquisition source for this item."
+  end
+  local detailKind = sourceType and sourceType:match("^Quest") and "quest" or "key"
+  entry.acquisition = {
+    title = sourceType or (source and "Acquisition" or "Source not listed"),
+    instructions = instructions .. requirement,
+    detail = highlight(detailKind, instructions) .. requirement,
+  }
+end
 
 local function BuildCatalog(pack, preRaid)
   local data, wowtbc
@@ -114,18 +149,13 @@ local function BuildCatalog(pack, preRaid)
   end
 
   if wowtbc then
-    for mode = 1, 3 do
+    for mode, rankKey in ipairs(WOWTBC_RANK_KEYS) do
       local list = wowtbc.lists[mode]
-      local rankKey = mode == 1 and "wowtbcRank" or mode == 2 and "realisticRank" or "t1Rank"
       if list then guideViews[rankKey] = true end
       for _, placement in ipairs(list or {}) do
         local position = placement[1]
         local lane = position:sub(-2) == " 2" and 2 or 1
-        local label = position == "ranged" and (pack.rangedSlot or "Ranged") or WOWTBC_SLOTS[position]
-        if position == "weapon" or position == "main hand" then label = pack.weaponSlot end
-        if not label and position ~= "weapon" and position ~= "main hand" then
-          error("Unknown WoWTBC.gg placement: " .. position)
-        end
+        local label = WoWTBCSlot(pack, position)
         for index = 2, #placement do
           local id = placement[index]
           local info = wowtbc.items[id]
@@ -138,7 +168,12 @@ local function BuildCatalog(pack, preRaid)
           local order = entry.order[rankKey]
           if not order then order = {}; entry.order[rankKey] = order end
           order[lane] = index - 1
-          if index == 2 or not entry[rankKey] then entry[rankKey] = index == 2 and "BiS" or "Alternative" end
+          -- A first pick in either ring or trinket slot wins over an alternative.
+          if index == 2 then
+            entry[rankKey] = "BiS"
+          elseif not entry[rankKey] then
+            entry[rankKey] = "Alternative"
+          end
         end
       end
     end
@@ -172,26 +207,7 @@ local function BuildCatalog(pack, preRaid)
       local source = entry.wowheadSource
       entry.acquisition = {title = "Wowhead source", instructions = source, detail = highlight("key", source)}
     end
-    local info = entry.wowtbc
-    if info then
-      local source = info[2] and info[2] ~= "" and info[2] or nil
-      local sourceType = info[3] and info[3] ~= "" and info[3] or nil
-      local requirement = info.requirement and ("\nRequires " .. info.requirement .. ".") or ""
-      local missingSource = sourceType
-        and ("WoWTBC.gg lists this as " .. sourceType .. " but does not name the specific source.")
-        or "WoWTBC.gg does not list an acquisition source for this item."
-      entry.wowtbcSource = source and (source .. (sourceType and ("  ·  " .. sourceType) or "") .. requirement)
-        or ("Source not listed" .. (sourceType and ("  ·  " .. sourceType) or "") .. requirement)
-      if not entry.acquisition then
-        local instructions = source or missingSource
-        local detailKind = sourceType and sourceType:match("^Quest") and "quest" or "key"
-        entry.acquisition = {
-          title = sourceType or (source and "Acquisition" or "Source not listed"),
-          instructions = instructions .. requirement,
-          detail = highlight(detailKind, source or missingSource) .. requirement,
-        }
-      end
-    end
+    if entry.wowtbc then AddWoWTBCSource(entry, entry.wowtbc) end
   end
   for _, slot in ipairs(slots) do
     slot.byItem = nil
@@ -200,8 +216,10 @@ local function BuildCatalog(pack, preRaid)
       if entry.wowheadRepeats then
         for _, repeated in ipairs(entry.wowheadRepeats) do
           repeated.wowtbc = entry.wowtbc
-          repeated.wowtbcRank, repeated.realisticRank, repeated.t1Rank = entry.wowtbcRank, entry.realisticRank, entry.t1Rank
-          repeated.order.wowtbcRank, repeated.order.realisticRank, repeated.order.t1Rank = entry.order.wowtbcRank, entry.order.realisticRank, entry.order.t1Rank
+          for _, key in ipairs(WOWTBC_RANK_KEYS) do
+            repeated[key] = entry[key]
+            repeated.order[key] = entry.order[key]
+          end
           CompleteEntry(repeated)
         end
       end
@@ -271,21 +289,21 @@ local function GetClassItemSpecs(classToken, id, link)
   local entries = GetClassEntries(classToken, id)
   if not entries then return false end
   if entries.fixedSpecs then return entries.fixedSpecs end
-  local specs, seen, hasSuffix = {}, {}, false
+  local specs, seen, hasSuffix, name
   for _, entry in ipairs(entries) do
-    local matches = not entry.suffix
-    if entry.suffix then
+    if entry.suffix and not hasSuffix then
       hasSuffix = true
-      matches = link and HasSuffix(LinkName(link), entry.suffix)
+      name = link and LinkName(link)
     end
-    if matches and not seen[entry.spec] then
+    if (not entry.suffix or HasSuffix(name, entry.suffix)) and not (seen and seen[entry.spec]) then
+      if not specs then specs, seen = {}, {} end
       seen[entry.spec] = true
       specs[#specs + 1] = entry.spec
     end
   end
   -- Bag updates can reuse this list only when every guide accepts any roll.
   if not hasSuffix then entries.fixedSpecs = specs end
-  if #specs > 0 then return specs end
+  if specs then return specs end
   if not link then return nil end
   return false
 end
@@ -373,7 +391,19 @@ local function FindItems(query, results, sourceLabels)
   local name = not id and Normalize(query)
   local sourceQuery = name and name ~= "" and (aliases[name] or (#name >= 3 and name:find("%a") and name))
   local function Search(catalog)
-    if id and not catalog.items[id] then return end
+    if id then
+      local entry = catalog.items[id]
+      if not entry then return end
+      -- Journal refreshes look up every recent link. Only multi-slot or multi-roll
+      -- items need a scan to preserve the guide's display order.
+      if not entry.nextItemPick then
+        if (not linkID or not entry.suffix or HasSuffix(linkName, entry.suffix))
+            and (not catalog.preRaid or not HasPreRaidPick(catalog.preRaid, entry)) then
+          results[#results + 1] = entry
+        end
+        return
+      end
+    end
     for _, slot in ipairs(catalog.slots) do
       for _, entry in ipairs(slot.all) do
         local matches, source

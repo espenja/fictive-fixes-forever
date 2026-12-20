@@ -1,3 +1,4 @@
+-- Track item preferences and ownership, and compare equipped gear with guide ranks.
 local _, addonTable = ...
 local Addon, BiS = addonTable.Addon, addonTable.BiS
 local Module = Addon:GetModule("BiS")
@@ -29,9 +30,11 @@ local function Toggle(entry, value)
     local offset = Module.scroll:GetValue()
     Module:ShowSlot(Module.selected)
     Module.scroll:SetValue(offset)
+  else
+    -- ShowSlot already refreshes the details and journal when the guide is open.
+    Module:UpdateDetailActions()
+    Module:RefreshJournal()
   end
-  Module:UpdateDetailActions()
-  Module:RefreshJournal()
 end
 
 function Module:ToggleWanted(entry) Toggle(entry, "want") end
@@ -82,12 +85,19 @@ local function Equipped(slot, lane)
 end
 BiS.Equipped = Equipped
 
-function Module:IsOwned(entry, card)
+local function EquippedLink(entry, card)
   local id = entry.item[1]
   for lane = 1, #slots[entry.slot] do
     local link, equipped = Equipped(entry.slot, lane)
-    if id == equipped and Catalog.MatchesItemRoll(card or entry, link) then return "Equipped", link end
+    if id == equipped and Catalog.MatchesItemRoll(card or entry, link) then return link end
   end
+end
+BiS.EquippedLink = EquippedLink
+
+function Module:IsOwned(entry, card)
+  local equipped = EquippedLink(entry, card)
+  if equipped then return "Equipped", equipped end
+  local id = entry.item[1]
   if not self.ownedItems then self.ownedItems = ReadInventory() end
   local copies = self.ownedItems[id]
   if copies then
@@ -113,15 +123,15 @@ local function FindWorn(catalog, slot, lane)
   local link, id = Equipped(slot, lane)
   local pick = catalog.items[id]
   while pick do
-    if pick.slot == slot and Catalog.MatchesItemRoll(pick, link) then return pick end
+    if pick.slot == slot and Catalog.MatchesItemRoll(pick, link) then return pick, link end
     pick = pick.nextItemPick
   end
+  return nil, link
 end
 
-local function Compare(entry, key, lane)
+local function Compare(entry, key, lane, worn)
   local target = Position(entry, key, lane)
   if not target then return end
-  local worn = FindWorn(entry.catalog, entry.slot, lane)
   local current = worn and Position(worn, key, lane)
   if not current then return "Unranked gear → #" .. target end
   if worn.item[1] == entry.item[1] then return "Equipped · #" .. current end
@@ -133,9 +143,10 @@ end
 function Module:Comparison(entry)
   local lane = Catalog.SPLIT_SLOTS[entry.slot] and self.placement or 1
   local key = self.guideView
+  local worn = FindWorn(entry.catalog, entry.slot, lane)
   for _, guide in ipairs(Catalog.GUIDE_BADGES) do
     if not key or key == "all" or not entry.order[key] or key == guide.key then
-      local text = Compare(entry, guide.key, lane)
+      local text = Compare(entry, guide.key, lane, worn)
       if text then return (guide.short or guide.name) .. ": " .. text end
     end
   end
@@ -145,10 +156,10 @@ end
 function Module:ComparisonDetails(entry)
   local lines = {"|cffffc270Guide order vs. equipped|r"}
   for lane = 1, #slots[entry.slot] do
-    local link = Equipped(entry.slot, lane)
+    local worn, link = FindWorn(entry.catalog, entry.slot, lane)
     lines[#lines + 1] = link or "Nothing equipped in this slot"
     for _, guide in ipairs(Catalog.GUIDE_BADGES) do
-      local text = Compare(entry, guide.key, lane)
+      local text = Compare(entry, guide.key, lane, worn)
       if text then lines[#lines + 1] = (guide.short or guide.name) .. ": " .. text end
     end
   end
@@ -189,10 +200,10 @@ function Module:Progress(catalog)
   local usingStaff = Equipped("2H Weapons", 1) ~= nil
   for _, slot in ipairs(catalog.slots) do
     local label = slot.label
-    local complete = self:SlotRank(catalog, label) == 1
     -- A two-hander replaces both one-handed weapon slots.
     if not ((usingStaff and (label == "1H Weapons" or label == "Offhands"))
       or (not usingStaff and label == "2H Weapons")) then
+      local complete = self:SlotRank(catalog, label) == 1
       bySlot[label] = complete
       total = total + 1
       if complete then completed = completed + 1 end

@@ -1,3 +1,4 @@
+-- Guard NPC quest rewards until Well Rested is active or the player unlocks this quest.
 local _, addonTable = ...
 local Addon = addonTable.Addon
 local Module = Addon:NewModule("WellRestedQuestGuard")
@@ -19,12 +20,14 @@ end
 
 local function ShouldBlockTurnIn()
   if Module.reachedXPLevelCap or UnitLevel("player") >= XP_LEVEL_CAP then return false end
+  -- The quest ID records the pending hold too. Only a finished hold grants access.
   if Module.overrideQuestID and not Module.shiftTimer and Module.overrideQuestID == GetOpenNPCQuestID() then
     return false
   end
-  -- Treat an unavailable aura (including in combat) as not confirmed.
-  return UnitExists("npc") and ((Module.shouldAurasBeSecret and Module.shouldAurasBeSecret())
-    or not C_UnitAuras.GetPlayerAuraBySpellID(WELL_RESTED))
+  if not UnitExists("npc") then return false end
+  -- Don't read restricted auras. Only a confirmed buff allows the turn-in.
+  if Module.shouldAurasBeSecret and Module.shouldAurasBeSecret() then return true end
+  return not C_UnitAuras.GetPlayerAuraBySpellID(WELL_RESTED)
 end
 
 local function CreateWarningFrame()
@@ -135,6 +138,29 @@ function Module:OnQuestTurnedIn(_, questID)
   end
 end
 
+local questButtonEvents = {
+  QUEST_PROGRESS = true,
+  QUEST_COMPLETE = true,
+  QUEST_ITEM_UPDATE = true,
+  QUEST_FINISHED = true,
+  QUEST_GREETING = true,
+  QUEST_DETAIL = true,
+}
+
+local function HookQuestFrame(self)
+  if self.hooked then return end
+  -- Run after Blizzard updates button eligibility, regardless of event registration order.
+  QuestFrame:HookScript("OnEvent", function(_, event)
+    if self.rewardGuard and questButtonEvents[event] then
+      self:UpdateButtons()
+    end
+  end)
+  QuestFrame:HookScript("OnHide", function()
+    if self.rewardGuard then self:UpdateButtons() end
+  end)
+  self.hooked = true
+end
+
 function Module:OnEnable()
   if not WOW_PROJECT_CAMELOT or WOW_PROJECT_ID ~= WOW_PROJECT_CAMELOT
     or not (C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID and QuestFrame and GetQuestReward) then
@@ -157,20 +183,7 @@ function Module:OnEnable()
   self.rewardGuard = GuardedGetQuestReward
   _G.GetQuestReward = GuardedGetQuestReward
 
-  if not self.hooked then
-    -- Run after Blizzard updates button eligibility, regardless of event registration order.
-    QuestFrame:HookScript("OnEvent", function(_, event)
-      if self.rewardGuard and (event == "QUEST_PROGRESS" or event == "QUEST_COMPLETE"
-        or event == "QUEST_ITEM_UPDATE" or event == "QUEST_FINISHED"
-        or event == "QUEST_GREETING" or event == "QUEST_DETAIL") then
-        self:UpdateButtons()
-      end
-    end)
-    QuestFrame:HookScript("OnHide", function()
-      if self.rewardGuard then self:UpdateButtons() end
-    end)
-    self.hooked = true
-  end
+  HookQuestFrame(self)
 
   self.shouldAurasBeSecret = C_Secrets and C_Secrets.ShouldAurasBeSecret
   if self.shouldAurasBeSecret then
@@ -187,6 +200,7 @@ end
 
 function Module:OnDisable()
   if not self.rewardGuard then return end
+  -- A later wrapper may still call ours. Leave it in place and deactivate ours below.
   if GetQuestReward == self.rewardGuard then
     _G.GetQuestReward = self.originalGetQuestReward
   end

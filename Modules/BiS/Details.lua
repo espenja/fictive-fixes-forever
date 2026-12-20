@@ -1,3 +1,4 @@
+-- Show acquisition instructions and equipment comparisons in the dockable detail panel.
 local _, addonTable = ...
 local Addon = addonTable.Addon
 local Module = Addon:GetModule("BiS")
@@ -190,15 +191,9 @@ function Module:UpdateDetailActions()
   LayoutRoute(details, details.scroll:GetValue())
 end
 
-function Module:ShowDetails(card)
-  local window = self.window
-  if not self.details then self.details = BuildDetails(self) end
-  local details = self.details
-  local item = card.item
+local function Instructions(card, searching)
   local entry = card.entry
-  self:RememberViewed(entry)
-  local acquisition = entry.acquisition
-  local instructions = acquisition.detail
+  local instructions = entry.acquisition.detail
   local price = entry.price
   if price then instructions = instructions .. "\n\nCost: " .. highlight("key", price .. " Undermine Reals") end
   if entry.companion then instructions = instructions .. "\n\nPair with " .. highlight("item", entry.companion[2]) .. "." end
@@ -223,28 +218,35 @@ function Module:ShowDetails(card)
   if entry.wowheadSource and entry.wowtbc then
     instructions = instructions .. "\n\nWoWTBC.gg source: " .. entry.wowtbcSource
   end
-  if self.searchQuery then
+  if searching then
     instructions = highlight("key", entry.guideName .. " · " .. entry.slot) .. "\n\n" .. instructions
   end
+  local others = {}
+  for _, key in ipairs(BiS.Catalog.packs) do
+    local catalog = BiS.Catalog.GetCatalog(key)
+    local match = catalog.items[card.item[1]]
+    if match and catalog.pack ~= entry.catalog.pack then others[#others + 1] = catalog.name end
+  end
+  if #others > 0 then instructions = instructions .. "\n\nAlso listed for: " .. table.concat(others, ", ") end
+  return instructions
+end
+
+function Module:ShowDetails(card)
+  local window = self.window
+  if not self.details then self.details = BuildDetails(self) end
+  local details = self.details
+  local item, entry = card.item, card.entry
+  self:RememberViewed(entry)
   details.itemID, details.entry = item[1], entry
   local faction = item.faction or entry.item.faction
   details.name:SetText(item[2] .. (faction and (" · " .. faction) or ""))
   if card.name then
     details.name:SetTextColor(card.name:GetTextColor())
   else
-    local quality = select(3, C_Item.GetItemInfo(item[1]))
-    local color = ITEM_QUALITY_COLORS[quality]
-    if color then details.name:SetTextColor(color.r, color.g, color.b) else details.name:SetTextColor(unpack(COLOR.title)) end
+    Widgets.SetItemAppearance(item[1], details.name)
   end
-  details.source:SetText(acquisition.title)
-  local others = {}
-  for _, key in ipairs(BiS.Catalog.packs) do
-    local catalog = BiS.Catalog.GetCatalog(key)
-    local match = catalog.items[item[1]]
-    if match and catalog.pack ~= entry.catalog.pack then others[#others + 1] = catalog.name end
-  end
-  if #others > 0 then instructions = instructions .. "\n\nAlso listed for: " .. table.concat(others, ", ") end
-  details.itemURL, details.instructions, details.comparing = self.url:GetText(), instructions, false
+  details.source:SetText(entry.acquisition.title)
+  details.itemURL, details.instructions, details.comparing = self.url:GetText(), Instructions(card, self.searchQuery), false
   if not details.detached then PlaceDetails(window, details) end
   details:Show()
   self:UpdateDetailActions()

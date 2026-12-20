@@ -1,9 +1,18 @@
+-- Choose the tracked guide and manage BiS events, commands and badge settings.
 local _, addonTable = ...
 local Addon = addonTable.Addon
 local Catalog = addonTable.BiS.Catalog
 local packs, GetCatalog = Catalog.packs, Catalog.GetCatalog
 local DEFAULT_GUIDES = {DRUID = "druid-balance", PALADIN = "paladin-retribution"}
 local PROFILE_EVENTS = {"OnProfileChanged", "OnProfileCopied", "OnProfileReset"}
+local EVENTS = {
+  PLAYER_EQUIPMENT_CHANGED = "RefreshEquipped",
+  GET_ITEM_INFO_RECEIVED = "OnItemInfo",
+  MERCHANT_SHOW = "OnMerchantChanged",
+  MERCHANT_CLOSED = "OnMerchantChanged",
+  BAG_UPDATE_DELAYED = "OnBagsChanged",
+  BANKFRAME_CLOSED = "OnBagsChanged",
+}
 
 local Module = Addon:NewModule("BiS")
 Module.displayName = "Best in Slot"
@@ -62,12 +71,7 @@ function Module:OnEnable()
       Addon:Print("BiS test tags off.")
     end
   end)
-  self:RegisterEvent("PLAYER_EQUIPMENT_CHANGED", "RefreshEquipped")
-  self:RegisterEvent("GET_ITEM_INFO_RECEIVED", "OnItemInfo")
-  self:RegisterEvent("MERCHANT_SHOW", "OnMerchantChanged")
-  self:RegisterEvent("MERCHANT_CLOSED", "OnMerchantChanged")
-  self:RegisterEvent("BAG_UPDATE_DELAYED", "OnBagsChanged")
-  self:RegisterEvent("BANKFRAME_CLOSED", "OnBagsChanged")
+  for event, handler in pairs(EVENTS) do self:RegisterEvent(event, handler) end
 end
 
 function Module:OnDisable()
@@ -75,7 +79,8 @@ function Module:OnDisable()
   for _, event in ipairs(PROFILE_EVENTS) do Addon.db.UnregisterCallback(self, event) end
   self.active, self.showBadges, self.previewBadges = nil, nil, nil
   self.merchantOpen = nil
-  self.pendingQuestNotices = nil
+  for event in pairs(EVENTS) do self:UnregisterEvent(event) end
+  self:UnregisterEvent("ADDON_LOADED")
   self:DisableAlerts()
   self:DisableQuickSearch()
   self:DisableJournal()

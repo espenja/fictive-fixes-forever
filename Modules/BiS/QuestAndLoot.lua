@@ -1,11 +1,12 @@
+-- Match quest rewards, mark quest titles and pair loot messages with quest events.
 local _, addonTable = ...
 local Addon = addonTable.Addon
 local Module = Addon:GetModule("BiS")
 local BiS = addonTable.BiS
 local Catalog = BiS.Catalog
 local MatchClassItem = Catalog.MatchClassItem
-local CreateBadge, SetBadgeLabel, SetItemBadge, SetSpecBadgeIcons, SetBadgeShown =
-  BiS.Widgets.CreateBadge, BiS.Widgets.SetBadgeLabel, BiS.Widgets.SetItemBadge, BiS.Widgets.SetSpecBadgeIcons, BiS.Widgets.SetBadgeShown
+local CreateBadge, SetBadgeLabel = BiS.Widgets.CreateBadge, BiS.Widgets.SetBadgeLabel
+local StyleItemBadge, SetBadgeShown = BiS.Widgets.StyleItemBadge, BiS.Widgets.SetBadgeShown
 
 local function QuestRewardSpecs(classToken, button, questLog, position)
   if not button:IsShown() or button.objectType ~= "item" then return false end
@@ -49,9 +50,7 @@ local function RefreshQuestRewardTags(module)
         tags[button] = tag
       end
       local iconWidth, iconHeight = button.Icon:GetSize()
-      SetItemBadge(tag, button, module.playerClass, Addon.db.profile.bisBadgeStyle,
-        iconWidth * 0.9, iconHeight * 0.45)
-      SetSpecBadgeIcons(tag, button, specs, Addon.db.profile.bisSpecIconPlacement, Addon.db.profile.bisSpecIconSize)
+      StyleItemBadge(tag, button, module.playerClass, specs, iconWidth * 0.9, iconHeight * 0.45)
     end
     if tag then SetBadgeShown(tag, specs) end
   end
@@ -70,34 +69,33 @@ local function AttachQuestRewardTags(module)
   RefreshQuestRewardTags(module)
 end
 
+-- A missing ID or roll is still pending. Only a definite miss can be cached as false.
+local function MatchReward(module, questID, forAlert, id, kind, index)
+  if not id then return nil end
+  local link = GetQuestLogItemLink(kind, index, questID)
+  if not forAlert then return MatchClassItem(module.playerClass, id, link) end
+  local matches, waiting = module:AlertMatches(link, id)
+  if matches then return matches, link end
+  if not waiting then return false end
+end
+
 local function FindGuideQuestReward(module, questID, forAlert)
   if not HaveQuestData(questID) then return nil end
   local itemIndex, pending = 0, false
-  local function AddReward(id, kind, index)
-    if not id then pending = true; return end
-    local link = GetQuestLogItemLink(kind, index, questID)
-    if forAlert then
-      local matches, waiting = module:AlertMatches(link, id)
-      if matches then return matches, link end
-      pending = pending or waiting
-    else
-      local entry = MatchClassItem(module.playerClass, id, link)
-      if entry then return entry end
-      pending = pending or entry == nil
-    end
-  end
   for index = 1, GetNumQuestLogChoices(questID, true) do
     if GetQuestLogChoiceInfoLootType(index, questID) == 0 then
       itemIndex = itemIndex + 1
       local id = select(6, GetQuestLogChoiceInfo(index, questID))
-      local entry, link = AddReward(id, "choice", itemIndex)
+      local entry, link = MatchReward(module, questID, forAlert, id, "choice", itemIndex)
       if entry then return entry, link end
+      pending = pending or entry == nil
     end
   end
   for index = 1, GetNumQuestLogRewards(questID) do
     local id = select(6, GetQuestLogRewardInfo(index, questID))
-    local entry, link = AddReward(id, "reward", index)
+    local entry, link = MatchReward(module, questID, forAlert, id, "reward", index)
     if entry then return entry, link end
+    pending = pending or entry == nil
   end
   if not pending then return false end
 end
@@ -210,6 +208,7 @@ local function AttachQuestieTitleBadges(module)
   local combatQueue = QuestieLoader:ImportModule("QuestieCombatQueue")
   local redrawQueued
   module.refreshQuestieTitles = function()
+    if redrawQueued then return end
     local needsRedraw
     lines.ForEachQuestTitleLine(function(line)
       if needsRedraw or not line.Quest or not line.Quest.Id then return end
@@ -224,7 +223,7 @@ local function AttachQuestieTitleBadges(module)
       end
       needsRedraw = currentPrefix ~= expected
     end)
-    if not needsRedraw or redrawQueued then return end
+    if not needsRedraw then return end
     if InCombatLockdown() then
       redrawQueued = combatQueue:Queue(function()
         redrawQueued = nil
@@ -239,7 +238,8 @@ end
 local function AttachQuestTitleTags(module)
   if not module.questTitleTags then
     module.questTitleTags, module.questTitleMatches = {}, {}
-    local function Refresh() RefreshQuestTitleTags(module) end
+    -- Secure hooks stay installed after the module is disabled.
+    local function Refresh() if module.showBadges then RefreshQuestTitleTags(module) end end
     hooksecurefunc("QuestLogQuests_Update", Refresh)
     hooksecurefunc(QuestObjectiveTracker, "EndLayout", Refresh)
     AttachQuestieTitleBadges(module)
@@ -363,11 +363,13 @@ function Module:OnLinkedItem(_, text)
 end
 
 function Module:OnQuestTitleDataChanged()
-  if self.questTitleRefreshPending then return end
-  self.questTitleRefreshPending = true
+  local quests = self.pendingQuestNotices
+  if self.questTitleRefreshPending or not quests or (not self.showBadges and not next(quests)) then return end
+  -- A disable and re-enable can replace the queue before the next frame.
+  self.questTitleRefreshPending = quests
   C_Timer.After(0, function()
+    if self.questTitleRefreshPending ~= quests then return end
     self.questTitleRefreshPending = nil
-    if not self.pendingQuestNotices then return end
     NotifyAcceptedQuests(self)
     if not self.showBadges then return end
     wipe(self.questTitleMatches)

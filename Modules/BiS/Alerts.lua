@@ -1,3 +1,4 @@
+-- Filter guide matches and manage loot alerts, roll badges and their timers.
 local _, addonTable = ...
 local Addon = addonTable.Addon
 local Module = Addon:GetModule("BiS")
@@ -146,9 +147,13 @@ local function HideTooltip(card)
   if GameTooltip:IsOwned(card) then GameTooltip:Hide() end
 end
 
-local function Dismiss(card)
+local function StopCountdown(card)
   if card.timer then card.timer:Cancel(); card.timer = nil end
   card:SetScript("OnUpdate", nil)
+end
+
+local function ReleaseCard(card)
+  StopCountdown(card)
   HideTooltip(card)
   card:Hide()
   card.entry, card.matches, card.link, card.message = nil, nil, nil, nil
@@ -156,6 +161,10 @@ local function Dismiss(card)
     if active == card then table.remove(cards, i); break end
   end
   pool[#pool + 1] = card
+end
+
+local function Dismiss(card)
+  ReleaseCard(card)
   LayoutCards()
 end
 
@@ -164,7 +173,11 @@ local function Countdown(card, elapsed)
   if card.remaining > card.nextTick then return end
   card.nextTick = card.remaining - 0.08
   card.bar:SetWidth(math.max(1, (CARD_WIDTH - 4) * card.remaining / card.duration))
-  card.seconds:SetText(math.max(0, math.ceil(card.remaining)) .. "s")
+  local seconds = math.max(0, math.ceil(card.remaining))
+  if seconds ~= card.displayedSeconds then
+    card.displayedSeconds = seconds
+    card.seconds:SetText(seconds .. "s")
+  end
 end
 
 local function SetLifetime(card)
@@ -188,10 +201,7 @@ local function ShowTooltip(card)
   if card.link then GameTooltip:SetHyperlink(card.link) else GameTooltip:SetText(card.message) end
   for _, match in ipairs(card.matches) do
     GameTooltip:AddLine(match.entry.guideName .. ": " .. match.rank, unpack(COLORS[match.priority]))
-    for index = 1, #Catalog.GUIDE_BADGES do
-      local label = match.entry.badgeLabels[index]
-      if label then GameTooltip:AddLine(label, unpack(Catalog.GUIDE_BADGES[index].color)) end
-    end
+    Widgets.AddGuideRanks(GameTooltip, match.entry)
   end
   GameTooltip:AddLine("Click for details. Drag to move. Right-click to dismiss.", 1, 1, 1, true)
   GameTooltip:Show()
@@ -243,8 +253,7 @@ local function CreateCard()
     if mouse == "RightButton" then Dismiss(button) else Module:InspectEntry(button.entry) end
   end)
   card:SetScript("OnDragStart", function(button)
-    if button.timer then button.timer:Cancel(); button.timer = nil end
-    button:SetScript("OnUpdate", nil)
+    StopCountdown(button)
     HideTooltip(button)
     stack:StartMoving()
   end)
@@ -259,12 +268,8 @@ local function CreateCard()
 end
 
 local function UpdateItem(card)
-  local id = card.entry.item[1]
-  local _, link, quality = C_Item.GetItemInfo(id)
+  local link = Widgets.SetItemAppearance(card.entry.item[1], card.title, card.icon)
   card.link = card.link or link
-  local color = quality and ITEM_QUALITY_COLORS[quality]
-  if color then card.title:SetTextColor(color.r, color.g, color.b) else card.title:SetTextColor(unpack(COLOR.title)) end
-  card.icon:SetTexture(select(5, C_Item.GetItemInfoInstant(id)) or 134400)
 end
 
 local function RenderRanks(card, matches)
@@ -294,8 +299,30 @@ local function RenderRanks(card, matches)
   card:SetSize(CARD_WIDTH, 62 + #matches * 20)
 end
 
+local function PlayAlertSound(module, matches)
+  local threshold = module:AlertSetting("sound")
+  if threshold <= 0 then return end
+
+  local priority = matches[1].priority
+  if module:AlertSetting("trackedSound") then
+    local tracked = module.trackedCatalog
+    if not tracked then return end
+    -- Phase and pre-raid picks share a pack, not a catalog.
+    priority = nil
+    for _, match in ipairs(matches) do
+      if match.entry.catalog.pack == tracked.pack then
+        priority = match.priority
+        break
+      end
+    end
+  end
+  if not priority or priority < threshold then return end
+  local sound = priority == 4 and SOUNDKIT.UI_LEGENDARY_LOOT_TOAST or SOUNDKIT.UI_EPICLOOT_TOAST
+  PlaySound(sound, "SFX")
+end
+
 function Module:ShowLootAlert(message, link, matches)
-  if #cards == MAX_CARDS then Dismiss(cards[MAX_CARDS]) end
+  if #cards == MAX_CARDS then ReleaseCard(cards[MAX_CARDS]) end
   local card = table.remove(pool) or CreateCard()
   local first = matches[1]
   card.message, card.link, card.matches = message, link, matches
@@ -314,18 +341,7 @@ function Module:ShowLootAlert(message, link, matches)
   LayoutCards()
   card:Show()
   SetLifetime(card)
-  local threshold = self:AlertSetting("sound")
-  local priority = first.priority
-  if self:AlertSetting("trackedSound") then
-    priority = 0
-    for _, match in ipairs(matches) do
-      if self.trackedCatalog and match.entry.catalog.pack == self.trackedCatalog.pack then priority = match.priority; break end
-    end
-  end
-  if threshold > 0 and priority >= threshold then
-    local sound = priority == 4 and SOUNDKIT.UI_LEGENDARY_LOOT_TOAST or SOUNDKIT.UI_EPICLOOT_TOAST
-    PlaySound(sound, "SFX")
-  end
+  PlayAlertSound(self, matches)
 end
 
 function Module:PreviewAlert()
@@ -343,13 +359,19 @@ local function Duplicate(module, link, status, source)
   end
   local key = status .. link:match("|Hitem:(%d+)") .. ":" .. Catalog.LinkName(link)
   local mark = seen[key]
-  if mark and status == "Linked" then return true end
-  if mark and mark.source ~= source then
-    mark.count = mark.count - 1
-    if mark.count == 0 then seen[key] = nil end
-    return true
+  if not mark then
+    seen[key] = {time = now, source = source, count = 1}
+    return
   end
-  if mark then mark.count = mark.count + 1 else seen[key] = {time = now, source = source, count = 1} end
+  if status == "Linked" then return true end
+  if mark.source == source then
+    mark.count = mark.count + 1
+    return
+  end
+  -- The other source has now reported one of the outstanding drops.
+  mark.count = mark.count - 1
+  if mark.count == 0 then seen[key] = nil end
+  return true
 end
 
 local PREFIX = {Available = "BIS available: ", Received = "BIS loot: ", Awarded = "BIS awarded: ", Linked = "BIS linked: "}
@@ -461,12 +483,14 @@ function Module:RefreshAlertItemInfo(id)
   end
   if self.waitingForLoot then self:OnLootOpened() end
   if next(self.pendingQuestNotices) then self:OnQuestTitleDataChanged() end
+  local resolved
   for rollID, roll in pairs(self.lootRolls) do
     if not roll.link then
       ResolveRoll(self, rollID, roll)
-      if roll.link then RefreshRollBadges() end
+      if roll.link then resolved = true end
     end
   end
+  if resolved then RefreshRollBadges() end
 end
 
 local CHAT_EVENTS = {"SAY", "YELL", "PARTY", "PARTY_LEADER", "RAID", "RAID_LEADER", "RAID_WARNING", "GUILD", "OFFICER",
@@ -479,9 +503,10 @@ function Module:RegisterAlertEvent(event, handler)
 end
 
 local function UpdateChatEvents()
+  local linked = Module:AlertSetting("linked")
   for _, kind in ipairs(CHAT_EVENTS) do
     local event = "CHAT_MSG_" .. kind
-    if Module:AlertSetting("linked") then
+    if linked then
       Module:RegisterAlertEvent(event, "OnLinkedItem")
     elseif Module.alertEvents[event] then
       Module:UnregisterEvent(event)
@@ -510,7 +535,8 @@ end
 function Module:ClearLootNotices()
   self.lootNotices = nil
   if self.alertStack then self.alertStack:StopMovingOrSizing() end
-  while #cards > 0 do Dismiss(cards[#cards]) end
+  while #cards > 0 do ReleaseCard(cards[#cards]) end
+  LayoutCards()
   RefreshRollBadges()
 end
 
@@ -519,7 +545,8 @@ function Module:DisableAlerts()
   self:OnLootClosed()
   self:OnLootRollEnded()
   self:ClearLootNotices()
-  self.pendingQuestNotices, self.alertEvents, self.recentDrops, self.lootRolls = nil, nil, nil, nil
+  self.pendingQuestNotices, self.questTitleRefreshPending = nil, nil
+  self.alertEvents, self.recentDrops, self.lootRolls = nil, nil, nil
 end
 
 local specs = {}

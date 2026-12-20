@@ -5,18 +5,22 @@ const { lua, lauxlib, lualib, to_luastring, to_jsstring } = require(process.argv
 
 const modulePath = path.join(__dirname, "..", "Modules", "Inventory", "HerbPanel.lua");
 const moduleSource = fs.readFileSync(modulePath, "utf8");
+const pricingSource = fs.readFileSync(path.join(__dirname, "..", "Modules", "Economy", "Pricing.lua"), "utf8");
+const inventorySource = fs.readFileSync(path.join(__dirname, "..", "Modules", "Economy", "Inventory.lua"), "utf8");
 
 function run(settings, assertions, label) {
   const state = lauxlib.luaL_newstate();
   lualib.luaL_openlibs(state);
   const source = `
     local module = {}
-    local addon = {db = {profile = {herbPanel = ${settings}}}}
+    local addon = {db = {char = {merchantPrices = {}}, profile = {herbPanel = ${settings}}}}
     function addon:NewModule(name)
       assert(name == "HerbPanel")
       return module
     end
     local addonTable = {Addon = addon}
+    assert(load(${JSON.stringify(pricingSource)}, "@Modules/Economy/Pricing.lua"))("FictiveFixesForever", addonTable)
+    assert(load(${JSON.stringify(inventorySource)}, "@Modules/Economy/Inventory.lua"))("FictiveFixesForever", addonTable)
     assert(load(${JSON.stringify(moduleSource)}, "@Modules/Inventory/HerbPanel.lua"))("FictiveFixesForever", addonTable)
     ${assertions}
   `;
@@ -163,6 +167,7 @@ run(`{lists = {}, selectedList = ""}`, `
 
 run(`{lists = {{id = "prices", name = "Price test", itemIDs = {}, craftQuantities = {[13512] = 2, [13459] = 3}}}, selectedList = "prices"}`, `
   local prices = {[13463] = 10, [13465] = 20, [13468] = 100, [13512] = 1000, [3824] = 300, [13459] = 500}
+  addon.db.char.merchantPrices[13512] = 100
   local vialPriceCalls = 0
   local vialPrice = 20
   local blackLotusVendorPrice
@@ -290,6 +295,12 @@ run(`{lists = {{id = "prices", name = "Price test", itemIDs = {}, craftQuantitie
   local cheaperVendor = module.craftEconomics[13512]
   assert(cheaperVendor.ingredients[3].source == "Vendor" and cheaperVendor.ingredients[3].totalCost == 150000)
   assert(cheaperVendor.unitCost == 358412)
+  blackLotusVendorPrice, prices[13468] = nil, 600000
+  module:RefreshCraftPrices()
+  local cappedFlask = module.craftEconomics[13512]
+  assert(cappedFlask.ingredients[3].source == "Vendor" and cappedFlask.unitCost == 708412,
+    "Use the confirmed Black Lotus ceiling without Auctionator vendor data")
+  assert(cappedFlask.salePrice == 399582, "Do not cap the auction sale price of a crafted item")
   local realmTotals = {[13463] = 40, [13465] = 12, [13468] = 2, [8925] = 2}
   Syndicator = {API = {
     IsReady = function() return true end,
@@ -485,7 +496,7 @@ run(`{lists = {}, selectedList = ""}`, `
 
 run(`{lists = {}, selectedList = "", showPanel = true, showAllHerbs = true}`, `
   module:LoadDraft()
-  local bags = {[0] = {13463, 13467}, [1] = {13463, 999}, [2] = {8836}}
+  local bags = {[0] = {13463, 13467}, [1] = {13463, 999}, [2] = {8836}, [3] = {13468}}
   local itemData = {
     [13463] = {name = "Dreamfoil", classID = 7, subclassID = 9},
     [13464] = {name = "Golden Sansam", classID = 7, subclassID = 9},
@@ -496,10 +507,13 @@ run(`{lists = {}, selectedList = "", showPanel = true, showAllHerbs = true}`, `
     [999] = {name = "Not an herb", classID = 7, subclassID = 8},
   }
   local bagCounts = {[13463] = 40, [13464] = 0, [13465] = 47, [13467] = 5, [13468] = 2, [8836] = 1}
-  NUM_BAG_SLOTS = 2
+  NUM_BAG_SLOTS, NUM_TOTAL_EQUIPPED_BAG_SLOTS = 1, 2
   C_Container = {
     GetContainerNumSlots = function(bag) return #(bags[bag] or {}) end,
-    GetContainerItemID = function(bag, slot) return bags[bag][slot] end,
+    GetContainerItemInfo = function(bag, slot)
+      local id = bags[bag][slot]
+      if id then return {itemID = id, stackCount = 1} end
+    end,
   }
   C_Item = {
     GetItemInfoInstant = function(itemID)

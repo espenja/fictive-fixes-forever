@@ -36,6 +36,14 @@ do
   H.DropRoute(old)
   assert(old.pickups[1].location.x==0.4 and not old.pickups[1].point)
   assert(I.Enabled('players') and not I.Enabled('alerts'))
+  local zoneText=GetRealZoneText
+  GetRealZoneText=function() return 'Thunder Bluff' end
+  m:OnWorld(); m:StartSession(); gather()
+  assert(not m.log and not clock[2] and not I.Bucket() and not m.pendingHerbs)
+  GetRealZoneText=zoneText
+  m:OnWorld()
+  assert(not m.log and not clock[2])
+  m:StartSession()
   gather()
   local log=m.log
   local first=log.pickups[1]
@@ -54,7 +62,27 @@ do
   for i=1,900 do advance(2) end
   assert(log.quotes[1].prices[13463]==5000 and log.quotes[1].hour==17)
   assert(I.Bucket().dry>0 and #log.observations<12)
-  m:Pause(); assert(not clock[2]); now=now+120; epoch=epoch+120; m:Pause()
+  local seconds,entries=m:Seconds(),#log.pickups
+  GetRealZoneText=function() return 'Thunder Bluff' end
+  m:OnWorld(); m:OnWorld(); m:Pause(); gather()
+  assert(m.paused and not clock[2] and not I.Bucket() and not log.zones['Thunder Bluff'])
+  now=now+120; epoch=epoch+120
+  assert(m:Seconds()==seconds and #log.pickups==entries)
+  m.cityPrompt.keep.scripts.OnClick()
+  m:OnDisable(); m:OnEnable()
+  assert(m.paused and not clock[2] and not I.Bucket() and m.cityPrompt.shown)
+  assert(m.cityPrompt.detail.text:find('resumes when you leave'))
+  m.cityPrompt.keep.scripts.OnClick()
+  GetRealZoneText=zoneText
+  m:OnWorld()
+  assert(not m.paused and clock[2] and m:Seconds()==seconds and m.log==log)
+  m:Pause(); assert(not clock[2]); now=now+120; epoch=epoch+120
+  local originalMap=C_Map.GetBestMapForUnit
+  C_Map.GetBestMapForUnit=function() return 1456 end
+  m:CheckCity(); assert(m.inCity)
+  C_Map.GetBestMapForUnit=originalMap
+  m:CheckCity(); assert(not m.inCity and m.paused and not clock[2])
+  m:Pause()
   gather()
   local view=I.Open()
   for _,tab in ipairs({'Schedule','Activity','Competition','Live','Prices','Sites','Data'}) do
@@ -84,8 +112,14 @@ do
   view.clear.scripts.OnClick()
   assert(not first.location and not old.pickups[1].location and not log.observations and not log.quotes and not log.sites)
   assert(#log.pickups==n and first.name=='Dreamfoil')
-  log.observations={{at=epoch-5*86400},{at=epoch-200}}
-  options.observationDays.set(nil,3)
-  assert(#log.observations==1 and log.observations[1].at==epoch-200)
+  m:Pause()
+  GetRealZoneText=function() return 'Thunder Bluff' end
+  m:OnDisable(); m:OnEnable()
+  assert(m.cityPrompt.shown and m.cityPrompt.detail.text:find('until you click Resume'))
+  m.cityPrompt.stop.scripts.OnClick()
+  assert(not m.cityPrompt.shown and not m.log and not addon.db.char.herbSessionActive)
+  assert(m.sessions[#m.sessions]==log and #log.pickups==n and not clock[2])
+  GetRealZoneText=zoneText
+  m:OnWorld(); assert(not m.log and not clock[2])
   m:OnDisable()
 end

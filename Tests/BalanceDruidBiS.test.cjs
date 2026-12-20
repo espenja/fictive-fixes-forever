@@ -3407,6 +3407,7 @@ try {
     Addon.db.char = {balanceDruidBiSContentScale = 85, balanceDruidBiSDetailsPosition = legacyPosition}
     Addon.db.profile = {modules = setmetatable({BalanceDruidBiS = false}, {__index = function() return true end})}
     function Addon.db.RegisterCallback() end
+    function Addon:RegisterEvent() end
     function Addon:SetDefaultModuleLibraries() end
     function Addon:SetDefaultModuleState() end
     function Addon:IterateModules() return next, {BiS = Module}, nil end
@@ -3420,6 +3421,8 @@ try {
     end
   `, "prepare legacy saved settings");
   load("Core/Initialize.lua");
+  load("Modules/Economy/Pricing.lua");
+  load("Modules/Economy/MerchantPrices.lua");
   execute(`
     Addon:OnInitialize()
     local char, modules = Addon.db.char, Addon.db.profile.modules

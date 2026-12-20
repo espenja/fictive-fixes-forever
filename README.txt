@@ -132,19 +132,48 @@ While enabled, use this slider instead of MMBB's own size slider. Disabling
 the override restores MMBB's current size without changing its saved settings.
 Changes that would resize buttons during combat are applied after combat.
 
+Market prices
+-------------
+Harvest, Farming Insights, Bag + bank value and Alchemy use the lower of
+Auctionator's last quote and a known unlimited vendor purchase price for
+materials. Black Lotus has a 50g ceiling on Forever: a 5g auction quote values
+it at 5g, while a 65g quote values it at 50g. Without an auction quote the
+vendor purchase price is a replacement estimate, not a guaranteed sale.
+Vendor sell is different: it's the amount an NPC pays you.
+
+Visit merchants to learn prices for unbound trade goods and reagents. Only
+unlimited offers available to this character for money alone qualify. Prices
+are per item, rounded up to whole copper for bundles. A later visit updates
+listed offers. Other prices can be stale until you revisit the merchant.
+No merchant or player names are saved. Refresh the panels after shopping.
+Crafting costs also consider Auctionator's vendor list. A vendor listing alone
+doesn't establish unlimited supply and won't cap inventory valuations.
+
 Herb session
 ------------
-Use /fffharvest or gather your first herb to open the tracker. Drag it to move it.
-Close it with x to keep tracking in the background. Pause stops the clock and
-ignores pickups until you resume. Reset ends the session and keeps its history.
-Deleting the active session ends it without saving it. The next pickup
-or gold reward starts a new one. Reloading or logging back in resumes the same
-session for this character, without counting time offline.
+Open /fffharvest and click Start to record a session. Drag the tracker to move
+it. Close it with x to keep tracking in the background. Stop ends the session
+and keeps it in History. Deleting the active session ends it without saving it.
+Loot, gold rewards and dungeon visits never start a session on their own.
+
+Gathering a herb while stopped offers to start a session. Click Start to include
+those herbs, or Not now to discard the offer. It expires after 30 seconds.
+No route or player observations are recorded before you accept. Turn off
+"Ask to start when gathering a herb" in Options to use only the Start button.
+
+Pause freezes the clock and ignores pickups until you click Resume. Major
+cities such as Thunder Bluff pause tracking, routes and player observations.
+When you enter a city or reload there with an open session, Harvest asks
+whether to stop or keep it. Stop session saves it in History. Keep session
+resumes tracking when you leave, unless you paused manually. The tracker
+shows Paused (city). Use Finish to end a paused session later. Start and
+Resume are available only outside cities. Reloads and logins retain
+sessions you started, without counting offline time. An active session from
+an older version waits for you to click Resume or Stop.
 
 Click Show all at the top left to see all loot and gold. Click Show herbs to
 return to Herbs only (the default). You can also use Options > Tracking mode.
-Both views show the same session and use the same clock. The first
-personal pickup, gold reward or dungeon entry starts the clock. Switch to
+Both views show the same session and use the same clock. Switch to
 All loot + gold to see everything you picked up while the herb filter was on.
 Switch back to see only herbs from gathering casts. The filter also applies to
 history. Older sessions without gathering details keep their original view.
@@ -153,16 +182,30 @@ All loot + gold counts personal item drops, your share of coins and quest gold.
 Gold received shows coins and quest gold alone. Gold per hour adds the estimated
 value of your drops. It ignores spending, trades, mail and vendor payments so
 selling a drop won't count it twice. It uses vendor prices for grey items,
-bind-on-pickup items and quest items. Other items use Auctionator prices or a
+bind-on-pickup items and quest items. Other items use market prices or a
 vendor price if no quote is available. Items shows the breakdown. The free slot
 warning counts regular bags only. Items per hour replaces nodes per hour.
+
+Hover over the crest to see its tooltip above the tracker, or below it if
+there isn't enough room above. Click the crest to refresh prices. The
+crest pulses as Harvest recalculates values and hourly rates using current
+market estimates. This doesn't run an auction scan, reset the session or
+change historical pickup prices. It also works while paused or stopped.
+
+Right-click the crest to toggle the Harvest debug panel. It lists carried
+herbs by item ID, with the quantity, unit quote and full value of each item.
+In the expanded herb view it opens on the prices already displayed. Left-click
+the crest to refresh. In Compact or All loot it still shows carried herbs.
 
 In Herbs only, the tracker counts herbs from your own gathering casts.
 The last ten pickups show quantity and stack value, newest first. The bag total
 includes herbs you already owned. The hourly rate uses all herbs gathered this
 session, even if you sold them. The 15m rate uses the last 15 active minutes,
-or the session so far if shorter. Both use current Auctionator prices before fees.
-No price means no quote. A total marked + ? excludes unpriced herbs.
+or the session so far if shorter. Both use current market prices before fees.
+Harvest and Herb Panel include the backpack, regular bags and the equipped
+reagent bag. Harvest excludes the bank. Its debug report shows the bag IDs scanned.
+It retries items when the client finishes loading their item type. No price
+means no known value. A total marked + ? omits unpriced or unidentified items.
 Multiple drops from one gathering cast count as one node. A red warning appears
 when three or fewer slots remain in your regular bags and herb bags combined.
 
@@ -174,10 +217,11 @@ Compact mode
 
 Dungeon runs
   Open History > Runs. To inspect an older session, select it first.
-  Entering a party dungeon starts a visit. Leaving or pressing Reset ends it.
+  Entering a party dungeon during a session starts a visit. Leaving or pressing
+  Stop ends it. Clicking Start inside a dungeon also starts a visit.
   Returning counts as another visit, even if you didn't reset the dungeon.
   A visit isn't proof of a full clear. Raids don't count. Paused and offline
-  time don't count. Reset inside a dungeon starts fresh on the next pickup.
+  time don't count.
   Each dungeon shows average earnings and duration, fastest and slowest times,
   and gold per hour for finished visits. Below that, compare each visit with
   the previous one. Switch to Show all for coins and non-herb drops.
@@ -236,6 +280,19 @@ Saved routes
   Edit changes the name, color, opacity and thickness. Duplicate makes an
   independent copy with Manual visibility switched off.
 
+  To make a specialized loop from an evening's route, click Duplicate. On
+  the copy choose Edit > Edit filters. Select the herbs and sessions to use,
+  then set minimum visits, adaptive routing, planning mode and detection range.
+  Preview the result and click Save filters to rebuild the copy in place.
+  Cancel leaves the route unchanged. The copy starts with Manual visibility
+  off. Turn it on when you're ready to follow it.
+
+  Rebuilding replaces manual waypoints or a recorded trail with a herb loop.
+  It needs at least two distinct matching spots in retained pickup history.
+  New routes remember selected sessions. For older routes, select the evening's
+  sessions yourself. Use all clears a selection. Update from history expands
+  the session selection to all retained sessions, not just the original evening.
+
   Choose View > Edit points to change the path. Drag a waypoint to move
   it. Shift-click a line to insert a point, then drag it to make a bend.
   Right-click a point to remove it. Scroll to zoom and drag empty space to
@@ -262,6 +319,9 @@ Farming insights
   a new snapshot. All retained history is the default. Use 7 or 30 days to
   compare recent results. The main tracker and its herb filter are unchanged.
 
+  Harvest removes old city observations, site visits and price snapshots from
+  Farming insights. It keeps outdoor data from the same sessions, pickups,
+  routes and session history. Archived data is cleaned in the background.
   Options > Data & Privacy controls outdoor recording. Recording starts with
   an active session and stops while paused, offline or inside an instance.
   Pause when doing something else: the reports count time without pickups.
@@ -292,7 +352,7 @@ Farming insights
   game settings. Pausing, leaving outdoor tracking or disabling the option
   restores temporary settings. Nameplate setting changes wait for combat to end.
 
-  Best zones ranks historical herb yields at current Auctionator prices for
+  Best zones ranks historical herb yields at current market prices for
   similar server hours (one hour either side) on weekdays or weekends. Set
   Day and Server hour to override this. The current session is excluded.
   Ranking needs an hour of observations, harvests in at least two sessions
@@ -319,12 +379,39 @@ Farming insights
   it can skip low-value stops with at most 25% success. Direct gathers without
   a sampled approach don't raise that rate. At least two stops are kept.
 
-  Data shows estimated storage. Clear observations requires a second click.
-  It removes Insights data for this character, not pickups, existing movement
-  recordings or saved routes. Deleting a session also removes its observations.
-  Default retention is 90 days. Select 0 for unlimited history. Lowering
-  retention removes older observations. Turning off a recording switch stops
-  new observations of that type; it doesn't erase previous ones.
+  Clear observations requires a second click. It removes Insights data for
+  this character, not pickups, existing movement recordings or saved routes.
+  Deleting a session also removes its observations. Turning off a recording
+  switch stops new observations of that type; it doesn't erase previous ones.
+
+Harvest storage
+  Open /fffinsights > Data. Page one shows estimated saved size, the budget,
+  the last successful optimization, addon memory, archive sizes and growth.
+  Page two breaks down estimated storage by feature. Memory covers the entire
+  addon, not just Harvest. Monthly growth assumes one farming hour per day.
+  WoW adds its own formatting to the saved file, so the sizes are estimates.
+
+  Optimize storage runs in small steps outside combat. It also runs after
+  loading, ending a session and saving a route. Active sessions stay editable.
+  Completed sessions keep a small index for History and compressed details
+  that open when needed. Saved routes and Trash also use compact coordinates.
+  Path coordinates round to a millionth of the map and times to a millisecond.
+  Individual pickups, personal records and known sites remain available.
+
+  Harvest options > Harvest storage sets how long to keep detailed records.
+  After 30 days, compatible activity and player observations combine into
+  hourly location summaries. Shared records use the longer setting. After
+  90 days, site visits combine into location statistics and price quotes into
+  daily averages. Older pickup records use stronger compression. These
+  summaries cannot be expanded back into the original individual observations.
+  Set a period to 0 to skip its age limit. The separate Routes to keep setting
+  still controls how many non-favorite movement recordings you keep.
+
+  The default soft budget is 16 MiB per character. At 90% of the target,
+  optimization can summarize detail early, even when an age limit is off.
+  Set the budget to 0 to disable this. The tracker reports an overage rather
+  than deleting favorites, saved routes or Trash. The addon bundles LibDeflate
+  by Haoqian He under the zlib license.
 
 Calibrate herb detection
   Open /fffroutes > Calibrate range. The tracker analyzes recorded turns on
@@ -469,8 +556,9 @@ counts to include materials stored on your other characters.
 
 Use /fffalchemy to compare recipes that require more than 250 Alchemy skill.
 Refresh reads Auctionator's saved prices. Each ingredient uses the cheaper
-available price from the auction house or a vendor. Herbs shows auction prices
-only. Net profit includes the 5% auction cut, but not listing deposits.
+available price from the auction house or a vendor. Herbs shows market prices
+and their source. Crafted outputs use auction quotes, never replacement costs.
+Net profit includes the 5% auction cut, but not listing deposits.
 If a price is missing, check the tooltip for the costs that are known.
 
 Both windows have minimap buttons. If a module is disabled, its button opens
@@ -478,7 +566,8 @@ its settings instead. Each profile remembers the window's position and size.
 
 Bag + bank value
 ----------------
-Enabled by default. Requires Baganator, Syndicator, and Auctionator.
+Enabled by default. Requires Baganator and Syndicator. Without Auctionator,
+only known merchant and vendor sell prices are available.
 A compact control bar attaches above the top center of the backpack window,
 leaving room for Baganator's visible bag-slot attachment. It follows bag
 layout/skin changes and attachment visibility/height changes. It starts
@@ -488,28 +577,54 @@ bags during the current UI session. Expanding never triggers a calculation.
 It always values the currently logged-in character, even when Baganator is
 showing another character's inventory.
 
-Expand the panel and click Refresh to read Syndicator's cached bags and personal
-bank. Values use Auctionator's coin formatter for compatibility with this
-client. Opening bags,
-inventory changes, bank visits, and auction scans never recalculate the totals.
+Expand the panel and click Refresh to read live bags and the open personal
+bank where supported. Otherwise the bank uses Syndicator's last snapshot.
+Opening bags, inventory changes, bank visits and auction scans never recalculate the totals.
 The last result remains until Refresh is clicked again (or the UI is reloaded).
+
+Bags, Bank and Combined show item counts and vendor, market and best values.
+Without a bank snapshot, Bank and Combined show -- instead of assuming zero.
+The line below the rows splits bag market value into herbs and other items.
+Compare bag herbs with Harvest's Herbs in bags, not the entire Bags row.
+Click Refresh here and the crest on Harvest to compare current quotes.
+Both panels scan live bags and price tradeable materials by item ID. Gear
+variants use their item links. Bound stacks don't count toward market value.
+
+Click Debug on the expanded panel to inspect the last successful Refresh.
+It opens on Bag herbs and Market. Click those buttons to cycle through
+Bag herbs, Bags, Bank and Combined, or Market, Vendor sell and Best. Switching
+views never changes the snapshot. Refresh updates it while Debug is open.
+
+Open both debug panels to compare item IDs, counts, unit prices and totals.
+Hover over an item to compare its raw auction quote with any vendor ceiling.
+Capped means the merchant undercuts the auction. Vendor only means there's
+no auction quote. Filter by price source or item category and sort by item ID,
+count, unit price or total. Refresh updates the snapshot. Filtering doesn't
+change the full total or restrict the copied report.
+Stacks with the same ID and price share a row. Different prices stay separate.
+Use the mouse wheel or Previous and Next to browse. The bottom totals include
+all pages. Items without a price show -- and don't add to the known value.
+Drag either panel to move it. Click x or repeat the toggle to close it.
+
+Click Copy text in either panel, then press Ctrl+C. The selected report covers
+all pages and lists exact prices in copper without character or realm names.
+The text stays fixed while you copy it. Click Back or press Escape to return.
 
 Rows separate items sellable to both vendors and auction buyers, vendor-only
 items (including soulbound equipment), and auction-only items with no vendor
 value. Counts are individual items, not occupied slots. Auction eligibility
 uses each cached stack's bound flag plus Auctionator's static binding checks.
-Each row shows vendor/auction totals for that category. "Best known total"
+Each row shows vendor and market totals for that category. The Best column
 chooses the higher known price for each stack and adds vendor-only value,
 without double-counting or assuming that auctioning always beats vendoring.
 
-Auction prices are Auctionator's cached per-link estimates, before fees and
-deposits, and are not guaranteed sales. Unknown auction prices are marked with
+Market values are estimates before fees and deposits, not guaranteed sales.
+Unknown market prices are marked with
 an asterisk and counted in the notes; known vendor value is retained. Missing
 item or binding data is explicitly excluded and reported. Refresh can request
 missing item data, but does not automatically retry; click again after it loads.
 
-Bank contents are the last Syndicator snapshot, available while away from the
-bank. Visit the bank to update that snapshot, then click Refresh. A missing
+Visit the bank to update the cached snapshot, then click Refresh. A missing
 bank snapshot is reported rather than silently presented as a complete total.
 Both newer personal bank tabs and older bank bags are supported; they are not
 counted together. Equipped bags, equipped gear, mail, auctions already posted,

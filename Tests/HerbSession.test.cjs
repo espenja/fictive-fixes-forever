@@ -4,18 +4,28 @@ const {lua, lauxlib, lualib, to_luastring, to_jsstring} = require(process.argv[2
 const state = lauxlib.luaL_newstate();
 lualib.luaL_openlibs(state);
 const modules = path.join(__dirname, '../Modules');
-const files = fs.readFileSync(path.join(modules, 'Modules.xml'), 'utf8');
-const loadHerbs = Array.from(files.matchAll(/Inventory\\(Herb\w+\.lua)/g), ([, file]) => {
-  const source = fs.readFileSync(path.join(modules, 'Inventory', file), 'utf8');
+const inventory = path.join(modules, 'Inventory');
+const files = fs.readFileSync(path.join(inventory, 'Harvest', 'Harvest.xml'), 'utf8');
+// HerbPanel supplies the shared crafting targets used by Harvest goals.
+const scripts = ['../Economy/Pricing.lua', '../Economy/Inventory.lua', 'HerbPanel.lua', ...Array.from(files.matchAll(/<Script file="([^"]+\.lua)"/g),
+  ([, relative]) => 'Harvest/' + relative.replaceAll('\\', '/'))];
+const loadHerbs = scripts.map(file => {
+  const source = fs.readFileSync(path.join(inventory, file), 'utf8');
   return `assert(load(${JSON.stringify(source)}, '@${file}'))('FictiveFixesForever', ns)`;
 }).join('\n');
-const insightCases = ['Encounters', 'Background', 'Intelligence', 'Availability', 'Population', 'Observations'].map(name => {
+// Classic uses doubles. Avoid Fengari's signed 32-bit overflow in the vendor's bit buffers.
+const deflate = fs.readFileSync(path.join(modules, '../Libs/LibDeflate/LibDeflate.lua'), 'utf8')
+  .replace('local pow = 1', 'local pow = 1.0').replaceAll('*16777216', '*16777216.0');
+const insightCases = ['Encounters', 'Background', 'Intelligence', 'Availability', 'Population', 'Observations',
+  'Codec', 'Rollup', 'StorageStats', 'Storage'].map(name => {
   const file = `Herb${name}.lua`;
   const source = fs.readFileSync(path.join(__dirname, file), 'utf8');
   return `assert(load(${JSON.stringify('local H,I,R,m,addon,options=...\n' + source)}, '@${file}'))(H,H.Insights,H.Routes,m,addon,options)`;
 }).join('\n');
 const status = lauxlib.luaL_dostring(state, to_luastring(`
   unpack = table.unpack
+  local deflate=assert(load(${JSON.stringify(deflate)}, '@LibDeflate.lua'))()
+  function LibStub(name) assert(name=='LibDeflate'); return deflate end
   local function noop() end
   local now = 100
   function GetTime() return now end
@@ -32,9 +42,12 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   methods.SetNumeric,methods.SetMaxLetters=noop,noop
   methods.SetVertexOffset,methods.AddMaskTexture=noop,noop
   for name in ('SetDrawLayer SetAllPoints SetMovable SetClampedToScreen EnableMouse RegisterForDrag StartMoving StopMovingOrSizing SetNormalFontObject SetHighlightFontObject SetHeight SetTexture SetTexCoord SetJustifyH SetWordWrap SetFrameStrata ClearAllPoints'):gmatch('%S+') do methods[name] = noop end
-  methods.EnableMouseWheel = noop
+  methods.EnableMouseWheel,methods.RegisterForClicks = noop,noop
   methods.SetFont,methods.SetTextInsets,methods.SetAutoFocus=noop,noop,noop
   methods.SetFocus,methods.ClearFocus,methods.HighlightText=noop,noop,noop
+  methods.SetMultiLine,methods.SetFontObject,methods.SetScrollChild,methods.SetCursorPosition=noop,noop,noop,noop
+  function methods:GetFrameLevel() return self.frameLevel or 1 end
+  function methods:SetFrameLevel(level) self.frameLevel=level end
   function methods:GetText() return self.text end
   function methods:SetWidth(width) self.width=width end
   function methods:SetHeight(height) self.height=height end
@@ -53,7 +66,7 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
     return frame
   end
   UIParent = CreateFrame()
-  UIParent.height = 1080
+  UIParent.height,UIParent.width = 1080,1920
   methods.SetBlendMode = noop
   methods.SetVertexColor = noop
   function methods:SetTexCoord(_,_,top) self.top=top end
@@ -82,8 +95,8 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
     RegisterChatCommand=function(self,cmd,fn) self[cmd]=fn end,UnregisterChatCommand=noop}
   local ns={Addon=addon}
   NUM_BAG_SLOTS=0
-  local items={13463,13463,4338}
-  C_Container={GetContainerNumSlots=function() return #items end,GetContainerItemID=function(_,i) return items[i] end}
+  local items={{itemID=13463,stackCount=5},{itemID=13463,stackCount=7},{itemID=4338,stackCount=20}}
+  C_Container={GetContainerNumSlots=function() return #items end,GetContainerItemInfo=function(_,i) return items[i] end}
   C_Container.GetContainerNumFreeSlots=function() return 3,0 end
   C_Item={GetItemInfoInstant=function(id) return nil,nil,nil,nil,1,7,id==4338 and 5 or 9 end,
     GetItemCount=function(id) return id==13463 and 12 or 1 end}
@@ -98,6 +111,44 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   LOOT_ITEM_PUSHED_SELF_MULTIPLE='%2$d herbs: %1$s.'
   ${loadHerbs}
   local H=ns.Harvest
+  do
+    -- Backpack, four 12-slot bags, a 26-slot herb bag and an accessible bank bag.
+    local original,quotes=C_Container,prices
+    local slots={[0]={},{},{},{},{},{},{{itemID=13468,stackCount=20}}}
+    local capacity={[0]=16,12,12,12,12,26,12}
+    local function add(bag,id,n)
+      while n>0 do
+        if #slots[bag]==capacity[bag] then bag=bag+1 end
+        table.insert(slots[bag],{itemID=id,stackCount=math.min(n,20)})
+        n=n-20
+      end
+      return bag
+    end
+    local bag=0
+    for _,stack in ipairs({{8838,40},{13463,307},{13464,140},{13465,162},{13466,533},{13468,6},{249274,40}}) do
+      bag=add(bag,stack[1],stack[2])
+    end
+    add(5,2447,4); add(5,8836,265); add(5,8838,112); add(5,249424,23)
+    prices={[2447]=17,[8836]=2455,[8838]=1300,[13463]=5589,[13464]=1711,[13465]=529,
+      [13466]=1999,[13468]=70990,[249274]=279,[249424]=815}
+    NUM_BAG_SLOTS,NUM_TOTAL_EQUIPPED_BAG_SLOTS=4,5
+    C_Container={GetContainerNumSlots=function(b) return capacity[b] end,
+      GetContainerNumFreeSlots=function(b) return capacity[b]-#slots[b],b==5 and 32 or 0 end,
+      GetContainerItemInfo=function(b,s) return slots[b][s] end}
+    local tracker={panel={},counts={},cash=0}
+    local function check()
+      local value,unknown,free=H.RefreshValues(tracker,false)
+      local count=0
+      for _,n in pairs(tracker.bagCounts) do count=count+n end
+      assert(value==4410616 and not unknown and count==1632 and free==3,'Include the 404 herbs in bag 5 but not the bank')
+      assert(tracker.bagCounts[8838]==152 and tracker.bagCounts[249424]==23 and tracker.bagCounts[13468]==6)
+    end
+    check()
+    slots[0][1],slots[5][1]=slots[5][1],slots[0][1]
+    check()
+    C_Container,prices=original,quotes
+    NUM_BAG_SLOTS,NUM_TOTAL_EQUIPPED_BAG_SLOTS=0,nil
+  end
   local options=m.options.args
   local goals=options.goals.args
   local function set(key,value) goals[key].set({key},value) end
@@ -105,9 +156,25 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   local panel=m.panel
   local herb='|cff00ff00|Hitem:13463:0|h[Dreamfoil]|h|r'
   local function loot(text) m:OnLoot(nil,'You receive loot: '..text..'.') end
-  now=110
   loot(herb)
-  assert(not panel.shown and m.quantity==0)
+  m:OnMoney(nil,'You loot 1 Gold.')
+  m:OnQuest(nil,123,0,10000)
+  assert(not panel.shown and not m.log and not m.startPrompt and #m.sessions==0)
+  m:OnCast(nil,'player',nil,2366)
+  loot(herb)
+  assert(m.startPrompt.shown and not m.log and not m.timer)
+  m.startPrompt.cancel.scripts.OnClick()
+  loot(herb)
+  assert(not m.startPrompt.shown and not m.log and #m.sessions==0)
+  options.askToStart.set(nil,false)
+  m:OnCast(nil,'player',nil,2366); loot(herb)
+  assert(not m.startPrompt.shown and not m.log)
+  options.askToStart.set(nil,true)
+  m:OnCast(nil,'player',nil,2366); loot(herb)
+  now=now+30
+  m.startPrompt.scripts.OnUpdate(m.startPrompt)
+  assert(not m.startPrompt.shown and not m.log and not m.pendingHerbs)
+  now=140
   m:OnCast(nil,'player',nil,11993)
   m:OnLootOpened()
   loot('|Hitem:4338|h[Cloth]|h')
@@ -115,7 +182,83 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   loot(herb..'x3')
   loot('|Hitem:13468|h[Black Lotus]|h')
   m:OnLoot(nil,'2 herbs: '..herb..'.')
+  assert(m.startPrompt.shown and not m.log and #m.sessions==0)
+  m.startPrompt.start.scripts.OnClick()
+  assert(not m.startPrompt.shown and panel.session.text=='Stop' and #m.log.pickups==3)
   assert(panel.shown and m.quantity==6 and m.value==55025 and panel.bags.text=='12g 0c')
+  do
+    local instant=C_Item.GetItemInfoInstant
+    local requested
+    C_Item.RequestLoadItemDataByID=function(id) requested=id end
+    C_Item.GetItemInfoInstant=function(id) if id~=13468 then return instant(id) end end
+    items[4]={itemID=13468,stackCount=2}
+    prices[4338]=90000
+    m:Refresh()
+    assert(requested==13468 and panel.bags.text=='12g 0c + ?')
+    local toggle=panel.refreshPrices.scripts.OnClick
+    prices[13463]=20000
+    toggle(nil,'RightButton')
+    local d=panel.valueDebug
+    assert(d.shown and d.rows[1].name.text=='Dreamfoil' and d.rows[1].count.text=='12')
+    assert(d.rows[1].price.text=='1g 0c' and d.total.text==panel.bags.text,'Inspect the original quote before refreshing')
+    assert(d.rows[2].price.text=='Loading' and d.rows[2].count.text=='2' and d.rows[2].total.text=='--')
+    prices[13463]=10000
+    C_Item.GetItemInfoInstant=instant
+    m:OnItemInfo(nil,13468,true)
+    assert(panel.bags.text=='13g 50c','Update newly identified herbs without a bag event')
+    assert(d.count.text=='14' and d.total.text==panel.bags.text and not d.rows[3].shown)
+    assert(d.rows[2].id.text=='13468' and d.rows[2].price.text=='50s 25c' and d.rows[2].total.text=='1g 50c')
+    d.copy.scripts.OnClick()
+    local report=d.copyView.box.text
+    assert(report:find('13463\\tDreamfoil\\t12\\t10000\\t120000',1,true))
+    assert(report:find('14 items | 130050 copper',1,true))
+    items[1],items[2],items[3],items[4]=items[4],items[3],{itemID=13463,stackCount=12},nil
+    m:Refresh()
+    assert(panel.bags.text=='13g 50c','Sorting or merging stacks must not change bag value')
+    items[3].stackCount=13
+    m:Refresh()
+    assert(panel.bags.text=='14g 50c','Count live stacks even if the aggregate item count is stale')
+    assert(d.rows[1].count.text=='13' and d.total.text==panel.bags.text)
+    assert(d.copyView.box.text==report,'Do not replace selected text during a bag update')
+    d.copyView.box.scripts.OnEscapePressed(); assert(not d.copyView.shown)
+    prices[13468]=nil
+    toggle(nil,'LeftButton')
+    assert(d.rows[2].source.text=='Vendor only' and d.total.text=='113g 0c')
+    prices[13468]=650000
+    d.refresh.scripts.OnClick()
+    assert(d.rows[2].source.text=='Capped' and d.total.text=='113g 0c')
+    d.filterButton.scripts.OnClick()
+    assert(d.rows[1].id.text=='13468' and not d.rows[2].shown)
+    d.copy.scripts.OnClick()
+    assert(d.copyView.box.text:find('650000\\t500000\\t--\\tCapped',1,true))
+    d.copyView.back.scripts.OnClick()
+    prices[13468]=5025
+    toggle(nil,'RightButton'); assert(not d.shown)
+    toggle(nil,'RightButton'); d.close.scripts.OnClick(); assert(not d.shown)
+    items={{itemID=13463,stackCount=12}}
+    prices[4338]=nil
+    m:Refresh()
+  end
+  do
+    local tooltip=CreateFrame()
+    GameTooltip=tooltip
+    tooltip.SetOwner,tooltip.AddLine=noop,noop
+    tooltip.height=50
+    function tooltip:GetEffectiveScale() return 1.5 end
+    function tooltip:SetPoint(edge,parent,target,_,offset)
+      assert(parent==panel)
+      self.edge,self.target,self.offset=edge,target,offset
+    end
+    local function hover(top)
+      panel.GetTop=function() return top end
+      panel.refreshPrices.scripts.OnEnter(panel.refreshPrices)
+    end
+    hover(300)
+    assert(tooltip.edge=='BOTTOM' and tooltip.target=='TOP' and tooltip.offset>0)
+    hover(430)
+    assert(tooltip.edge=='TOP' and tooltip.target=='BOTTOM' and tooltip.offset<0)
+    panel.GetTop,GameTooltip=nil,nil
+  end
   assert(m.session.nodes==1 and panel.space.text=='Low: 3 free')
   assert(m.session.pickups[1].at==time() and m.session.pickups[1].zone=='Felwood')
   assert(panel.lights.mode=='lotus' and panel.lights.burstAge==0)
@@ -157,19 +300,35 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   c.scripts.OnUpdate(c,0.6)
   assert(not c.shown)
   m:OnLootClosed()
-  now=230
+  now=260
   m:Tick()
   assert(panel.goal.eta.text=='~2 min')
-  now=710
+  prices[13463]=20000
+  panel.refreshPrices.scripts.OnClick()
+  assert(panel.glow.shown and panel.bags.text=='24g 0c' and m.value==105025)
+  assert(panel.rate.text=='315g 7s 50c' and panel.recent.text=='15m/hr: 315g 7s 50c')
+  assert(panel.rows[1].value.text=='4g 0c' and m.session.value==55025 and m:Seconds()==120)
+  panel.scripts.OnUpdate(panel,0.4)
+  assert(panel.glow.alpha>0.95)
+  panel.refreshPrices.scripts.OnClick()
+  assert(panel.glow.alpha==0 and m.quantity==6 and #m.log.pickups==3)
+  panel.scripts.OnUpdate(panel,0.9)
+  assert(not panel.glow.shown and not panel.scripts.OnUpdate)
+  prices[13463]=10000
+  now=740
   zone='Winterspring'
   m:OnZone()
   assert(m.session.zones.Felwood.seconds==600)
   m:Pause()
   for i=1,9 do lights.scripts.OnUpdate(lights,0.1) end
   assert(lights.seed.y==-43 and panel.goal.eta.text=='Paused')
-  now=1010
+  now=1040
   m:OnCast(nil,'player',nil,2366)
   loot(herb)
+  prices[13463]=15000
+  panel.refreshPrices.scripts.OnClick()
+  assert(m.paused and not m.timer and m.value==80025 and m.session.value==55025)
+  prices[13463]=10000
   assert(m:Seconds()==600 and m.session.count==6 and panel.clock.text=='Paused')
   m:Pause()
   assert(not m.paused and m:Seconds()==600)
@@ -178,7 +337,7 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   for i=1,3 do lights.scripts.OnUpdate(lights,0.1) end
   assert(lights.mode=='dart')
   lights.IsMouseOver=nil
-  now=2210
+  now=2240
   loot(herb)
   items={}
   m:Refresh()
@@ -263,15 +422,19 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   for _,sprite in ipairs(lights.motes) do assert(not sprite.shown) end
   prices[13468]=nil
   m:Refresh()
-  assert(panel.total.text:find(' + ?',1,true))
+  assert(m.value==650000 and not m.missing and m.session.value==155025)
   Auctionator=nil
-  m:Refresh()
-  assert(panel.rate.text=='No price' and panel.rows[1].value.text=='No price')
+  panel.refreshPrices.scripts.OnClick()
+  assert(m.value==500000 and m.missing and panel.rows[1].value.text=='No price')
   local red=panel.bg.red
   m.options.args.theme.set(nil,'ember')
   assert(panel.bg.red~=red)
-  m:Reset()
+  panel.session.scripts.OnClick()
   assert(panel.empty.shown and not panel.rows[1].shown and m.quantity==0 and not m.timer)
+  assert(panel.session.text=='Start' and panel.clock.text=='Stopped' and not m.log)
+  panel.refreshPrices.scripts.OnClick()
+  assert(not m.log and not m.timer and panel.clock.text=='Stopped' and panel.glow.shown)
+  panel.session.scripts.OnClick()
   m:OnCast(nil,'player',nil,2366)
   loot(herb)
   m:OnDisable()
@@ -286,6 +449,7 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   assert(j.rows[2].right.text=='15g 50s 25c' and not j.rows[3].shown)
   m:Reset()
   Auctionator={API={v1={GetAuctionPriceByItemID=function() return 250000 end}}}
+  m:StartSession()
   m:OnCast(nil,'player',nil,2366)
   loot(herb..'x2')
   assert(m.session.value==500000 and lights.burstAge==0)
@@ -298,6 +462,7 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   assert(m.quantity==2 and options.mode.get()=='herbs')
   m:Reset()
   local before=#m.sessions
+  m:StartSession()
   m:OnMoney(nil,'You loot 1 Gold.')
   m:OnQuest(nil,123,0,10000)
   local start=m.started
@@ -343,6 +508,7 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   local cloth='|Hitem:4338|h[Cloth]|h'
   m:OnLoot(nil,'Other receives loot: '..cloth..'.')
   assert(not m.started)
+  m:StartSession()
   m:OnMoney(nil,'Your share of the loot is 1 Gold, 2 Silver, 3 Copper.')
   assert(m.session.count==0 and panel.bags.text=='1g 2s 3c' and m.value==10203)
   now=now+60
@@ -393,6 +559,7 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   m:OnDisable()
   m:OnEnable()
   assert(not m.started and m.quantity==0)
+  m:StartSession()
   m:OnMoney(nil,'You loot 3 Copper.')
   assert(m.cash==3 and m.quantity==0 and m.session.value==3)
   m:OnDisable()
@@ -405,6 +572,8 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   assert(j.empty.shown)
   zone,kind='Dire Maul','party'
   m:OnWorld()
+  assert(not m.log and #m.sessions==0,'Dungeon entry must not start recording')
+  m:StartSession()
   m:OnWorld()
   addon.fffharvest('name East route')
   loot(cloth..'x2')
@@ -453,6 +622,7 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   assert(not m.started)
   zone,kind='Dire Maul','party'
   m:OnWorld()
+  m:StartSession()
   m:ShowJournal('Sessions')
   local editor=j.editor.box
   j.rows[1].rename.scripts.OnClick()
@@ -499,6 +669,7 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   m:ShowJournal('Farms')
   assert(j.rows[1].right.text=='0c' and j.rows[2].right.text=='0c' and j.rows[3].right.text=='5g 0c')
   zone,kind='Feralas','none'
+  m:StartSession()
   m:OnMoney(nil,'You loot 4 Gold.')
   now=now+60
   m:ShowJournal('Sessions')
@@ -522,7 +693,7 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   m:OnDisable()
   m:OnEnable()
   assert(not m.started and #m.sessions==1)
-  for i=1,8 do m:OnMoney(nil,'You loot 1 Gold.'); m:Reset() end
+  for i=1,8 do m:StartSession(); m:OnMoney(nil,'You loot 1 Gold.'); m:Reset() end
   m:ShowJournal('Sessions')
   j.scripts.OnMouseWheel(j,-1)
   assert(j.page==2 and j.rows[1].right.text=='3g 0c')
@@ -535,8 +706,6 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
 
   do
     -- Playback works for old logs even on a client without player coordinates.
-    function methods:GetFrameLevel() return self.frameLevel or 1 end
-    function methods:SetFrameLevel(level) self.frameLevel=level end
     function methods:SetParent(parent) self.parent=parent end
     UIParent.width=1920
     function methods:SetScale(scale) self.scale=scale end
@@ -550,6 +719,7 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
     GameTooltip={IsOwned=function() return false end}
     m:OnEnable()
     m:Open()
+    m:StartSession()
     m:OnMoney(nil,'You loot 1 Gold.')
     now=now+20
     loot(cloth..'x2')
@@ -599,6 +769,7 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
     end
     function m:CancelTimer(fn) if fn==sample then sample=nil end end
     local function move(dt,a,b) now=now+dt; x,y=a,b; sample() end
+    m:StartSession()
     m:OnCast(nil,'player',nil,2366)
     loot(herb)
     local log=m.log
@@ -615,12 +786,23 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
     loot(cloth)
     local anchor=log.pickups[2].point
     assert(log.route[anchor].y==0.21 and log.route[anchor-1].x==0.15)
+    map=1456
+    m:OnWorld()
+    assert(not sample and panel.clock.text=='Paused (city)' and not panel.pause.shown)
+    assert(panel.session.text=='Finish' and m.cityPrompt.shown)
+    m.cityPrompt.keep.scripts.OnClick()
+    m:OnWorld()
+    assert(not m.cityPrompt.shown and not sample and m.paused)
+    assert(log.route[#log.route].map==17,'Do not add a city point when closing the route segment')
+    now=now+60
+    x,map=0.18,17
+    m:OnWorld()
+    assert(log.route[#log.route].gap and m:Seconds()==7)
     m:Pause()
     assert(not sample)
     now=now+60
-    x=0.18
     m:Pause()
-    assert(log.route[#log.route].gap and m:Seconds()==7)
+    assert(sample and m:Seconds()==7)
     move(2,0.85,0.88)
     assert(log.route[#log.route].gap)
     move(2,nil,nil)
@@ -681,6 +863,7 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
     m:Reset()
     assert(not sample)
     options.recordRoute.set(nil,false)
+    m:StartSession()
     loot(cloth)
     assert(not m.log.route and not sample)
     options.recordRoute.set(nil,true)
@@ -745,6 +928,7 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
     local R=H.Routes
     assert(R.items[1].trashed and R.items[1].map==18 and R.items[1].recorded)
     R.Delete(R.items[1])
+    m:StartSession()
     m:OnMoney(nil,'You loot 2 Gold.')
     now=now+4
     m:Tick()
@@ -757,6 +941,7 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
     assert(ghost.shown and panel.stopGuide.shown)
     panel.stopGuide.scripts.OnClick()
     assert(not ghost.shown and not panel.stopGuide.shown)
+    m:StartSession()
     m:OnMoney(nil,'You loot 5 Gold.')
     assert(log.route and not third.route and third.value==20000 and not third.pickups[1].point)
     H.OpenPlayback(log)
@@ -771,6 +956,8 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
       m:OnCast(nil,'player',nil,2366)
       loot(herb)
     end
+    map,x,y=17,0.4,0.4
+    m:StartSession()
     gather(17,0.4,0.4)
     local farm=m.log
     H.OpenPlayback(farm)
@@ -786,8 +973,7 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
     gather(18,0.75,0.35)
     gather(19,0.4,0.2)
     analysis.rebuild.scripts.OnClick()
-    local loops=analysis.loops
-    assert(#loops[17]==4 and #loops[18]==2 and not loops[19])
+    assert(#analysis.drafts[17].spawns==4 and #analysis.drafts[18].spawns==2 and not analysis.drafts[19])
     local path=analysis.drafts[17].points
     local yards=0
     for i=1,#path do
@@ -1125,6 +1311,46 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
     manager.create.scripts.OnClick(); builder.sessions.rows[1].scripts.OnClick(); builder.mode.scripts.OnClick()
     builder.save.scripts.OnClick()
     assert(R.items[4].recorded and not R.items[4].closed)
+    do
+      local trail=R.items[4]
+      manager.rows[1].duplicate.scripts.OnClick()
+      local branch=manager.rows[1].route
+      local function filtersForCopy()
+        manager.rows[1].edit.scripts.OnClick()
+        edit.filters.scripts.OnClick()
+        assert(builder.shown and not builder.mode.shown and not builder.nextZone.shown)
+        assert(builder.sessions.count==1 and builder.sessions.selected[m.sessions[7]])
+      end
+      filtersForCopy()
+      builder.herbs.rows[2].scripts.OnClick() -- Only one Icecap location.
+      builder.save.scripts.OnClick()
+      assert(builder.shown and branch.recorded and #branch.points==3 and not builder.draft)
+      builder.herbs.all.scripts.OnClick(); builder.herbs.rows[1].scripts.OnClick()
+      builder.preview.scripts.OnClick()
+      assert(#builder.draft.points==2 and branch.recorded)
+      R.ClosePreview(); builder.cancel.scripts.OnClick()
+      assert(branch.recorded and not branch.herbs and #branch.points==3 and branch.revision==1)
+      filtersForCopy()
+      builder.name:SetText('Evening Dreamfoil'); builder.herbs.rows[1].scripts.OnClick()
+      builder.adaptive.scripts.OnClick(); builder.planning:Set('Exact',70)
+      builder.preview.scripts.OnClick(); R.ClosePreview(); builder.save.scripts.OnClick()
+      assert(#R.items==5 and R.items[5]==branch and branch.revision==2 and not branch.recorded)
+      assert(branch.visibility=='manual' and not branch.enabled and branch.name=='Evening Dreamfoil')
+      assert(#branch.spawns==2 and branch.herbs[13463] and not branch.herbs[13467])
+      assert(trail.recorded and #trail.points==3 and not trail.herbs and not trail.adaptive and trail.revision==1)
+      filtersForCopy()
+      assert(builder.herbs.selected[13463] and builder.weighted and builder.planning.radius:GetText()=='70')
+      builder.cancel.scripts.OnClick()
+      R.Trash(branch); R.Delete(branch)
+      local original=R.items[3]
+      local duplicate=R.Duplicate(original)
+      manager.rows[1].edit.scripts.OnClick(); edit.filters.scripts.OnClick()
+      assert(builder.sessions.count==2 and builder.visits:GetText()=='2' and builder.herbs.selected[13463])
+      builder.herbs.all.scripts.OnClick(); builder.visits:SetText('1'); builder.save.scripts.OnClick()
+      assert(not duplicate.herbs and duplicate.minVisits==1 and #duplicate.spawns==3)
+      assert(original.herbs[13463] and original.minVisits==2 and #original.spawns==2)
+      R.Trash(duplicate); R.Delete(duplicate)
+    end
     R.Duplicate(combined); R.Duplicate(combined)
     manager.next.scripts.OnClick()
     assert(manager.page==2 and manager.rows[1].route==R.items[1])
@@ -1248,6 +1474,7 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
       assert(calibration.auto.text:find('8 used') and calibration.source.text:find('Low'))
       assert(calibration.recommended==72 and options.detectionYards.get()==0)
       x,y,map=0.1,0.2,17
+      m:StartSession()
       loot(cloth)
       now=now+5; x=0.12; timers[0.5]()
       now=now+5; y=0.23; timers[0.5]()
@@ -1316,7 +1543,9 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
       assert(options.detectionYards.get()==93)
       m:OnDisable()
     end
-    ${insightCases}
+    assert(xpcall(function()
+      ${insightCases}
+    end, debug.traceback))
   end
 `));
 if (status !== lua.LUA_OK) throw new Error(to_jsstring(lua.lua_tostring(state, -1)));

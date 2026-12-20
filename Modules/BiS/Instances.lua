@@ -1,3 +1,4 @@
+-- Map guide sources to journal categories, instances and encounters.
 local _, addonTable = ...
 local BiS = addonTable.BiS
 

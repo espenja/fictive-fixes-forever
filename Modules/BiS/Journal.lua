@@ -1,3 +1,4 @@
+-- Collect loot history and show filtered journal rows for the visible part of each list.
 local _, addonTable = ...
 local Addon = addonTable.Addon
 local Module = Addon:GetModule("BiS")
@@ -139,7 +140,7 @@ local function Progress(module, window)
       local pick
       for _, entry in ipairs(slot.all) do
         if not module:IsExcluded(entry) then
-          if module:IsOwned(entry) == "Equipped" then pick = entry; break end
+          if BiS.EquippedLink(entry) then pick = entry; break end
           if not pick or module:IsWanted(entry) then pick = entry end
         end
       end
@@ -200,8 +201,7 @@ local function ClickRow(button)
   HideTooltip(button)
   if IsModifiedClick("CHATLINK") then
     local link = record and record.link or select(2, C_Item.GetItemInfo(entry.item[1]))
-    local insert = ChatFrameUtil and ChatFrameUtil.InsertLink or ChatEdit_InsertLink
-    if link then insert(link) end
+    Widgets.InsertChatLink(link)
   elseif entry then
     Module.journal:Hide()
     Module:InspectEntry(entry)
@@ -336,23 +336,13 @@ function Module:RefreshJournal()
 end
 
 local function CreateMenu(window)
-  local menu = CreateFrame("Frame", nil, window)
-  menu:Hide()
-  menu:SetFrameLevel(window:GetFrameLevel() + 16)
-  menu:EnableMouse(true)
-  Widgets.Panel(menu, COLOR.panel)
-  menu.buttons = {}
+  local menu = Widgets.CreateMenu(window, window)
   local view = CreateFrame("Frame", nil, menu)
   view:SetPoint("TOPLEFT", 4, -4)
   view:SetPoint("BOTTOMRIGHT", -18, 4)
   menu.content = CreateFrame("Frame", nil, view)
   menu.content:SetPoint("TOPLEFT")
   menu.scroll = Widgets.CreateScroll(menu, view, menu.content, 66)
-  menu:SetScript("OnShow", function(self) self:RegisterEvent("GLOBAL_MOUSE_DOWN") end)
-  menu:SetScript("OnHide", function(self) self:UnregisterEvent("GLOBAL_MOUSE_DOWN") end)
-  menu:SetScript("OnEvent", function(self)
-    if not self:IsMouseOver() and not self.owner:IsMouseOver() then self:Hide() end
-  end)
   return menu
 end
 
@@ -389,19 +379,7 @@ local function ShowMenu(window, owner, key, choices)
 end
 
 local function BuildJournal(module)
-  local window = CreateFrame("Frame", FRAME_NAME, UIParent)
-  table.insert(UISpecialFrames, FRAME_NAME)
-  window:Hide()
-  window:SetSize(WIDTH, HEIGHT)
-  window:SetPoint("CENTER")
-  window:SetFrameStrata("DIALOG")
-  window:SetMovable(true)
-  window:SetClampedToScreen(true)
-  window:EnableMouse(true)
-  window:RegisterForDrag("LeftButton")
-  window:SetScript("OnDragStart", function(self) if not self.embedded then self:StartMoving() end end)
-  window:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
-  Widgets.Panel(window, COLOR.canvas)
+  local window = Widgets.CreatePage(FRAME_NAME, WIDTH, HEIGHT)
   Text(window, 17, COLOR.title, "Best in Slot  ·  Journal"):SetPoint("TOPLEFT", 14, -12)
   local close = Action(window, "Close", 60, 22, 11, function() window:Hide() end)
   close:SetPoint("TOPRIGHT", -12, -10)

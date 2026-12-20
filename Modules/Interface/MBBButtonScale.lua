@@ -1,3 +1,4 @@
+-- Apply a temporary scale after MiniMapButtonBag lays out its buttons.
 local _, addonTable = ...
 local Addon = addonTable.Addon
 local Module = Addon:NewModule("MBBButtonScale")
@@ -44,19 +45,22 @@ function Module:OnAddonLoaded(_, name)
   end
 end
 
-function Module:Connect()
-  if not self.hooked then
-    if type(MBB_SetPositions) ~= "function" or not MBB_MinimapButtonFrame or type(MBB_Buttons) ~= "table" then
-      Addon:Print("MiniMapButtonBag Reborn button size is inactive: this version is not supported.")
-      return
-    end
-    hooksecurefunc("MBB_SetPositions", function()
-      if self:IsEnabled() then
-        self:ApplyScale()
-      end
-    end)
-    self.hooked = true
+local function HookPositions(self)
+  -- The hook survives disable. Profile callbacks below do not.
+  if self.hooked then return true end
+  if type(MBB_SetPositions) ~= "function" or not MBB_MinimapButtonFrame or type(MBB_Buttons) ~= "table" then
+    Addon:Print("MiniMapButtonBag Reborn button size is inactive: this version is not supported.")
+    return false
   end
+  hooksecurefunc("MBB_SetPositions", function()
+    if self:IsEnabled() then self:ApplyScale() end
+  end)
+  self.hooked = true
+  return true
+end
+
+function Module:Connect()
+  if not HookPositions(self) then return end
   local db = Addon.db
   db.RegisterCallback(self, "OnProfileChanged", "Refresh")
   db.RegisterCallback(self, "OnProfileCopied", "Refresh")
@@ -64,22 +68,24 @@ function Module:Connect()
   self:Refresh()
 end
 
+local function RefreshAfterCombat(self)
+  if not self.combatFrame then
+    -- A pending restore must survive AceEvent's module-disable cleanup.
+    local frame = CreateFrame("Frame")
+    frame:SetScript("OnEvent", function(eventFrame)
+      eventFrame:UnregisterEvent("PLAYER_REGEN_ENABLED")
+      self:Refresh()
+    end)
+    self.combatFrame = frame
+  end
+  self.combatFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
+end
+
 function Module:Refresh()
   if not self.hooked or not MBB_Options then return end
-  if InCombatLockdown() then
-    if not self.combatFrame then
-      -- A pending restore must survive AceEvent's module-disable cleanup.
-      local frame = CreateFrame("Frame")
-      frame:SetScript("OnEvent", function(eventFrame)
-        eventFrame:UnregisterEvent("PLAYER_REGEN_ENABLED")
-        self:Refresh()
-      end)
-      self.combatFrame = frame
-    end
-    self.combatFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
-  else
-    MBB_SetPositions()
-  end
+  if InCombatLockdown() then return RefreshAfterCombat(self) end
+  -- MBB restores its own sizes first. The hook reapplies ours only while enabled.
+  MBB_SetPositions()
 end
 
 function Module:ApplyScale()

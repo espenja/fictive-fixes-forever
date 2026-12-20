@@ -2,8 +2,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { lua, lauxlib, lualib, to_luastring, to_jsstring } = require(process.argv[2] || "fengari");
 
-function loadModule(name) {
-  const file = path.join(__dirname, "..", "Modules", "Inventory", `${name}.lua`);
+function loadModule(name, folder = "Inventory") {
+  const file = path.join(__dirname, "..", "Modules", folder, `${name}.lua`);
   return `assert(load(${JSON.stringify(fs.readFileSync(file, "utf8"))}, "@${name}.lua"))("FictiveFixesForever", addonTable)`;
 }
 
@@ -11,7 +11,9 @@ const state = lauxlib.luaL_newstate();
 lualib.luaL_openlibs(state);
 const script = `
   local module = {}
-  local addonTable = {Addon = {NewModule = function() return module end}}
+  local merchantPrices = {[13512] = 100, [7068] = 100}
+  local addonTable = {Addon = {db = {char = {merchantPrices = merchantPrices}}, NewModule = function() return module end}}
+  ${loadModule("Pricing", "Economy")}
   ${loadModule("AlchemyCatalog")}
   ${loadModule("AlchemyProfits")}
 
@@ -19,7 +21,7 @@ const script = `
     [13512] = 500000, [13463] = 7720, [13465] = 1502, [13468] = 162500, [8925] = 900,
     [7077] = 3000, [7068] = 1200,
   }
-  local vendor = {[13468] = 500000, [8925] = 500}
+  local vendor = {[8925] = 500}
   Auctionator = {API = {v1 = {
     GetAuctionPriceByItemID = function(_, id) return auctions[id] end,
     GetVendorPriceByItemID = function(_, id) return vendor[id] end,
@@ -32,14 +34,21 @@ const script = `
   assert(flask.profitPerCraft == 475000 - cost, "Deduct ingredients and the auction cut")
   assert(module.economics[25146].profitPerCraft == 420, "One transmute sells three Elemental Fire")
 
+  assert(module.herbPrices[13468] == 162500 and module.herbSources[13468] == "Auctionator",
+    "Use cheaper auction prices for herbs")
+  auctions[13468] = 600000
+  module:RefreshPrices()
+  assert(module.herbPrices[13468] == 500000 and module.economics[17637].totalCost == cost - 162500 + 500000,
+    "Cap Black Lotus for both herbs and crafts even without Auctionator vendor data")
   auctions[13468] = nil
   module:RefreshPrices()
   flask = module.economics[17637]
   assert(flask.totalCost == cost - 162500 + 500000 and flask.profitPerCraft < 0,
     "Use the vendor price after losing the auction quote")
-  assert(not module.herbPrices[13468], "Do not show the vendor fallback as an auction quote")
+  assert(module.herbPrices[13468] == 500000 and module.herbSources[13468] == "Vendor",
+    "Identify confirmed vendor prices for herbs without an auction quote")
 
-  vendor[13468] = nil
+  auctions[13463] = nil
   auctions[7068] = nil
   module:RefreshPrices()
   flask = module.economics[17637]
@@ -51,7 +60,8 @@ const script = `
 
   Auctionator = nil
   module:RefreshPrices()
-  assert(not module.economics[17637] and not module.herbPrices[13463], "Clear stale prices without Auctionator")
+  assert(not module.economics[17637] and not module.herbPrices[13465], "Clear stale prices without Auctionator")
+  assert(module.herbPrices[13468] == 500000, "Keep confirmed vendor prices when Auctionator is unavailable")
 
   local panel = {points = {CENTER = true}}
   function panel:ClearAllPoints() self.points = {} end

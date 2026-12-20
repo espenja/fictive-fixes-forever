@@ -1,3 +1,4 @@
+-- Reuse one scrolling notification for combat entry and exit.
 local _, addonTable = ...
 local Addon = addonTable.Addon
 local Module = Addon:NewModule("CombatNotifications")

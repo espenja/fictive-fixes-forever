@@ -1,3 +1,4 @@
+-- Build the shared controls, item badges and guide labels used by BiS views.
 local _, addonTable = ...
 local BiS = addonTable.BiS
 local GUIDE_BADGES = BiS.Catalog.GUIDE_BADGES
@@ -31,6 +32,64 @@ local function Panel(frame, color, border)
   surface:ClearAllPoints()
   surface:SetPoint("TOPLEFT", 1, -1)
   surface:SetPoint("BOTTOMRIGHT", -1, 1)
+end
+
+-- Both pages can open on their own or inside the guide window.
+local function CreatePage(name, width, height)
+  local page = CreateFrame("Frame", name, UIParent)
+  table.insert(UISpecialFrames, name)
+  page:Hide()
+  page:SetSize(width, height)
+  page:SetPoint("CENTER")
+  page:SetFrameStrata("DIALOG")
+  page:SetMovable(true)
+  page:SetClampedToScreen(true)
+  page:EnableMouse(true)
+  page:RegisterForDrag("LeftButton")
+  page:SetScript("OnDragStart", function(self) if not self.embedded then self:StartMoving() end end)
+  page:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
+  Panel(page, COLOR.canvas)
+  return page
+end
+
+local function CreateMenu(parent, window)
+  local menu = CreateFrame("Frame", nil, parent)
+  menu:Hide()
+  menu:SetFrameLevel(window:GetFrameLevel() + 16)
+  menu:EnableMouse(true)
+  Panel(menu, COLOR.panel)
+  menu.buttons = {}
+  menu:SetScript("OnShow", function(self) self:RegisterEvent("GLOBAL_MOUSE_DOWN") end)
+  menu:SetScript("OnHide", function(self) self:UnregisterEvent("GLOBAL_MOUSE_DOWN") end)
+  menu:SetScript("OnEvent", function(self)
+    if not self:IsMouseOver() and not self.owner:IsMouseOver() then self:Hide() end
+  end)
+  return menu
+end
+
+local function InsertChatLink(link)
+  if not link then return end
+  local insert = ChatFrameUtil and ChatFrameUtil.InsertLink or ChatEdit_InsertLink
+  insert(link)
+end
+
+local function SetItemAppearance(id, label, icon, glow)
+  local _, link, quality = C_Item.GetItemInfo(id)
+  local color = quality and ITEM_QUALITY_COLORS[quality]
+  local r, g, b
+  if color then r, g, b = color.r, color.g, color.b else r, g, b = unpack(COLOR.title) end
+  label:SetTextColor(r, g, b)
+  if glow then glow:SetVertexColor(r, g, b) end
+  if icon then icon:SetTexture(select(5, C_Item.GetItemInfoInstant(id)) or 134400) end
+  return link
+end
+
+local function AddGuideRanks(tooltip, entry)
+  -- The labels are sparse: a guide may skip an item that later guides rank.
+  for index, guide in ipairs(GUIDE_BADGES) do
+    local label = entry.badgeLabels[index]
+    if label then tooltip:AddLine(label, unpack(guide.color)) end
+  end
 end
 
 local function SizeSurface(surface, shell, percent)
@@ -141,6 +200,10 @@ local function SetBadgeLabel(tag, width, height, fontSize)
   end
 end
 
+local function IconParent(button, icon)
+  return icon == button and button or (icon.GetParent and icon:GetParent()) or button
+end
+
 local function SetBadgeClassIcon(tag, button, icon, classToken)
   local coords = CLASS_ICON_COORDS[classToken]
   if not coords then
@@ -148,7 +211,7 @@ local function SetBadgeClassIcon(tag, button, icon, classToken)
     if tag.classIcon then tag.classIcon:Hide() end
     return
   end
-  local iconParent = icon == button and button or (icon.GetParent and icon:GetParent()) or button
+  local iconParent = IconParent(button, icon)
   if tag.classIconOwner ~= iconParent then
     if tag.classIcon then tag.classIcon:Hide() end
     tag.classIcon = iconParent:CreateTexture(nil, "OVERLAY")
@@ -195,7 +258,7 @@ local function SetSpecBadgeIcons(tag, button, specs, placement, size)
   placement = SPEC_ICON_PLACEMENTS[placement] and placement or "topRight"
   local layout = SPEC_ICON_PLACEMENTS[placement]
   local icon = button.Icon or button.icon or button
-  local iconParent = icon == button and button or (icon.GetParent and icon:GetParent()) or button
+  local iconParent = IconParent(button, icon)
   if tag.specIconParent ~= iconParent then
     if tag.specIcons then for _, specIcon in ipairs(tag.specIcons) do specIcon:Hide() end end
     tag.specIcons, tag.specIconSpecs, tag.specIconInfo = {}, {}, {}
@@ -246,13 +309,20 @@ local function SetSpecBadgeIcons(tag, button, specs, placement, size)
   end
 end
 
+local function StyleItemBadge(tag, button, classToken, specs, width, height)
+  local profile = addonTable.Addon.db.profile
+  SetItemBadge(tag, button, classToken, profile.bisBadgeStyle, width, height)
+  SetSpecBadgeIcons(tag, button, specs, profile.bisSpecIconPlacement, profile.bisSpecIconSize)
+end
+
 local function SetBadgeShown(tag, shown)
   shown = not not shown
   tag:SetShown(shown)
   if tag.classIcon then
     tag.classIcon:SetShown(shown and tag.badgeClass ~= nil and not tag.hideClassIconForSpec)
   end
-  for index, icon in ipairs(tag.specIcons or {}) do
+  if not tag.specIcons then return end
+  for index, icon in ipairs(tag.specIcons) do
     icon:SetShown(shown and index <= (tag.specIconCount or 0))
   end
 end
@@ -331,6 +401,8 @@ BiS.Widgets = {
   Art = Art, SPEC_ICON_TEXTURES = SPEC_ICON_TEXTURES,
   COLOR = COLOR, RANK_COLOR = RANK_COLOR,
   Paint = Paint, Panel = Panel, Text = Text, Action = Action,
+  CreatePage = CreatePage, CreateMenu = CreateMenu, InsertChatLink = InsertChatLink,
+  SetItemAppearance = SetItemAppearance, AddGuideRanks = AddGuideRanks, StyleItemBadge = StyleItemBadge,
   CreateSurface = CreateSurface, SizeSurface = SizeSurface,
   CreateBadge = CreateBadge, SetBadgeLabel = SetBadgeLabel, SetItemBadge = SetItemBadge,
   SetSpecBadgeIcons = SetSpecBadgeIcons, SetBadgeShown = SetBadgeShown,

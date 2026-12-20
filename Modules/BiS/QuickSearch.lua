@@ -1,3 +1,4 @@
+-- Search loot and guide items by name, link or source, with keyboard navigation.
 local _, addonTable = ...
 local Addon = addonTable.Addon
 local M = Addon:GetModule("BiS")
@@ -112,12 +113,8 @@ end
 B.QuickSearch = {Find = Find}
 
 local function ResolveItem(row)
-  local _, link, quality = C_Item.GetItemInfo(row.id)
+  local link = W.SetItemAppearance(row.id, row.label, row.icon)
   row.link = row.exactLink or link
-  local color = quality and ITEM_QUALITY_COLORS[quality]
-  if color then row.label:SetTextColor(color.r, color.g, color.b)
-  else row.label:SetTextColor(unpack(COLOR.title)) end
-  row.icon:SetTexture(select(5, C_Item.GetItemInfoInstant(row.id)) or 134400)
 end
 
 local tooltipOwner
@@ -133,10 +130,7 @@ local function ShowTooltip(row, link, entry)
   if link then GameTooltip:SetHyperlink(link) else GameTooltip:SetText(row.label:GetText()) end
   if entry then
     GameTooltip:AddLine(entry.guideName, unpack(COLOR.accent))
-    for i = 1, #Catalog.GUIDE_BADGES do
-      local label = entry.badgeLabels[i]
-      if label then GameTooltip:AddLine(label, unpack(Catalog.GUIDE_BADGES[i].color)) end
-    end
+    W.AddGuideRanks(GameTooltip, entry)
     if entry.suffix then GameTooltip:AddLine("Guide rolls: " .. Catalog.SuffixLabel(entry.suffix), 1, 0.78, 0.36, true) end
     local comparison = M:Comparison(entry)
     if comparison then GameTooltip:AddLine(comparison, 0.8, 0.86, 0.91, true) end
@@ -156,9 +150,7 @@ end
 
 local function Click(window, entry)
   if IsModifiedClick("CHATLINK") then
-    local link = window.rows[window.selected - window.offset].link
-    local insert = ChatFrameUtil and ChatFrameUtil.InsertLink or ChatEdit_InsertLink
-    if link then insert(link) end
+    W.InsertChatLink(window.rows[window.selected - window.offset].link)
   else
     Inspect(window, entry)
   end
@@ -277,20 +269,7 @@ local function CreateItemRow(window, index)
 end
 
 local function BuildWindow()
-  local name = "FictiveFixesForeverQuickSearch"
-  local window = CreateFrame("Frame", name, UIParent)
-  table.insert(UISpecialFrames, name)
-  window:Hide()
-  window:SetSize(588, 416)
-  window:SetPoint("CENTER")
-  window:SetFrameStrata("DIALOG")
-  window:SetMovable(true)
-  window:SetClampedToScreen(true)
-  window:EnableMouse(true)
-  window:RegisterForDrag("LeftButton")
-  window:SetScript("OnDragStart", function(self) if not self.embedded then self:StartMoving() end end)
-  window:SetScript("OnDragStop", window.StopMovingOrSizing)
-  W.Panel(window, COLOR.canvas)
+  local window = W.CreatePage("FictiveFixesForeverQuickSearch", 588, 416)
   window.rows, window.guides, window.results, window.recentMatches = {}, {}, {}, {}
   W.Text(window, 16, COLOR.title, "Loot search"):SetPoint("TOPLEFT", 14, -13)
   W.Action(window, "Close", 54, 22, 11, function() window:Hide() end):SetPoint("TOPRIGHT", -12, -10)

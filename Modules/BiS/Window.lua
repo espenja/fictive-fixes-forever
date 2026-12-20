@@ -1,3 +1,4 @@
+-- Manage the guide window, embedded pages, guide selection and search controls.
 local _, addonTable = ...
 local Addon = addonTable.Addon
 local Module = Addon:GetModule("BiS")
@@ -197,18 +198,15 @@ local function TogglePhase(module)
 end
 
 local function CreateGuideMenu(module, owner)
-  local menu = CreateFrame("Frame", nil, owner)
-  menu:Hide()
+  local menu = Widgets.CreateMenu(owner, module.window)
+  menu.owner = owner
   menu:SetPoint("TOPRIGHT", owner, "BOTTOMRIGHT", 0, -4)
-  menu:SetFrameLevel(module.window:GetFrameLevel() + 16)
-  menu:EnableMouse(true)
-  Panel(menu, COLOR.panel)
 
   local view = CreateFrame("Frame", nil, menu)
   view:SetPoint("TOPLEFT", 6, -6)
   local content = CreateFrame("Frame", nil, view)
   content:SetPoint("TOPLEFT")
-  local buttons, class, y = {}, nil, 0
+  local class, y = nil, 0
   for _, key in ipairs(packs) do
     local pack = addonTable.BiSGuides[key]
     if class ~= pack.class then
@@ -225,7 +223,7 @@ local function CreateGuideMenu(module, owner)
     button:SetPoint("TOPRIGHT", 0, -y)
     button:SetHeight(22)
     button.label:SetText(pack.spec)
-    buttons[key] = button
+    menu.buttons[key] = button
     y = y + 22
   end
 
@@ -237,12 +235,6 @@ local function CreateGuideMenu(module, owner)
   content:SetSize(width - 6 - right, y)
   if scrolling then UpdateScroll(CreateScroll(menu, view, content, 66), y - height) end
 
-  menu.buttons = buttons
-  menu:SetScript("OnShow", function(self) self:RegisterEvent("GLOBAL_MOUSE_DOWN") end)
-  menu:SetScript("OnHide", function(self) self:UnregisterEvent("GLOBAL_MOUSE_DOWN") end)
-  menu:SetScript("OnEvent", function(self)
-    if not self:IsMouseOver() and not owner:IsMouseOver() then self:Hide() end
-  end)
   return menu
 end
 

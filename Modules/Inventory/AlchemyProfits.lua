@@ -1,12 +1,13 @@
+-- Compares Alchemy craft profits and herb prices in a searchable, sortable panel.
 local _, addonTable = ...
 local Addon = addonTable.Addon
 local Module = Addon:NewModule("AlchemyProfits")
 local Catalog = addonTable.AlchemyCatalog
+local Pricing = addonTable.Pricing
 
 Module.displayName = "Alchemy profits"
 Module.description = "Compare auction sale prices with the lowest auction or vendor reagent cost and estimate the net from crafting and selling each recipe."
 
-local ADDON_NAME = "FictiveFixesForever"
 local MINIMUM_SKILL = 250
 local PANEL_WIDTH = 1180
 local PANEL_HEIGHT = 620
@@ -21,6 +22,7 @@ local HEADER_HEIGHT = 28
 local COLUMN_HEADER_HEIGHT = 20
 local FALLBACK_ICON = "Interface\\Icons\\INV_Misc_Herb_01"
 local RECIPES = {}
+local RECIPE_INFO = {}
 local HERBS = {}
 
 for _, recipe in ipairs(Catalog.recipes) do
@@ -61,10 +63,6 @@ local function CreateText(parent, template)
   return text
 end
 
-local function SetButtonLabel(button, value)
-  button.label:SetText(value)
-end
-
 local function CreateTextButton(parent, width, text)
   local button = CreateFrame("Button", nil, parent)
   button:SetSize(width, 18)
@@ -103,22 +101,17 @@ local function FormatProfit(value)
   return color .. sign .. FormatMoney(math.abs(value)) .. "|r"
 end
 
-local function FormatHerbName(item)
-  return "|cff" .. item.color .. item.name .. "|r"
-end
+local function GetIngredientText(module, recipe)
+  local info = RECIPE_INFO[recipe]
+  if info.materials then return info.materials end
 
-local function GetIngredientName(module, itemID)
-  local data = Catalog.ingredients[itemID]
-  if data then return data.name end
-  local name = module:QueryItemInfo(itemID)
-  return name or ("Item " .. itemID)
-end
-
-local function BuildIngredientText(module, recipe)
+  -- Only catalog names are stable. Item data can arrive after the first render.
+  local catalogOnly = true
   local parts = {}
   for _, ingredient in ipairs(recipe.ingredients) do
     local data = Catalog.ingredients[ingredient.itemID]
-    local name = GetIngredientName(module, ingredient.itemID)
+    if not data then catalogOnly = false end
+    local name = data and data.name or module:QueryItemInfo(ingredient.itemID) or ("Item " .. ingredient.itemID)
     local text = ingredient.quantity .. " " .. name
     if data and data.herb then
       text = "|cff" .. data.color .. text .. "|r"
@@ -129,6 +122,7 @@ local function BuildIngredientText(module, recipe)
   if recipe.needs then
     result = result .. (result ~= "" and "  |  " or "") .. "Requires: " .. recipe.needs
   end
+  if catalogOnly then info.materials = result end
   return result
 end
 
@@ -139,40 +133,45 @@ local function GetAuctionatorAPI()
   return api
 end
 
-local function SplitSearchWords(text)
-  local words = {}
+local function SplitSearchWords(text, words)
+  words = words or {}
   for word in string.gmatch(string.lower(text or ""), "%w+") do
     words[#words + 1] = word
   end
   return words
 end
 
+-- Search runs synchronously. Reuse two rows instead of allocating one per character.
+local distanceRow, nextDistanceRow = {}, {}
 local function EditDistance(left, right)
-  if #left > #right then left, right = right, left end
-  local previous = {}
+  if #left < #right then left, right = right, left end
+  local previous, current = distanceRow, nextDistanceRow
   for column = 0, #right do previous[column] = column end
   for row = 1, #left do
-    local current = {[0] = row}
+    current[0] = row
+    local byte = left:byte(row)
     for column = 1, #right do
-      local cost = left:sub(row, row) == right:sub(column, column) and 0 or 1
+      local cost = byte == right:byte(column) and 0 or 1
       current[column] = math.min(current[column - 1] + 1, previous[column] + 1, previous[column - 1] + cost)
     end
-    previous = current
+    previous, current = current, previous
   end
   return previous[#right]
 end
 
 local function FuzzyWordMatches(query, candidate)
   if candidate:find(query, 1, true) then return true end
+  -- Accept letters in order, even for short abbreviations. Only longer words allow typos.
   local queryPosition = 1
   for position = 1, #candidate do
-    if candidate:sub(position, position) == query:sub(queryPosition, queryPosition) then
+    if candidate:byte(position) == query:byte(queryPosition) then
       queryPosition = queryPosition + 1
       if queryPosition > #query then return true end
     end
   end
-  local maxDistance = math.max(1, math.floor(#query / 3))
-  if #query < 4 or math.abs(#query - #candidate) > maxDistance then return false end
+  if #query < 4 then return false end
+  local maxDistance = math.floor(#query / 3)
+  if math.abs(#query - #candidate) > maxDistance then return false end
   return EditDistance(query, candidate) <= maxDistance
 end
 
@@ -192,27 +191,40 @@ end
 
 for _, herb in ipairs(HERBS) do
   herb.searchWords = SplitSearchWords(herb.data.name)
+  herb.sortName = herb.data.name:lower()
+  herb.label = "|cff" .. herb.data.color .. herb.data.name .. "|r"
 end
 
-local RECIPE_SEARCH_WORDS = {}
 for _, recipe in ipairs(RECIPES) do
   local words = SplitSearchWords(recipe.name)
   for _, ingredient in ipairs(recipe.ingredients) do
     local item = Catalog.ingredients[ingredient.itemID]
-    if item then
-      for _, word in ipairs(SplitSearchWords(item.name)) do
-        words[#words + 1] = word
-      end
-    end
+    if item then SplitSearchWords(item.name, words) end
   end
-  RECIPE_SEARCH_WORDS[recipe] = words
+  local outputCount = recipe.outputCount or 1
+  RECIPE_INFO[recipe] = {
+    searchWords = words,
+    sortName = recipe.name:lower(),
+    label = outputCount > 1 and (recipe.name .. " (" .. outputCount .. "x)") or recipe.name,
+  }
+end
+
+-- Keep unpriced crafts last in either direction. Equal profits fall through to the name sort.
+local function CompareProfit(left, right, descending)
+  local leftProfit = left and left.profitPerCraft
+  local rightProfit = right and right.profitPerCraft
+  if leftProfit == rightProfit then return nil end
+  if leftProfit == nil then return false end
+  if rightProfit == nil then return true end
+  if descending then return leftProfit > rightProfit end
+  return leftProfit < rightProfit
 end
 
 local function GetVisibleRecipes(settings, queryWords, economics)
   local visible = {}
   local favorites = settings.favorites.crafts
   for _, recipe in ipairs(RECIPES) do
-    if MatchesSearch(RECIPE_SEARCH_WORDS[recipe], queryWords) then
+    if MatchesSearch(RECIPE_INFO[recipe].searchWords, queryWords) then
       visible[#visible + 1] = recipe
     end
   end
@@ -220,20 +232,12 @@ local function GetVisibleRecipes(settings, queryWords, economics)
     local leftFavorite = favorites[left.spellID] == true
     local rightFavorite = favorites[right.spellID] == true
     if settings.favoritesOnTop and leftFavorite ~= rightFavorite then return leftFavorite end
-    if settings.sortKey == "profit" then
-      local leftEconomics = economics and economics[left.spellID]
-      local rightEconomics = economics and economics[right.spellID]
-      local leftProfit = leftEconomics and leftEconomics.profitPerCraft
-      local rightProfit = rightEconomics and rightEconomics.profitPerCraft
-      if leftProfit == nil and rightProfit ~= nil then return false end
-      if leftProfit ~= nil and rightProfit == nil then return true end
-      if leftProfit ~= rightProfit then
-        if settings.sortDescending then return leftProfit > rightProfit end
-        return leftProfit < rightProfit
-      end
+    if settings.sortKey == "profit" and economics then
+      local before = CompareProfit(economics[left.spellID], economics[right.spellID], settings.sortDescending)
+      if before ~= nil then return before end
     end
-    local leftName = string.lower(left.name)
-    local rightName = string.lower(right.name)
+    local leftName = RECIPE_INFO[left].sortName
+    local rightName = RECIPE_INFO[right].sortName
     if leftName ~= rightName then
       if settings.sortKey == "name" and settings.sortDescending then return leftName > rightName end
       return leftName < rightName
@@ -256,8 +260,7 @@ local function GetVisibleHerbs(settings, queryWords)
     local leftFavorite = favorites[left.itemID] == true
     local rightFavorite = favorites[right.itemID] == true
     if settings.favoritesOnTop and leftFavorite ~= rightFavorite then return leftFavorite end
-    local leftName = string.lower(left.data.name)
-    local rightName = string.lower(right.data.name)
+    local leftName, rightName = left.sortName, right.sortName
     if leftName ~= rightName then
       if settings.sortKey == "name" and settings.sortDescending then return leftName > rightName end
       return leftName < rightName
@@ -307,90 +310,68 @@ function Module:QueryItemInfo(itemID)
   return name, icon or FALLBACK_ICON
 end
 
-local function GetCurrentPrice(api, cache, checked, itemID)
-  if not checked[itemID] then
-    checked[itemID] = true
-    local price = api.GetAuctionPriceByItemID(ADDON_NAME, itemID)
-    if type(price) == "number" and price > 0 then cache[itemID] = price end
+local function PriceRecipe(recipe, GetRawAuctionPrice, GetMaterialPrice)
+  local ingredients = {}
+  local totalCost, missingCount = 0, 0
+  for index, ingredient in ipairs(recipe.ingredients) do
+    local unitPrice, source = GetMaterialPrice(ingredient.itemID)
+    local cost = unitPrice and unitPrice * ingredient.quantity
+    ingredients[index] = {
+      itemID = ingredient.itemID,
+      quantity = ingredient.quantity,
+      unitPrice = unitPrice,
+      totalCost = cost,
+      source = source,
+    }
+    if cost then
+      totalCost = totalCost + cost
+    else
+      missingCount = missingCount + 1
+    end
   end
-  return cache[itemID]
+
+  -- A missing sale price hides profit, but not a complete reagent cost.
+  if missingCount > 0 then totalCost = nil end
+  local outputCount = recipe.outputCount or 1
+  local salePrice = GetRawAuctionPrice(recipe.itemID)
+  local profitPerCraft
+  if totalCost and salePrice then
+    -- Apply the 5% auction cut to the whole output before rounding to copper.
+    profitPerCraft = math.floor(salePrice * outputCount * 0.95 + 0.5) - totalCost
+  end
+  return {
+    totalCost = totalCost,
+    salePrice = salePrice,
+    profitPerCraft = profitPerCraft,
+    outputCount = outputCount,
+    missingCount = missingCount,
+    ingredients = ingredients,
+  }
 end
 
 function Module:RefreshPrices()
   self.economics = {}
-  self.herbPrices = {}
+  self.herbPrices = self.herbPrices or {}
+  self.herbSources = self.herbSources or {}
   local api = GetAuctionatorAPI()
+  local GetMarketPrice, GetMaterialPrice, GetRawAuctionPrice = Pricing.CraftLookup(api)
+  for _, herb in ipairs(HERBS) do
+    local id = herb.itemID
+    self.herbPrices[id], self.herbSources[id] = GetMarketPrice(id)
+  end
   if not api then
     self.priceStatus = "Auctionator unavailable"
     self:RefreshPanel()
     return
   end
 
-  local auctionPrices, checkedAuctionPrices = {}, {}
-  local materialPrices, materialSources, checkedMaterialPrices = {}, {}, {}
-  local function GetAuctionPrice(itemID)
-    return GetCurrentPrice(api, auctionPrices, checkedAuctionPrices, itemID)
-  end
-  local function GetMaterialPrice(itemID)
-    if not checkedMaterialPrices[itemID] then
-      checkedMaterialPrices[itemID] = true
-      local auctionPrice = GetAuctionPrice(itemID)
-      local vendorPrice
-      if type(api.GetVendorPriceByItemID) == "function" then
-        vendorPrice = api.GetVendorPriceByItemID(ADDON_NAME, itemID)
-      end
-      if type(vendorPrice) == "number" and vendorPrice > 0
-        and (not auctionPrice or vendorPrice <= auctionPrice) then
-        materialPrices[itemID] = vendorPrice
-        materialSources[itemID] = "Vendor"
-      elseif auctionPrice then
-        materialPrices[itemID] = auctionPrice
-        materialSources[itemID] = "Auctionator"
-      end
-    end
-    return materialPrices[itemID], materialSources[itemID]
-  end
-
   local hasMissingPrices = false
   for _, recipe in ipairs(RECIPES) do
-    local totalCost, missingCount, ingredientPrices = 0, 0, {}
-    for _, ingredient in ipairs(recipe.ingredients) do
-      local unitPrice, source = GetMaterialPrice(ingredient.itemID)
-      local ingredientTotal = unitPrice and unitPrice * ingredient.quantity or nil
-      ingredientPrices[#ingredientPrices + 1] = {
-        itemID = ingredient.itemID,
-        quantity = ingredient.quantity,
-        unitPrice = unitPrice,
-        totalCost = ingredientTotal,
-        source = source,
-      }
-      if ingredientTotal then
-        totalCost = totalCost + ingredientTotal
-      else
-        missingCount = missingCount + 1
-      end
-    end
-
-    local salePrice = GetAuctionPrice(recipe.itemID)
-    local profitPerCraft
-    if missingCount == 0 and salePrice then
-      profitPerCraft = math.floor(salePrice * (recipe.outputCount or 1) * 0.95 + 0.5) - totalCost
-    else
-      hasMissingPrices = true
-    end
-    self.economics[recipe.spellID] = {
-      totalCost = missingCount == 0 and totalCost or nil,
-      salePrice = salePrice,
-      profitPerCraft = profitPerCraft,
-      outputCount = recipe.outputCount or 1,
-      missingCount = missingCount,
-      ingredients = ingredientPrices,
-    }
+    local economics = PriceRecipe(recipe, GetRawAuctionPrice, GetMaterialPrice)
+    self.economics[recipe.spellID] = economics
+    if economics.profitPerCraft == nil then hasMissingPrices = true end
   end
 
-  for _, herb in ipairs(HERBS) do
-    self.herbPrices[herb.itemID] = GetAuctionPrice(herb.itemID)
-  end
   self.priceStatus = hasMissingPrices and "Some prices missing" or "Prices updated"
   self:RefreshPanel()
 end
@@ -474,23 +455,16 @@ local function SetFavoriteButton(row, settings)
 end
 
 local function AnchorRowColumns(row)
-  row.icon:ClearAllPoints()
   row.icon:SetPoint("LEFT", row, "LEFT", 7, 0)
-  row.favorite:ClearAllPoints()
   row.favorite:SetPoint("LEFT", row.icon, "RIGHT", 3, 0)
-  row.name:ClearAllPoints()
   row.name:SetPoint("LEFT", row.favorite, "RIGHT", 6, 0)
   row.name:SetWidth(185)
-  row.profit:ClearAllPoints()
   row.profit:SetPoint("RIGHT", row, "RIGHT", -8, 0)
   row.profit:SetWidth(PROFIT_COLUMN_WIDTH)
-  row.cost:ClearAllPoints()
   row.cost:SetPoint("RIGHT", row.profit, "LEFT", -8, 0)
   row.cost:SetWidth(90)
-  row.sale:ClearAllPoints()
   row.sale:SetPoint("RIGHT", row.cost, "LEFT", -8, 0)
   row.sale:SetWidth(82)
-  row.materials:ClearAllPoints()
   row.materials:SetPoint("LEFT", row.name, "RIGHT", 8, 0)
   row.materials:SetPoint("RIGHT", row.sale, "LEFT", -8, 0)
   row.materials:SetPoint("TOP", row, "TOP", 0, -2)
@@ -499,11 +473,9 @@ end
 
 function Module:CreateRow(index)
   local row = CreateFrame("Frame", nil, self.rowContainer)
-  row:SetHeight(RECIPE_ROW_HEIGHT)
   row:EnableMouse(true)
   row.background = row:CreateTexture(nil, "BACKGROUND")
   row.background:SetAllPoints()
-  row.background:SetColorTexture(1, 1, 1, 0.035)
 
   row.icon = row:CreateTexture(nil, "ARTWORK")
   row.favorite = CreateFrame("Button", nil, row)
@@ -515,7 +487,7 @@ function Module:CreateRow(index)
   row.favorite:SetScript("OnClick", function(button)
     local parent = button:GetParent()
     if parent.favoriteKind and parent.favoriteID then
-      if GameTooltip and GameTooltip:IsOwned(button) then GameTooltip:Hide() end
+      HideTooltip(button)
       Module:SetFavorite(parent.favoriteKind, parent.favoriteID)
     end
   end)
@@ -526,7 +498,7 @@ function Module:CreateRow(index)
     GameTooltip:SetText(parent.favoriteTooltip or "Toggle favorite", 1, 1, 1)
     GameTooltip:Show()
   end)
-  row.favorite:SetScript("OnLeave", function(button) HideTooltip(button) end)
+  row.favorite:SetScript("OnLeave", HideTooltip)
 
   row.name = CreateText(row, "GameFontHighlightSmall")
   row.materials = CreateText(row, "GameFontHighlightSmall")
@@ -541,29 +513,42 @@ function Module:CreateRow(index)
   row.cost:SetJustifyH("RIGHT")
   row.profit:SetJustifyH("RIGHT")
 
-  row:SetScript("OnEnter", ShowRecipeTooltip)
-  row:SetScript("OnLeave", HideTooltip)
   AnchorRowColumns(row)
   self.rows[index] = row
   return row
 end
 
-local function ConfigureRecipeRow(module, row, index, topOffset, recipe, settings)
+-- Rows stay at the same index but can switch between crafts and herbs.
+local function SetRowView(row, index, herbsView)
+  local kind = herbsView and "herbs" or "crafts"
+  if row.favoriteKind == kind then return end
+  row.favoriteKind = kind
+  if herbsView then
+    row.background:SetColorTexture(1, 1, 1, index % 2 == 0 and 0.035 or 0.015)
+    row.icon:SetSize(18, 18)
+    row.cost:SetText("")
+    row.profit:SetText("")
+    row.cost:Hide()
+    row.profit:Hide()
+    row.recipe = nil
+    row.economics = nil
+    row:SetScript("OnEnter", nil)
+    row:SetScript("OnLeave", nil)
+  else
+    row.background:SetColorTexture(1, 1, 1, index % 2 == 0 and 0.045 or 0.02)
+    row.icon:SetSize(20, 20)
+    row.cost:Show()
+    row.profit:Show()
+    row:SetScript("OnEnter", ShowRecipeTooltip)
+    row:SetScript("OnLeave", HideTooltip)
+  end
+end
+
+local function SetRecipeDetails(module, row, recipe)
   local economics = module.economics and module.economics[recipe.spellID]
-  local _, icon = module:QueryItemInfo(recipe.itemID)
-  local outputCount = recipe.outputCount or 1
   row:SetHeight(RECIPE_ROW_HEIGHT)
-  row:ClearAllPoints()
-  row:SetPoint("TOPLEFT", module.rowContainer, "TOPLEFT", 0, -topOffset)
-  row:SetPoint("TOPRIGHT", module.rowContainer, "TOPRIGHT", 0, -topOffset)
-  row.background:SetColorTexture(1, 1, 1, index % 2 == 0 and 0.045 or 0.02)
-  row.icon:SetTexture(icon)
-  row.icon:SetSize(20, 20)
-  row.favoriteKind = "crafts"
-  row.favoriteID = recipe.spellID
-  SetFavoriteButton(row, settings)
-  row.name:SetText(outputCount > 1 and (recipe.name .. " (" .. outputCount .. "x)") or recipe.name)
-  row.materials:SetText(BuildIngredientText(module, recipe))
+  row.name:SetText(RECIPE_INFO[recipe].label)
+  row.materials:SetText(GetIngredientText(module, recipe))
   local textHeight = row.materials:GetStringHeight()
   local _, fontHeight = row.materials:GetFont()
   local rowHeight = RECIPE_ROW_HEIGHT
@@ -576,47 +561,25 @@ local function ConfigureRecipeRow(module, row, index, topOffset, recipe, setting
   row.profit:SetText(FormatProfit(economics and economics.profitPerCraft))
   row.recipe = recipe
   row.economics = economics
-  row.icon:Show()
-  row.name:Show()
-  row.materials:Show()
-  row.sale:Show()
-  row.cost:Show()
-  row.profit:Show()
-  row:SetScript("OnEnter", ShowRecipeTooltip)
-  row:SetScript("OnLeave", HideTooltip)
-  row:Show()
   return rowHeight
 end
 
-
-local function ConfigureHerbRow(module, row, index, herb, settings)
-  local _, icon = module:QueryItemInfo(herb.itemID)
-  row:SetHeight(HERB_ROW_HEIGHT)
+local function ConfigureRow(module, row, index, topOffset, entry, settings)
+  SetRowView(row, index, settings.showHerbs)
   row:ClearAllPoints()
-  row:SetPoint("TOPLEFT", module.rowContainer, "TOPLEFT", 0, -(index - 1) * HERB_ROW_HEIGHT)
-  row:SetPoint("TOPRIGHT", module.rowContainer, "TOPRIGHT", 0, -(index - 1) * HERB_ROW_HEIGHT)
-  row.background:SetColorTexture(1, 1, 1, index % 2 == 0 and 0.035 or 0.015)
+  row:SetPoint("TOPLEFT", module.rowContainer, "TOPLEFT", 0, -topOffset)
+  row:SetPoint("TOPRIGHT", module.rowContainer, "TOPRIGHT", 0, -topOffset)
+  local _, icon = module:QueryItemInfo(entry.itemID)
   row.icon:SetTexture(icon)
-  row.icon:SetSize(18, 18)
-  row.favoriteKind = "herbs"
-  row.favoriteID = herb.itemID
+  row.favoriteID = settings.showHerbs and entry.itemID or entry.spellID
   SetFavoriteButton(row, settings)
-  row.name:SetText(FormatHerbName(herb.data))
-  row.materials:SetText("")
-  row.sale:SetText(FormatMoney(module.herbPrices and module.herbPrices[herb.itemID]))
-  row.cost:SetText("")
-  row.profit:SetText("")
-  row.recipe = nil
-  row.economics = nil
-  row.icon:Show()
-  row.name:Show()
-  row.materials:Show()
-  row.sale:Show()
-  row.cost:Hide()
-  row.profit:Hide()
-  row:SetScript("OnEnter", nil)
-  row:SetScript("OnLeave", nil)
-  row:Show()
+  if not settings.showHerbs then return SetRecipeDetails(module, row, entry) end
+
+  row:SetHeight(HERB_ROW_HEIGHT)
+  row.name:SetText(entry.label)
+  row.materials:SetText(module.herbSources and module.herbSources[entry.itemID] or "")
+  row.sale:SetText(FormatMoney(module.herbPrices and module.herbPrices[entry.itemID]))
+  return HERB_ROW_HEIGHT
 end
 
 local function CreateColumnHeader(parent, text, width, sortKey)
@@ -645,7 +608,7 @@ local function CreateColumnHeader(parent, text, width, sortKey)
     GameTooltip:AddLine("Click again to reverse the order.", 0.8, 0.8, 0.8)
     GameTooltip:Show()
   end)
-  button:SetScript("OnLeave", function(control) HideTooltip(control) end)
+  button:SetScript("OnLeave", HideTooltip)
   return button
 end
 
@@ -793,16 +756,16 @@ function Module:CreatePanel()
   craftHeader:SetPoint("LEFT", columns, "LEFT", 54, 0)
   local materialHeader = CreateColumnHeader(columns, "Required materials", 300)
   materialHeader:SetPoint("LEFT", craftHeader, "RIGHT", 8, 0)
-  materialHeader:SetPoint("RIGHT", columns, "RIGHT", -349, 0)
   SetColumnHeaderJustify(materialHeader, "LEFT")
   local saleHeader = CreateColumnHeader(columns, "AH / item", 82)
-  saleHeader:SetPoint("RIGHT", columns, "RIGHT", -259, 0)
+  materialHeader:SetPoint("RIGHT", saleHeader, "LEFT", -8, 0)
   SetColumnHeaderJustify(saleHeader, "RIGHT")
   local costHeader = CreateColumnHeader(columns, "Cost / craft", 90)
-  costHeader:SetPoint("RIGHT", columns, "RIGHT", -161, 0)
+  saleHeader:SetPoint("RIGHT", costHeader, "LEFT", -8, 0)
   SetColumnHeaderJustify(costHeader, "RIGHT")
   local profitHeader = CreateColumnHeader(columns, "Net if crafted & sold", PROFIT_COLUMN_WIDTH, "profit")
   profitHeader:SetPoint("RIGHT", columns, "RIGHT", -8, 0)
+  costHeader:SetPoint("RIGHT", profitHeader, "LEFT", -8, 0)
   SetColumnHeaderJustify(profitHeader, "RIGHT")
 
   local scrollFrame = CreateFrame("ScrollFrame", nil, panel)
@@ -835,10 +798,10 @@ function Module:CreatePanel()
   resizeHandle:SetScript("OnLeave", function()
     resizeGrip:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
   end)
-  local startWidth, startHeight
+  local resizing = false
   resizeHandle:SetScript("OnMouseDown", function(_, button)
     if button ~= "LeftButton" then return end
-    startWidth, startHeight = panel:GetSize()
+    resizing = true
     local left = panel:GetLeft() - UIParent:GetLeft()
     local top = panel:GetTop() - UIParent:GetTop()
     panel:ClearAllPoints()
@@ -846,7 +809,7 @@ function Module:CreatePanel()
     panel:StartSizing("BOTTOMRIGHT")
   end)
   resizeHandle:SetScript("OnMouseUp", function(_, button)
-    if button ~= "LeftButton" or not startWidth then return end
+    if button ~= "LeftButton" or not resizing then return end
     panel:StopMovingOrSizing()
     local width, height = panel:GetSize()
     local current = GetSettings()
@@ -857,7 +820,7 @@ function Module:CreatePanel()
       x = panel:GetLeft() - UIParent:GetLeft(),
       y = panel:GetTop() - UIParent:GetTop(),
     }
-    startWidth, startHeight = nil, nil
+    resizing = false
     Module:RefreshPanel()
   end)
 
@@ -899,10 +862,10 @@ function Module:RefreshPanel()
   else
     self.hint:SetText(self.priceStatus or "Prices not loaded")
   end
-  SetButtonLabel(self.herbsButton, herbsView and "Crafts" or "Herbs")
+  self.herbsButton.label:SetText(herbsView and "Crafts" or "Herbs")
   SetColumnHeaderText(self.craftHeader, herbsView and "Herb" or "Alchemy craft")
-  SetColumnHeaderText(self.materialHeader, herbsView and "" or "Required materials")
-  SetColumnHeaderText(self.saleHeader, herbsView and "AH price" or "AH / item")
+  SetColumnHeaderText(self.materialHeader, herbsView and "Source" or "Required materials")
+  SetColumnHeaderText(self.saleHeader, herbsView and "Market" or "AH / item")
   SetColumnHeaderText(self.costHeader, herbsView and "" or "Cost / craft")
   SetColumnHeaderText(self.profitHeader, herbsView and "" or "Net if crafted & sold")
   self.profitHeader:SetEnabled(not herbsView)
@@ -920,12 +883,8 @@ function Module:RefreshPanel()
   local contentHeight = 0
   for index, entry in ipairs(visibleRows) do
     local row = self.rows[index] or self:CreateRow(index)
-    if herbsView then
-      ConfigureHerbRow(self, row, index, entry, settings)
-      contentHeight = contentHeight + HERB_ROW_HEIGHT
-    else
-      contentHeight = contentHeight + ConfigureRecipeRow(self, row, index, contentHeight, entry, settings)
-    end
+    contentHeight = contentHeight + ConfigureRow(self, row, index, contentHeight, entry, settings)
+    row:Show()
   end
   for rowIndex = #visibleRows + 1, #self.rows do
     self.rows[rowIndex]:Hide()
@@ -1006,7 +965,12 @@ function Module:OnDisable()
     self.db.UnregisterCallback(self, "OnProfileReset")
   end
   if GameTooltip and self.rows then
-    for _, row in ipairs(self.rows) do HideTooltip(row) end
+    HideTooltip(self.craftHeader)
+    HideTooltip(self.profitHeader)
+    for _, row in ipairs(self.rows) do
+      HideTooltip(row)
+      HideTooltip(row.favorite)
+    end
   end
   if self.panel then self.panel:Hide() end
 end
@@ -1035,7 +999,7 @@ Module.options = {
       type = "toggle",
       order = 2,
       name = "Show herb prices instead of recipes",
-      desc = "Switch between the recipe-profit list and the required herbs with their Auctionator auction prices.",
+      desc = "Switch between recipe profits and herb market prices. Herbs use the lower of the auction price and a confirmed unlimited vendor price.",
       get = function() return GetSettings().showHerbs end,
       set = function(_, value)
         GetSettings().showHerbs = value

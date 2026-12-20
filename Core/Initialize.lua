@@ -1,3 +1,4 @@
+-- Load saved settings and apply each profile's module choices.
 local addonName, addonTable = ...
 local Addon = LibStub("AceAddon-3.0"):NewAddon(addonName, "AceConsole-3.0", "AceEvent-3.0")
 addonTable.Addon = Addon
@@ -31,12 +32,25 @@ local defaults = {
   },
 }
 
-function Addon:OnInitialize()
-  self.db = LibStub("AceDB-3.0"):New("FictiveFixesForeverDB", defaults, true)
-  local char = self.db.char
+-- Window settings belong to the character, but the old enable flag can appear in any profile.
+local function MigrateBiSWindowSettings(char)
   char.bisContentScale = char.bisContentScale or char.balanceDruidBiSContentScale
   char.bisDetailsPosition = char.bisDetailsPosition or char.balanceDruidBiSDetailsPosition
   char.balanceDruidBiSContentScale, char.balanceDruidBiSDetailsPosition = nil, nil
+end
+
+local function MigrateBiSModuleFlag(modules)
+  -- AceDB's wildcard default hides whether the profile has an explicit BiS setting.
+  local legacy = rawget(modules, "BalanceDruidBiS")
+  if legacy == nil then return end
+  if rawget(modules, "BiS") == nil then modules.BiS = legacy end
+  modules.BalanceDruidBiS = nil
+end
+
+function Addon:OnInitialize()
+  self.db = LibStub("AceDB-3.0"):New("FictiveFixesForeverDB", defaults, true)
+  MigrateBiSWindowSettings(self.db.char)
+  addonTable.Pricing.InitializeMerchants(self)
   self.db.RegisterCallback(self, "OnProfileChanged", "ApplyModuleStates")
   self.db.RegisterCallback(self, "OnProfileCopied", "ApplyModuleStates")
   self.db.RegisterCallback(self, "OnProfileReset", "ApplyModuleStates")
@@ -50,13 +64,10 @@ end
 
 function Addon:ApplyModuleStates()
   local modules = self.db.profile.modules
-  local legacy = rawget(modules, "BalanceDruidBiS")
-  if legacy ~= nil then
-    if rawget(modules, "BiS") == nil then modules.BiS = legacy end
-    modules.BalanceDruidBiS = nil
-  end
+  MigrateBiSModuleFlag(modules)
   for name, module in self:IterateModules() do
     local enabled = modules[name]
+    -- Before startup, let AceAddon enable modules in load order.
     if not self:IsEnabled() then
       module:SetEnabledState(enabled)
     elseif enabled then

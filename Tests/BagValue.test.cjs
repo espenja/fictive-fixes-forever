@@ -5,14 +5,32 @@ const addonPath = path.resolve(__dirname, "..");
 const workspace = path.dirname(addonPath);
 
 const mocks = `
+  unpack = table.unpack
   UIParent, messages, itemLookups, priceQueries, requests = {}, {}, 0, 0, {}
   catalog, prices = {}, {}
   LE_ITEM_BIND_NONE, LE_ITEM_BIND_ON_EQUIP, LE_ITEM_BIND_ON_USE = 0, 2, 3
   Enum = {ItemBind = {None = 0, OnEquip = 2, OnUse = 3}, ItemQuality = {Artifact = 6, Legendary = 5}}
   function tIndexOf(t, value) for i, v in ipairs(t) do if v == value then return i end end end
   function date() return "12:34:56" end
-  C_Container = {GetContainerNumSlots = function() return 0 end}
+  NUM_BAG_SLOTS, NUM_TOTAL_EQUIPPED_BAG_SLOTS = 4, 5
+  function wipe(t) for k in pairs(t) do t[k]=nil end; return t end
+  C_Container = {
+    GetContainerNumSlots = function(bag)
+      local size=0
+      for i in pairs((liveBags or current.bags)[bag+1] or {}) do size=math.max(size,i) end
+      return size
+    end,
+    GetContainerNumFreeSlots = function() return 0,0 end,
+    GetContainerItemInfo = function(bag,index)
+      local s=(liveBags or current.bags)[bag+1][index]
+      if s and s.itemID then return {itemID=s.itemID,stackCount=s.itemCount,hyperlink=s.itemLink,isBound=s.isBound} end
+    end,
+  }
   C_Item = {
+    GetItemInfoInstant = function(id)
+      local info=catalog['item:'..id].info
+      return id,nil,nil,nil,nil,info[12],info[13]
+    end,
     GetItemInfo = function(link)
       itemLookups = itemLookups + 1
       local entry = catalog[link]
@@ -50,7 +68,10 @@ const mocks = `
   }
   function Auctionator.Utilities.DBKeyFromLink(link, callback) callback({link}) end
   function Auctionator.Utilities.BasicDBKeyFromLink(link) return link end
-  local Addon = {}
+  local Addon = {db={profile={},char={}}}
+  GOLD_AMOUNT,SILVER_AMOUNT,COPPER_AMOUNT='%d Gold','%d Silver','%d Copper'
+  function UIParent:GetWidth() return 1920 end
+  function UIParent:GetEffectiveScale() return 1 end
   function Addon:Print(message) messages[#messages + 1] = message end
   function Addon:NewModule()
     Module = {events = {}, enabled = true}
@@ -78,6 +99,29 @@ const mocks = `
     function frame:SetPoint(...) self.point = {...} end
     function frame:ClearAllPoints() self.point = nil end
     function frame:SetClampedToScreen() end
+    function frame:GetCenter() return 1540,500 end
+    function frame:GetEffectiveScale() return 1 end
+    function frame:EnableMouse() end
+    function frame:EnableMouseWheel() end
+    function frame:SetMovable() end
+    function frame:RegisterForDrag() end
+    function frame:SetAllPoints() end
+    function frame:SetMultiLine() end
+    function frame:SetAutoFocus() end
+    function frame:SetFontObject() end
+    function frame:SetWidth() end
+    function frame:SetScrollChild() end
+    function frame:SetFocus() end
+    function frame:ClearFocus() end
+    function frame:SetCursorPosition() end
+    function frame:HighlightText() end
+    function frame:GetText() return self.text end
+    function frame:SetNormalFontObject() end
+    function frame:SetHighlightFontObject() end
+    function frame:CreateTexture()
+      local function noop() end
+      return {SetPoint=noop,SetAllPoints=noop,SetColorTexture=noop,SetHeight=noop}
+    end
     function frame:SetBackdrop() end
     function frame:SetBackdropColor() end
     function frame:GetFrameLevel() return self.level or 1 end
@@ -107,7 +151,10 @@ const mocks = `
       function text:SetPoint() end
       function text:SetWidth() end
       function text:SetJustifyH() end
+      function text:SetTextColor() end
+      function text:SetWordWrap() end
       function text:SetText(value) self.value = value end
+      function text:GetText() return self.value end
       function text:GetStringHeight() return #self.value / 4 end
       return text
     end
@@ -149,6 +196,13 @@ function run(name, test) {
     file(["Auctionator", "Source", "Utilities", "IsBound.lua"]);
     file(["Auctionator", "Source", "Utilities", "IsVendorable.lua"]);
     file(["Auctionator", "Source", "Utilities", "CreatePaddedMoneyString.lua"]);
+    file(["FictiveFixesForever", "Modules", "Economy", "Pricing.lua"], "namespace");
+    file(["FictiveFixesForever", "Modules", "Economy", "Inventory.lua"], "namespace");
+    execute(`Auctionator.API.v1.GetAuctionPriceByItemID = function(_, id)
+      priceQueries=priceQueries+1; return prices['item:'..id] end`, "Auctionator material quotes");
+    for (const script of ["Core/Session.lua", "Core/Values.lua", "UI/Tracker.lua", "UI/Windows.lua", "UI/ValueDebug.lua"]) {
+      file(["FictiveFixesForever", "Modules", "Inventory", "Harvest", script], "namespace");
+    }
     file(["FictiveFixesForever", "Modules", "Economy", "BagValue.lua"], "namespace");
     execute(test, name);
     console.log(`PASS: ${name}`);
@@ -156,6 +210,77 @@ function run(name, test) {
     lua.lua_close(state);
   }
 }
+
+run("Harvest and Bag Value agree to the copper across live stacks, sorting, transfers and price ceilings", `
+  local H=namespace.Harvest
+  local tracker={panel={},counts={},cash=0}
+  local function herb(id,price)
+    local key=defineItem(id,20,price)
+    catalog[key].info[12],catalog[key].info[13]=7,9
+    return key
+  end
+  local lotus=herb(13468,70990)
+  local dream=herb(13463,5589)
+  local other=herb(8838,1300)
+  local function check(expected,missing)
+    local bags,unknown=H.RefreshValues(tracker,false)
+    local r=assert(Module:CalculateValue())
+    assert(bags==expected and r.bagHerbs==expected, 'Mismatch: Harvest '..bags..' Bag Value '..r.bagHerbs..' expected '..expected)
+    assert(unknown==(missing>0) and r.bags.unpriced==missing)
+    return r
+  end
+  current.bags={{slot(13468,999,false)}} -- Deliberately stale. Neither module should read this.
+  liveBags={{slot(13463,5,false),slot(13468,6,false)},[6]={slot(13463,7,false),slot(8838,3,false)}}
+  current.bankTabs={{slots={slot(13468,2,false)}}}
+  local base=12*5589+3*1300
+  local r=check(base+6*70990,0)
+  assert(r.bank.auction==2*70990)
+  liveBags[1][1],liveBags[6][2]=liveBags[6][2],liveBags[1][1]
+  check(base+6*70990,0)
+  liveBags[1][2].itemCount=4; current.bankTabs[1].slots[1].itemCount=4
+  local moved=check(base+4*70990,0)
+  assert(moved.combined.auction==r.combined.auction)
+  prices[lotus]=650000; check(base+4*500000,0)
+  prices[lotus]=50000; check(base+4*50000,0)
+  prices[lotus]=500000; check(base+4*500000,0)
+  prices[lotus]=nil; prices[dream]=nil; check(3900+4*500000,12)
+  namespace.Addon.db.char.merchantPrices={[8838]=1000}
+  check(3000+4*500000,12)
+  prices[other]=800; check(2400+4*500000,12)
+  liveBags[6][3]=slot(13468,3,true)
+  local bound=check(2400+4*500000,12)
+  assert(bound.vendorOnly.count==3)
+  Auctionator=nil
+  local offline=check(3000+4*500000,12)
+  assert(offline.bags.best==3000+4*500000+15*20)
+`);
+
+run("live legacy and tabbed banks replace rather than supplement cached bank stacks", `
+  defineItem(100,10,200)
+  BankFrame={IsShown=function() return true end}
+  BANK_CONTAINER,NUM_BANKBAGSLOTS=-1,2
+  current.bank={{slot(100,99,false)}}
+  current.bankTabs={{slots={slot(100,98,false)}}}
+  Syndicator.Constants.CharacterBankTabsActive=false
+  liveBags={[0]={slot(100,1,false)},[7]={slot(100,2,false)},[8]={slot(100,3,false)},[9]={slot(100,300,false)}}
+  local r=assert(Module:CalculateValue())
+  assert(r.liveBank and r.bank.count==6 and r.combined.auction==1200)
+  Syndicator.Constants.CharacterBankTabsActive=true
+  Enum.BagIndex={CharacterBankTab_1=6,CharacterBankTab_2=7,AccountBankTab_1=8}
+  r=assert(Module:CalculateValue())
+  assert(r.liveBank and r.bank.count==5 and r.combined.auction==1000)
+`);
+
+run("equipment variants keep their own link quotes and do not inherit material ceilings", `
+  local link=defineItem(123,25,300)
+  catalog[link].info[12]=4
+  catalog['item:123:variant']=catalog[link]; prices['item:123:variant']=900
+  current.bags={{slot(123,1,false),slot(123,1,false)}}
+  current.bags[1][2].itemLink='item:123:variant'
+  namespace.Addon.db.char.merchantPrices={[123]=50}
+  local r=assert(Module:CalculateValue())
+  assert(r.bags.auction==1200 and r.bags.best==1200)
+`);
 
 run("cached tabbed bank, per-stack binding and best-price totals without double-counting", `
   defineItem(1, 6, 140)
@@ -171,13 +296,100 @@ run("cached tabbed bank, per-stack binding and best-price totals without double-
   current.bank = {{slot(1, 999, false)}}
   local result, message = Module:CalculateValue()
   assert(result, message)
-  assert(result.character == "Current-Realm" and result.bankCached)
+  assert(result.character == "Current-Realm" and result.bank)
   assert(result.both.count == 33 and result.both.vendor == 568 and result.both.auction == 4160)
   assert(result.vendorOnly.count == 9 and result.vendorOnly.vendor == 162)
   assert(result.auctionOnly.count == 5 and result.auctionOnly.auction == 100)
-  assert(result.best == 4582, "Best total must choose per-stack values, not add vendor and auction")
+  assert(result.combined.best == 4582, "Best total must choose per-stack values, not add vendor and auction")
+  assert(result.bags.best == 2982 and result.bank.best == 1600)
+  assert(result.bags.unpriced == 0 and result.bank.unpriced == 2 and result.combined.unpriced == 2)
   assert(result.both.unpriced == 2, "Missing auction prices must be counted")
   assert(priceQueries == 4, "Price each auctionable link once and never query bound-only items")
+`);
+
+run("bag herbs, other items and bank auction values reconcile across sorts", `
+  local herb = defineItem(13463, 100, 10000)
+  catalog[herb].info[12], catalog[herb].info[13] = 7, 9
+  local lotus = defineItem(13468, 0, 5025)
+  catalog[lotus].info[12], catalog[lotus].info[13] = 7, 9
+  defineItem(4338, 50, 800)
+  current.bags = {{slot(13463, 5, false), slot(4338, 20, false)}, {slot(13468, 2, false), slot(13463, 7, false)}}
+  current.bankTabs = {{slots = {slot(13463, 3, false), slot(13463, 2, true)}}}
+  newBag(true)
+  Module:Enable()
+  Module:Refresh()
+  local r = Module.result
+  assert(r.bagHerbs == 130050 and r.bags.auction == 146050 and r.bank.auction == 30000)
+  assert(r.bags.count == 34 and r.bank.count == 5 and r.combined.count == 39)
+  assert(r.bags.vendor == 2200 and r.bank.vendor == 500 and r.combined.vendor == 2700)
+  assert(r.combined.auction == 176050 and r.combined.best == 176250 and r.vendorOnly.vendor == 200)
+  local money = Auctionator.Utilities.CreatePaddedMoneyString
+  assert(Module.rows.bags.auction.value == money(146050) and Module.rows.bank.best.value == money(30200))
+  assert(Module.rows.combined.label.value == 'Combined (39)' and Module.rows.combined.best.value == money(176250))
+  assert(Module.statusText.value:find(Auctionator.Utilities.CreatePaddedMoneyString(130050), 1, true))
+  current.bags = {{slot(13468, 2, false), slot(13463, 12, false)}, {slot(4338, 20, false)}}
+  local sorted = assert(Module:CalculateValue())
+  assert(sorted.combined.best == r.combined.best and sorted.bagHerbs == r.bagHerbs)
+  current.bankTabs = {{slots = {}}}
+  Module:Refresh()
+  assert(Module.rows.bank.best.value == money(0) and Module.rows.combined.best.value == money(146050))
+  current.bankTabs = {}
+  Module:Refresh()
+  assert(Module.rows.bank.best.value == '--' and Module.rows.combined.auction.value == '--')
+  assert(Module.rows.bags.best.value == money(146050))
+`);
+
+run("debug compares cached prices and quantities without refreshing or losing page totals", `
+  local herb = defineItem(13463, 100, 10000)
+  catalog[herb].info[1], catalog[herb].info[12], catalog[herb].info[13] = 'Dreamfoil', 7, 9
+  local lotus = defineItem(13468, 0, 5025)
+  catalog[lotus].info[1], catalog[lotus].info[12], catalog[lotus].info[13] = 'Black Lotus', 7, 9
+  current.bags = {{slot(13468,2,false),slot(13463,5,false),slot(13463,7,false)}}
+  current.bankTabs = {{slots={slot(13463,3,false),slot(13463,2,true)}}}
+  for id=1,12 do defineItem(id,1,100); table.insert(current.bags[1],slot(id,1,false)) end
+  newBag(true); Module:Enable(); Module.toggleButton.scripts.OnClick()
+  local toggle=Module.debugButton.scripts.OnClick
+  toggle()
+  local d=Module.valueDebug
+  assert(d.shown and d.point[1]=='TOPRIGHT' and d.total.value=='--' and priceQueries==0)
+  Module:Refresh()
+  local money=namespace.Harvest.Money
+  assert(d.count.value=='14' and d.total.value==money(130050))
+  assert(d.rows[1].id.value=='13463' and d.rows[1].count.value=='12' and d.rows[1].name.value=='Dreamfoil')
+  assert(d.rows[1].price.value==money(10000) and d.rows[1].total.value==money(120000))
+  assert(d.rows[2].price.value==money(5025) and d.rows[2].total.value==money(10050))
+  local queries=priceQueries
+  prices[herb]=20000; current.bags[1][2].itemCount=6
+  toggle(); assert(not d.shown); toggle()
+  assert(priceQueries==queries and d.total.value==money(130050))
+  local scope,column=d.scopeButton.scripts.OnClick,d.columnButton.scripts.OnClick
+  scope(); assert(d.pageText.value=='1 / 2' and d.total.value==money(131250))
+  d.next.scripts.OnClick()
+  assert(d.rows[1].id.value=='13463' and d.count.value=='26' and d.total.value==money(131250))
+  d.copy.scripts.OnClick()
+  local report=d.copyView.box.text
+  assert(report:find('Bag Value | Bags | Market',1,true) and not report:find('Current-Realm',1,true))
+  assert(report:find('1\\tItem\\t1\\t100\\t100',1,true) and report:find('13468\\tBlack Lotus\\t2\\t5025\\t10050',1,true))
+  assert(report:find('26 items | 131250 copper',1,true))
+  d.copyView.back.scripts.OnClick()
+  scope(); assert(d.total.value==money(30000,true) and d.rows[1].price.value=='Bound')
+  column(); assert(d.total.value==money(500) and d.rows[1].count.value=='5')
+  column(); assert(d.total.value==money(30200))
+  scope(); assert(d.total.value==money(Module.result.combined.best))
+  scope(); column(); assert(priceQueries==queries)
+  Module:Refresh()
+  assert(d.rows[1].count.value=='13' and d.rows[1].price.value==money(20000) and d.total.value==money(270050))
+  prices[lotus]=650000
+  d.refresh.scripts.OnClick()
+  d.sortButton.scripts.OnClick()
+  assert(d.rows[1].id.value=='13463' and d.rows[1].count.value=='13')
+  d.sortButton.scripts.OnClick()
+  assert(d.rows[1].id.value=='13468' and d.rows[1].price.value==money(500000))
+  d.sortButton.scripts.OnClick()
+  assert(d.rows[1].total.value==money(1000000))
+  d.filterButton.scripts.OnClick()
+  assert(d.rows[1].source.value=='Capped' and not d.rows[2].shown and d.total.value==money(1260000))
+  Module.toggleButton.scripts.OnClick(); assert(not d.shown)
 `);
 
 run("legacy bank bags and sparse slots are included instead of bank tabs", `
@@ -188,7 +400,8 @@ run("legacy bank bags and sparse slots are included instead of bank tabs", `
   current.bankTabs = {{slots = {slot(1, 999, false)}}}
   local result = assert(Module:CalculateValue())
   assert(result.both.count == 3 and result.vendorOnly.count == 3)
-  assert(result.best == 438 and result.bankCached)
+  assert(result.combined.best == 438 and result.bank.best == 158)
+  assert(result.bank.auction == 140 and result.bags.auction == 280 and result.bagHerbs == 0)
 `);
 
 run("uncached metadata, missing binding and missing market prices stay explicit", `
@@ -202,7 +415,7 @@ run("uncached metadata, missing binding and missing market prices stay explicit"
   local result = assert(Module:CalculateValue())
   assert(result.missingBinding == 2 and result.missingData == 9)
   assert(result.both.unpriced == 4 and result.auctionOnly.unpriced == 5)
-  assert(result.best == 28 and not result.bankCached)
+  assert(result.bags.best == 28 and not result.bank and not result.combined)
   assert(requests[2] and requests[5], "Only a manual calculation may request uncached item data")
 `);
 
@@ -219,23 +432,23 @@ run("manual-only refresh, top-center anchoring and preserved results on failure"
   assert(Module.result == nil and itemLookups == 0 and priceQueries == 0)
   Module.toggleButton.scripts.OnClick()
   Module.refreshButton.scripts.OnClick()
-  assert(Module.result.best == 280 and Module.totalText.value == Auctionator.Utilities.CreatePaddedMoneyString(280))
+  assert(Module.result.bags.best == 280 and Module.rows.bags.best.value == Auctionator.Utilities.CreatePaddedMoneyString(280))
   assert(Module.statusText.value:find("Bank not cached", 1, true))
   local lookups = itemLookups
   current.bags[1][1].itemCount = 5
   bag:Hide()
   assert(not Module.panel:IsShown())
   bag:Show()
-  assert(Module.result.best == 280 and itemLookups == lookups, "Bag events must not recalculate")
+  assert(Module.result.bags.best == 280 and itemLookups == lookups, "Bag events must not recalculate")
   Module.refreshButton.scripts.OnClick()
-  assert(Module.result.best == 700)
+  assert(Module.result.bags.best == 700)
   syndicatorTable.BagCache.isUpdatePending = true
   Module.refreshButton.scripts.OnClick()
-  assert(Module.result.best == 700 and Module.statusText.value:find("Refresh failed", 1, true))
+  assert(Module.result.bags.best == 700 and Module.statusText.value:find("Refresh failed", 1, true))
   syndicatorTable.BagCache.isUpdatePending = false
   prices["item:1"] = nil
   Module.refreshButton.scripts.OnClick()
-  assert(Module.result.best == 30 and Module.rows.both.auction.value:find("*", 1, true))
+  assert(Module.result.bags.best == 30 and Module.rows.both.auction.value:find("*", 1, true))
 `);
 
 run("refresh renders every row using Auctionator money formatting without the missing client API", `
@@ -253,7 +466,7 @@ run("refresh renders every row using Auctionator money formatting without the mi
   assert(Module.rows.vendorOnly.auction.value == "--")
   assert(Module.rows.auctionOnly.vendor.value == "--")
   assert(Module.rows.auctionOnly.auction.value == money(0))
-  assert(Module.totalText.value == money(2520))
+  assert(Module.rows.bags.best.value == money(2520) and Module.rows.combined.best.value == '--')
   assert(Module.statusText.value:find("Refreshed", 1, true))
 `);
 
@@ -322,7 +535,7 @@ run("dependency readiness, invalid snapshots and late Baganator loading report f
   local savedAuctionator = Auctionator
   Auctionator = nil
   result, message = Module:CalculateValue()
-  assert(not result and message:find("Auctionator", 1, true))
+  assert(result and result.bags.count==0)
   Auctionator = savedAuctionator
   current.bags = {{slot(1, 0, false)}}
   result, message = Module:CalculateValue()
