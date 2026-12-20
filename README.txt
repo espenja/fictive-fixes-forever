@@ -135,15 +135,260 @@ Changes that would resize buttons during combat are applied after combat.
 Herb session
 ------------
 Use /fffharvest or gather your first herb to open the tracker. Drag it to move it.
-Close it with x to keep tracking in the background. Use Options to choose Forest,
-Frost, Dusk or Ember and turn floating harvests on or off.
-Each theme has a different crest between the totals. It lights up when you gather herbs.
+Close it with x to keep tracking in the background. Pause stops the clock and
+ignores pickups until you resume. Reset ends the session and keeps its history.
+Deleting the active session ends it without saving it. The next pickup
+or gold reward starts a new one. Reloading or logging back in resumes the same
+session for this character, without counting time offline.
 
+Click Show all at the top left to see all loot and gold. Click Show herbs to
+return to Herbs only (the default). You can also use Options > Tracking mode.
+Both views show the same session and use the same clock. The first
+personal pickup, gold reward or dungeon entry starts the clock. Switch to
+All loot + gold to see everything you picked up while the herb filter was on.
+Switch back to see only herbs from gathering casts. The filter also applies to
+history. Older sessions without gathering details keep their original view.
+
+All loot + gold counts personal item drops, your share of coins and quest gold.
+Gold received shows coins and quest gold alone. Gold per hour adds the estimated
+value of your drops. It ignores spending, trades, mail and vendor payments so
+selling a drop won't count it twice. It uses vendor prices for grey items,
+bind-on-pickup items and quest items. Other items use Auctionator prices or a
+vendor price if no quote is available. Items shows the breakdown. The free slot
+warning counts regular bags only. Items per hour replaces nodes per hour.
+
+In Herbs only, the tracker counts herbs from your own gathering casts.
 The last ten pickups show quantity and stack value, newest first. The bag total
-includes herbs you already owned. Gold per hour uses all herbs gathered since the
-first pickup, including those you sold, divided by elapsed time. Reset clears the
-session, as does reloading or logging out. Prices come from Auctionator's saved
-scan, before fees. No price means no quote; + ? means the total is incomplete.
+includes herbs you already owned. The hourly rate uses all herbs gathered this
+session, even if you sold them. The 15m rate uses the last 15 active minutes,
+or the session so far if shorter. Both use current Auctionator prices before fees.
+No price means no quote. A total marked + ? excludes unpriced herbs.
+Multiple drops from one gathering cast count as one node. A red warning appears
+when three or fewer slots remain in your regular bags and herb bags combined.
+
+Compact mode
+  Click Compact at the bottom right to hide pickup rows and the goal bar.
+  The small frame shows session value, gold per hour, the 15-minute rate,
+  active time and free slots. Click Expand to restore the full frame.
+  Your profile remembers the layout. Tracking continues in both layouts.
+
+Dungeon runs
+  Open History > Runs. To inspect an older session, select it first.
+  Entering a party dungeon starts a visit. Leaving or pressing Reset ends it.
+  Returning counts as another visit, even if you didn't reset the dungeon.
+  A visit isn't proof of a full clear. Raids don't count. Paused and offline
+  time don't count. Reset inside a dungeon starts fresh on the next pickup.
+  Each dungeon shows average earnings and duration, fastest and slowest times,
+  and gold per hour for finished visits. Below that, compare each visit with
+  the previous one. Switch to Show all for coins and non-herb drops.
+
+History and pickups
+  History compares sessions. Select one to see its best find and pickups.
+  Click Delete beside Rename, then check the name and date above the list.
+  Click Delete again to permanently remove the session, its pickups and runs
+  from both views and all reports. Cancel keeps it. Deleting the active session
+  also resets the tracker. Deleting a past session leaves active tracking alone.
+  Pickups on the tracker shows every pickup across this character's sessions.
+  Each line shows local date and time, zone, quantity and value at pickup.
+  A later auction scan won't change these saved prices. Scroll with the mouse
+  wheel or use Previous and Next. Herbs (Items for all loot) and Zones sort by
+  value or quantity.
+  Zones includes travel time unless you pause. The log grows with each pickup.
+
+Session playback
+  Click History > Playback beside a session. Play or pause, drag the timeline,
+  click a pickup or use Previous and Next. Click Speed to cycle through 1x,
+  5x, 10x, 30x and 60x. The totals use prices at pickup and the selected
+  tracker filter. Reopen playback to include new pickups from a live session.
+  The marker follows your recorded position and switches maps automatically.
+  Scroll over the map to zoom in or out around the pointer, up to 8x. Use
+  + and - to zoom around the center. Drag to pan. Fit or a zone change shows
+  the whole map again. Drag the bottom-right grip to resize the playback
+  window. Your profile remembers the size. Right-click the grip to reset it.
+  Show full route reveals all pickups on the displayed map. Hover over an icon
+  for coordinates, timing and prices. Click it to jump to that pickup.
+  Distance is approximate and excludes gaps. Older sessions still have a
+  timeline, but no map trail. Some zones don't provide player positions.
+
+  Record farming routes is on by default in Options. It saves positions during
+  active sessions, even with the tracker closed. Pauses, loading screens and
+  large jumps break the trail. Routes to keep defaults to 20 per character.
+  Lowering the limit removes older recordings, not pickup history or saved
+  routes. Trash trail moves the recorded path for each zone to Routes > Trash.
+  Restoring it creates a saved trail, not a replay. Trashing a live recording
+  stops new position samples for that session. Your pickups are still tracked.
+
+Plan an herb loop
+  Choose History > Playback > Plan herb loop. Green dots mark herbs you
+  gathered. The gold line suggests a shorter trip between them. The planner
+  merges spots within about 15 yards, skips other loot and makes a separate
+  trail for each zone. Two spots make a single leg. Three or more make a loop.
+  The lines don't account for cliffs, water or other obstacles.
+
+  Click Save to Routes to keep a separate route for each zone. Rebuild loop
+  includes new pickups from an ongoing session. Saving creates a new copy.
+
+Saved routes
+  Click Routes on the tracker or type /fffroutes. The library belongs to this
+  character. Previously saved loops appear here automatically. Saved routes
+  survive session deletion, recording cleanup and changes to the herb filter.
+  Search by name or zone. View previews the path without changing either map.
+  Edit changes the name, color, opacity and thickness. Duplicate makes an
+  independent copy with Manual visibility switched off.
+
+  Choose View > Edit points to change the path. Drag a waypoint to move
+  it. Shift-click a line to insert a point, then drag it to make a bend.
+  Right-click a point to remove it. Scroll to zoom and drag empty space to
+  pan. Undo reverses the last edit. Save points updates the saved route and
+  both maps. Cancel or Close discards unsaved moves. Editing a preview in
+  Create route changes the draft only. Click Save route to keep it.
+
+  Click Create route and choose a zone. By default the planner uses all
+  recorded sessions and herbs in the zone. Click one or more rows to restrict
+  either list. Use all clears that selection. Minimum visits counts gathering
+  casts, not stack size. Select one session and click Use recorded path to
+  keep the path you actually took instead of calculating a loop.
+  Preview, then Save route. Update from history adds matching stops from all
+  retained sessions in the zone, keeps earlier stops and reorders the loop.
+  It keeps the original herb and visit filters. Recorded paths do not change.
+
+  Trash hides a route immediately. Open Trash and click Restore to bring it
+  back with its previous settings. Only Delete permanently in Trash erases a
+  saved route, and you must confirm the name. Trash never empties itself.
+
+Calibrate herb detection
+  Open /fffroutes > Calibrate range. The tracker analyzes recorded turns on
+  the way to successful gathers. It also checks new gathers while you farm.
+  A turn can mean terrain or a familiar spawn, not necessarily a sighting.
+  The addon cannot read the exact moment a new herb dot appears.
+
+  For better measurements, assign Mark herb sighting in Key Bindings > AddOns
+  > Fictive Fixes Forever. Zoom out and enable Find Herbs. Press the key when
+  a new dot appears, then gather that herb within 45 seconds. The next
+  successful herb gather counts. A new mark replaces the old one. Pausing,
+  resetting or changing zones cancels it. No need to keep the window open.
+  The key works without movement recording if the zone has map coordinates.
+
+  Analyze history refreshes the results. The tracker looks at up to 50 recent
+  marked sightings and 200 inferred turns. It rejects isolated outliers and
+  prefers at least three consistent marks over estimates from eight or more
+  turns. Confidence describes sample agreement, not confirmed game mechanics.
+  The recommendation uses the lower quarter of those distances with a small
+  margin, capped by the current minimap radius when available. A ~ means
+  the visible radius comes from zoom settings. Apply to new routes sets the
+  default without changing saved routes.
+
+  For an existing herb route, zoom out and choose Routes > View > Use
+  recommended. This checks the latest measurements and minimap range. Exact
+  switches to Balanced. Other modes keep their safety margin. Check coverage,
+  then click Save points to keep your path with the new radius. To optimize
+  the path again from its herb locations, click Recalculate before saving.
+  Cancel discards the preview. Neither choice changes other routes or the
+  default. Recorded paths don't have a detection radius.
+
+Herb detection and coverage
+  Use Options > Herb detection range (yards) to set the distance at which
+  Find Herbs reveals a node. Minimap zoom is not a measurement of that range.
+  Try approaching a visible herb from outside tracking range. Note how far
+  away it is when its icon appears. Repeat and pick a conservative distance.
+  A value of 0 keeps new routes Exact. Once you set a range, new herb routes
+  default to Balanced on maps with a known scale. Saved paths don't change.
+
+  In Create route, click the mode name to cycle through the choices. Set the
+  range in yards by typing, dragging the slider or clicking + and -. Preview
+  shows how far the route can pass from each location.
+    Exact          Visit every known location. No shortcuts.
+    Conservative   Allow half the entered distance.
+    Balanced       Allow 75% of the distance.
+    Aggressive     Allow 95% of the distance.
+    Custom         Use the full number of yards entered.
+  The preview uses that allowance to estimate coverage along the whole path,
+  including the last leg back to the start. Two points make a one-way trip.
+  Exact still shows the entered detection range while editing. Yellow marks
+  waypoints. Green marks covered locations, red marks missed ones. The shaded
+  band shows estimated reach. Hide coverage turns off the band and markers.
+  Travel time assumes a 100% speed mount at 14 yards per second without stops.
+  Terrain, tracking delays and whether a herb has spawned can affect results.
+
+  For an existing loop, choose View, change the mode or radius, and click
+  Recalculate. In Playback > Plan herb loop, click Optimize zone instead.
+  Check the figures before clicking Save points. Undo or Cancel keeps the
+  previous path. Set default range sets the range for future routes only.
+  Saved herb locations stay separate from waypoints, so switching back to
+  Exact restores the locations even after manual edits. For older saved
+  routes, only the last saved waypoints are available as a starting point.
+  Update from history adds locations and rebuilds the path using its saved
+  mode and radius. Duplicate first if you want to keep manual detours.
+  Recorded paths aren't recalculated.
+
+Map visibility
+  Several trails can appear together. Click World and Minimap separately on
+  each row. Click the visibility setting to cycle through these rules:
+    Always           Show on the matching map, even when browsing from afar.
+    In zone          Only show while your character is in that zone.
+    While gathering  Require Find Herbs or Find Minerals to be active.
+    Manual           Click the On/Off control below Manual to show or hide it.
+    Disabled         Keep the route without showing it.
+  Hide all routes temporarily hides the overlays. Settings lets you switch
+  either map off for all routes without changing individual choices.
+  The minimap shows nearby sections only. It needs your position and the zone's
+  size in yards. Both maps hide trails during combat.
+
+Route analysis and guidance
+  In Playback, click Overlay to cycle between the route, nodes, gold, travel
+  time, gold per minute, dry stretches, a specific herb and route comparison.
+  Drag the timeline to a different zone to see its map. Heatmaps use a whole
+  session or all retained sessions on that map. Red means higher values.
+  Hover for details. Travel time includes recorded stops. Gold per minute
+  uses known pickup values and time in each cell, not the whole session.
+  Dry stretches turn red after 90 seconds without a pickup in your filter.
+  Click the herb name to cycle through recorded herbs. Compare draws a second
+  route in blue. Click its name to switch routes. The stats cover both whole
+  sessions, not just the displayed zone.
+
+  Favorite keeps a route outside the retention limit. Removing a favorite
+  applies the limit immediately. Follow route on a finished session marks it
+  as a favorite and draws its trail on the matching zone of the world map.
+  Pace only compares nodes and gold at pickup against the same elapsed time
+  without adding the recorded path. You can compare against one session and
+  show multiple saved routes. Stop ends that comparison and its temporary
+  trail without changing your saved route selections.
+
+Compare farms
+  In History, click Rename on a past or ongoing session. Edit the name above
+  the list. Press Enter or click Save. Escape or Cancel discards the change.
+  Save an empty name to restore the automatic name. You can also use
+  /fffharvest name East route for the current session. Reuse the same name
+  for later sessions on that route. Unnamed sessions use the first
+  pickup's zone or the dungeon where the session started.
+  In History > Compare, choose two sessions. The left column shows A and the
+  right shows B. Compare saved values with estimates at today's prices. Cash
+  stays unchanged. Choose again to select another pair or refresh prices.
+  History > Farms ranks zones by total value divided by total active time.
+  Click By farm name to group whole sessions instead. Click Records for today,
+  the last seven days, lifetime totals, best fully priced hourly rate, best
+  stack and best gathering rate. Click By zone to return to the zone ranking.
+  These reports use saved prices. Click Farms again to refresh the snapshot.
+
+Farming goals
+  In Options, choose session gold, a herb and quantity, or a saved Herb Panel
+  craft list. The bar estimates the time left from your current gathering rate.
+  It waits for a pickup of each missing herb before estimating a whole list.
+  Save craft amounts in /fffherbs, then select the list in Herb session options.
+  Open Plan to see your stock, session pickups and what the missing herbs cost.
+  Turn on Realm counts for Syndicator's bags and banks on this realm.
+  Visit each character's bank to refresh its saved inventory.
+
+Fairy and harvest effects
+  Choose a personality, match the theme or pick a color. The fairy investigates
+  the cursor, rests on the foliage, and sleeps when you pause. It celebrates
+  Black Lotus, completed targets and each 25g of recorded harvest value.
+  Floating effects use the whole stack value. Change the gold thresholds for
+  the green glow, blue sparkles, purple trail and golden burst in Options.
+  Sound for golden bursts and Black Lotus is optional. Turn off Twinkling stars
+  and fairy to stop ambient movement. Floating harvests have a separate toggle.
+  The seasonal themes are Moonwell, Enchanted Garden, Emerald Dream, Autumn,
+  Black Lotus and Celestial. Forest, Frost, Dusk and Ember are still available.
 
 Herb panel and Alchemy profits
 ------------------------------
@@ -428,8 +673,10 @@ The map's quest list, Blizzard's objective tracker, and Questie's tracker also
 mark a quest when one of its rewards appears in any guide for your class.
 Quest labels show BIS only; you don't need to open the quest first.
 Prerequisite quests are not marked unless they give a guide reward themselves.
-On the map, the badge sits below the quest marker. Questie shows a red `[BIS]`
-label at the start of the title so it stays visible on narrow trackers.
+On the map, the badge sits below the quest marker when there is room. On
+compact rows, a smaller badge sits across the bottom of the marker without
+changing row spacing. Questie shows a red `[BIS]` label at the start of the
+title so it stays visible on narrow trackers.
 
 Loot alerts work with the browser closed. The game must expose the loot slot
 or a group roll to warn you before someone receives an item. Master loot and
@@ -538,7 +785,9 @@ Manual validation
     its reward icons aren't tagged.
 19. Before opening the quest details, check that Winterfall Activity has BIS
     below its question mark in the map quest list. Hide quest objectives in
-    the log and check that compact rows still leave room for the badge. Track
+    the log and check that a smaller badge fits on the marker without moving
+    the next row. Open quest details and close the map with Esc, including
+    during combat. Check that no protected action is blocked. Track
     the quest in Blizzard's tracker, then in Questie, where `[BIS]` should
     appear before the title. Track an unrelated quest; it should not be tagged.
 20. After /reload, accept a quest with a guide reward on a druid. Check that

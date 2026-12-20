@@ -5,4 +5,7 @@
   <Binding name="FFFLOOTHOVER" category="ADDONS">
     FictiveFixesForever_LootSearch(true)
   </Binding>
+  <Binding name="FFFHERBSIGHTING" category="ADDONS">
+    FictiveFixesForever_HerbSighting()
+  </Binding>
 </Bindings>

@@ -1,0 +1,379 @@
+local _, addonTable = ...
+local H = addonTable.Harvest
+local M = H.module
+local WIDTH, HEIGHT = 510, 340
+local levels = {1, 1.5, 2, 3, 4, 6, 8}
+
+local function Cursor(view)
+  local x, y = GetCursorPosition()
+  local scale = view:GetEffectiveScale()
+  return x / scale - view:GetLeft(), view:GetTop() - y / scale
+end
+
+function H.RouteCursor(map)
+  local x, y = Cursor(map.view)
+  return map.panX + math.max(0, math.min(WIDTH, x)), map.panY + math.max(0, math.min(HEIGHT, y))
+end
+
+local function Pan(frame, x, y)
+  frame.panX = math.max(0, math.min(x, frame:GetWidth() - WIDTH))
+  frame.panY = math.max(0, math.min(y, frame:GetHeight() - HEIGHT))
+  frame:SetPoint("TOPLEFT", frame.view, "TOPLEFT", -frame.panX, frame.panY)
+end
+
+local function StopPan(frame)
+  frame.view:SetScript("OnUpdate", nil)
+end
+
+local function SetZoom(frame, level, x, y)
+  level = math.max(1, math.min(#levels, level))
+  if frame.level == level then return end
+  StopPan(frame)
+  local zoom = levels[level]
+  local ratio = zoom / (levels[frame.level] or 1)
+  frame.level = level
+  frame:SetSize(WIDTH * zoom, HEIGHT * zoom)
+  Pan(frame, (frame.panX + x) * ratio - x, (frame.panY + y) * ratio - y)
+  frame.percent:SetText(("%.0f%%"):format(zoom * 100))
+  frame.routeCount = nil
+  return true
+end
+
+local function Navigation(frame, parent)
+  local view = frame.view
+  frame.panX, frame.panY = 0, 0
+  frame.controls = CreateFrame("Frame", nil, parent)
+  frame.controls:SetSize(184, 23)
+  frame.controls:SetPoint("TOPRIGHT", -18, -440)
+  frame.percent = H.Label(frame.controls, "GameFontHighlightSmall", "TOPLEFT", 46, -6)
+  local function Zoom(level, x, y)
+    if frame.mapID and not frame.dragPoint and SetZoom(frame, level, x, y) then parent.redraw() end
+  end
+  H.Routes.Button(frame.controls, "-", -146, 30, function() Zoom(frame.level - 1, WIDTH / 2, HEIGHT / 2) end, 0)
+  H.Routes.Button(frame.controls, "+", -62, 30, function() Zoom(frame.level + 1, WIDTH / 2, HEIGHT / 2) end, 0)
+  frame.fit = H.Routes.Button(frame.controls, "Fit", 0, 54, function() Zoom(1, 0, 0) end, 0)
+  local function Wheel(_, delta)
+    Zoom(frame.level + (delta > 0 and 1 or -1), Cursor(view))
+  end
+  local function Drag()
+    local x, y = Cursor(view)
+    Pan(frame, frame.dragX - x, frame.dragY - y)
+  end
+  local function Start()
+    if frame.level == 1 or frame.dragPoint then return end
+    local x, y = Cursor(view)
+    frame.dragX, frame.dragY = frame.panX + x, frame.panY + y
+    view:SetScript("OnUpdate", Drag)
+  end
+  local function Stop()
+    StopPan(frame)
+    if frame.dragPoint then frame.finishDrag() end
+  end
+  function frame.EnablePan(surface)
+    surface:EnableMouse(true)
+    surface:EnableMouseWheel(true)
+    surface:SetScript("OnMouseWheel", Wheel)
+    surface:RegisterForDrag("LeftButton")
+    surface:SetScript("OnDragStart", Start)
+    surface:SetScript("OnDragStop", Stop)
+  end
+  frame.EnablePan(view)
+end
+
+-- The map and the world map use the same top-left origin, with y increasing down.
+function H.RouteLine(parent, pool, index, x1, y1, x2, y2, r, g, b, a, thickness)
+  local line = pool[index]
+  if not line then
+    line = parent:CreateLine(nil, "ARTWORK")
+    pool[index] = line
+  end
+  if x1 == x2 and y1 == y2 then
+    line:Hide()
+    return line
+  end
+  local width, height = parent:GetWidth(), parent:GetHeight()
+  line:SetStartPoint("TOPLEFT", parent, x1 * width, -y1 * height)
+  line:SetEndPoint("TOPLEFT", parent, x2 * width, -y2 * height)
+  line:SetThickness(thickness)
+  line:SetColorTexture(r, g, b, a)
+  line:Show()
+  return line
+end
+
+local function MapArt(frame, mapID)
+  for _, tile in ipairs(frame.tiles) do tile:Hide() end
+  if not C_Map.GetMapArtLayers or not C_Map.GetMapArtLayerTextures then return end
+  local layers = C_Map.GetMapArtLayers(mapID)
+  local layer = layers and layers[1]
+  if not layer then return end
+  local w, h = layer.layerWidth, layer.layerHeight
+  local tw, th = layer.tileWidth, layer.tileHeight
+  if w <= 0 or h <= 0 or tw <= 0 or th <= 0 then return end
+  local files = C_Map.GetMapArtLayerTextures(mapID, 1)
+  local cols, rows = math.ceil(w / tw), math.ceil(h / th)
+  local width, height = frame:GetWidth(), frame:GetHeight()
+  if not files then return end
+  for i = 1, cols * rows do
+    if not files[i] or files[i] == 0 then return end
+  end
+  for i = 1, cols * rows do
+    local x, y = (i - 1) % cols * tw, math.floor((i - 1) / cols) * th
+    -- The final row and column can include padding outside the map.
+    local dx, dy = math.min(tw, w - x), math.min(th, h - y)
+    local tile = frame.tiles[i]
+    if not tile then
+      tile = frame:CreateTexture(nil, "BACKGROUND", nil, 1)
+      tile:SetAlpha(0.72)
+      frame.tiles[i] = tile
+    end
+    tile:SetTexture(files[i])
+    tile:SetTexCoord(0, dx / tw, 0, dy / th)
+    tile:SetPoint("TOPLEFT", frame, "TOPLEFT", width * x / w, -height * y / h)
+    tile:SetSize(width * dx / w, height * dy / h)
+    tile:Show()
+  end
+  return true
+end
+
+local function Value(entry, price)
+  return price and H.Money(price * entry.count) or "No price"
+end
+
+local function ShowPickup(pin)
+  local entry, point = pin.entry, pin.point
+  GameTooltip:SetOwner(pin, "ANCHOR_RIGHT")
+  GameTooltip:SetText(entry.name .. " x" .. entry.count)
+  GameTooltip:AddLine(("%s  ·  %.1f, %.1f"):format(entry.zone, point.x * 100, point.y * 100), 1, 1, 1)
+  GameTooltip:AddLine("Session time: " .. H.Clock(entry.elapsed), 1, 1, 1)
+  if pin.since then GameTooltip:AddLine("Since previous node: " .. H.Clock(pin.since), 1, 1, 1) end
+  GameTooltip:AddLine("Value at pickup: " .. Value(entry, entry.price), 1, 1, 1)
+  if entry.id ~= 0 then
+    local quote = M.allLoot and H.LootPrice or H.Price
+    GameTooltip:AddLine("Current value: " .. Value(entry, quote(entry.id)), 1, 1, 1)
+  end
+  GameTooltip:AddLine("Click to jump to this pickup.", 0.5, 1, 0.75)
+  GameTooltip:Show()
+end
+
+local function HidePickup(pin)
+  if GameTooltip:IsOwned(pin) then GameTooltip:Hide() end
+end
+
+local function SeekPickup(pin)
+  pin:GetParent().seek(pin.entry.elapsed)
+end
+
+local function NewPin(frame)
+  local pin = CreateFrame("Button", nil, frame)
+  pin:SetSize(14, 14)
+  frame.EnablePan(pin)
+  pin.glow = H.Light(pin, 3, 40)
+  pin.glow:SetDrawLayer("BACKGROUND")
+  pin.glow:SetVertexColor(1, 0.68, 0.08)
+  pin.glow:SetPoint("CENTER")
+  pin.border = pin:CreateTexture(nil, "BORDER")
+  pin.border:SetAllPoints()
+  pin.icon = pin:CreateTexture(nil, "ARTWORK")
+  pin.icon:SetSize(12, 12)
+  pin.icon:SetPoint("CENTER")
+  pin.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+  pin:SetScript("OnEnter", ShowPickup)
+  pin:SetScript("OnLeave", HidePickup)
+  pin:SetScript("OnHide", HidePickup)
+  pin:SetScript("OnClick", SeekPickup)
+  pin:Hide()
+  return pin
+end
+
+local function ClearPins(frame)
+  for i = 1, frame.pinCount do
+    local pin = frame.pins[i]
+    pin:Hide()
+    pin.entry, pin.point = nil, nil
+  end
+  frame.pinCount, frame.visible = 0, 0
+end
+
+local function PreparePins(frame, pickups)
+  ClearPins(frame)
+  frame.pickups, frame.pickupCount = pickups, #pickups
+  local previous
+  for _, entry in ipairs(pickups) do
+    local point = frame.route[entry.point]
+    if point and point.map == frame.mapID then
+      local i = frame.pinCount + 1
+      local pin = frame.pins[i] or NewPin(frame)
+      frame.pins[i], frame.pinCount = pin, i
+      pin.entry, pin.point = entry, point
+      pin.since = entry.node and previous and entry.elapsed - previous
+      pin.icon:SetTexture(entry.icon)
+      local rare = H.RarePickup(entry)
+      pin.glow:SetShown(rare)
+      if rare then pin.border:SetColorTexture(1, 0.78, 0.16) else pin.border:SetColorTexture(0.2, 1, 0.55) end
+      pin:SetPoint("CENTER", frame, "TOPLEFT", frame:GetWidth() * point.x, -frame:GetHeight() * point.y)
+    end
+    if entry.node then previous = entry.elapsed end
+  end
+end
+
+local function Endpoint(frame, label, point, offset)
+  if point.map ~= frame.mapID then label:Hide(); return end
+  local width, height = frame:GetWidth(), frame:GetHeight()
+  local x = math.max(20, math.min(width - 20, point.x * width))
+  local y = math.max(8, math.min(height - 8, point.y * height + offset))
+  label:SetPoint("CENTER", frame, "TOPLEFT", x, -y)
+  label:Show()
+end
+
+local function PrepareRoute(frame, route, mapID)
+  frame.route, frame.routeCount = route, #route
+  Endpoint(frame, frame.start, route[1], -14)
+  Endpoint(frame, frame.finish, route[#route], 14)
+  local count = 0
+  for i = 2, #route do
+    local p, q = route[i - 1], route[i]
+    if p.map == mapID and q.map == mapID and not q.gap and (p.x ~= q.x or p.y ~= q.y) then
+      count = count + 1
+      local line = H.RouteLine(frame, frame.lines, count, p.x, p.y, q.x, q.y, 1, 1, 1, 0.38, 2)
+      line.finish = i
+    end
+  end
+  for i = count + 1, frame.lineCount do frame.lines[i]:Hide() end
+  frame.lineCount, frame.elapsed = count, 0
+end
+
+-- Only recolor segments and show or hide pickups crossed since the last draw.
+local function Progress(frame, index, seconds)
+  local lines, pins = frame.lines, frame.pins
+  while frame.elapsed < frame.lineCount and lines[frame.elapsed + 1].finish <= index do
+    frame.elapsed = frame.elapsed + 1
+    lines[frame.elapsed]:SetColorTexture(0.15, 1, 0.52, 1)
+  end
+  while frame.elapsed > 0 and lines[frame.elapsed].finish > index do
+    lines[frame.elapsed]:SetColorTexture(1, 1, 1, 0.38)
+    frame.elapsed = frame.elapsed - 1
+  end
+  while frame.visible < frame.pinCount and pins[frame.visible + 1].entry.elapsed <= seconds do
+    frame.visible = frame.visible + 1
+    pins[frame.visible]:Show()
+  end
+  while frame.visible > 0 and pins[frame.visible].entry.elapsed > seconds do
+    pins[frame.visible]:Hide()
+    frame.visible = frame.visible - 1
+  end
+end
+
+local function ClearTrail(frame)
+  ClearPins(frame)
+  for i = 1, frame.lineCount do frame.lines[i]:Hide() end
+  if frame.partial[1] then frame.partial[1]:Hide() end
+  frame.lineCount = 0
+  frame.route, frame.pickups, frame.seek = nil, nil, nil
+  frame.coords:SetText("")
+  frame.marker:Hide()
+  frame.start:Hide()
+  frame.finish:Hide()
+end
+
+function H.ResetRouteMap(frame)
+  ClearTrail(frame)
+  StopPan(frame)
+  SetZoom(frame, 1, 0, 0)
+  frame.controls:Hide()
+  frame.artLevel = nil
+  for _, tile in ipairs(frame.tiles) do tile:Hide() end
+  frame.mapID = nil
+  frame.zone:SetText("")
+  frame.missingArt:Hide()
+  frame.empty:Show()
+end
+
+function H.ShowRouteArt(frame, display)
+  local changed = frame.mapID ~= display
+  if changed then
+    StopPan(frame)
+    SetZoom(frame, 1, 0, 0)
+    frame.controls:Show()
+    frame.mapID = display
+    local info = C_Map.GetMapInfo(display)
+    frame.zone:SetText(info and info.name or ("Map " .. display))
+    frame.empty:Hide()
+  end
+  if changed or frame.artLevel ~= frame.level then
+    frame.artLevel = frame.level
+    frame.missingArt:SetShown(not MapArt(frame, display))
+  end
+  return changed
+end
+
+function H.DrawRouteMap(frame, log, pickups, seconds, full, seek, hideTrail)
+  local route = log.route
+  if not route or not route[1] then
+    if frame.mapID then H.ResetRouteMap(frame) end
+    return
+  end
+  local index, x, y, mapID = H.RoutePosition(route, seconds)
+  -- During a gap keep the last recorded map, but never invent a position.
+  local point = route[index] or route[1]
+  local display = mapID or point.map
+  local changed = H.ShowRouteArt(frame, display)
+  if hideTrail then
+    if frame.route then ClearTrail(frame) end
+    return
+  end
+  changed = changed or frame.route ~= route or frame.routeCount ~= #route
+  if changed then PrepareRoute(frame, route, display) end
+  if changed or frame.pickups ~= pickups or frame.pickupCount ~= #pickups then PreparePins(frame, pickups) end
+  frame.seek = seek
+  Progress(frame, full and #route or index, full and math.huge or seconds)
+  local nextLine = frame.lines[frame.elapsed + 1]
+  if not full and x and frame.elapsed < frame.lineCount and nextLine.finish == index + 1 then
+    H.RouteLine(frame, frame.partial, 1, point.x, point.y, x, y, 0.15, 1, 0.52, 1, 2)
+  elseif frame.partial[1] then
+    frame.partial[1]:Hide()
+  end
+  if x then
+    frame.marker:SetPoint("CENTER", frame, "TOPLEFT", frame:GetWidth() * x, -frame:GetHeight() * y)
+    frame.marker:Show()
+    frame.coords:SetFormattedText("%.1f, %.1f", x * 100, y * 100)
+  else
+    frame.marker:Hide()
+    frame.coords:SetText("No recorded position at this time.")
+  end
+end
+
+function H.CreateRouteMap(parent)
+  local view = CreateFrame("Frame", nil, parent)
+  view:SetSize(WIDTH, HEIGHT)
+  view:SetClipsChildren(true)
+  local frame = CreateFrame("Frame", nil, view)
+  frame.view = view
+  Navigation(frame, parent)
+  frame.tiles, frame.lines, frame.partial, frame.pins = {}, {}, {}, {}
+  frame.lineCount, frame.pinCount = 0, 0
+  local bg = frame:CreateTexture(nil, "BACKGROUND")
+  bg:SetAllPoints()
+  bg:SetColorTexture(0.025, 0.05, 0.06, 1)
+  local labels = CreateFrame("Frame", nil, view)
+  labels:SetAllPoints(view)
+  labels:SetFrameLevel(frame:GetFrameLevel() + 3)
+  frame.zone = H.Label(labels, "GameFontNormal", "TOPLEFT", 8, -8)
+  frame.coords = H.Label(labels, "GameFontHighlightSmall", "TOPLEFT", 8, -24)
+  frame.missingArt = H.Label(labels, "GameFontNormalSmall", "BOTTOMLEFT", 8, 8, "Map art unavailable. Showing recorded coordinates only.")
+  frame.empty = H.Label(labels, "GameFontHighlight", "CENTER", 0, 0, "No positions recorded for this session.")
+  frame.start = H.Label(frame, "GameFontNormalSmall", "CENTER", 0, 0, "|cff57ff93Start|r")
+  frame.finish = H.Label(frame, "GameFontNormalSmall", "CENTER", 0, 0, "|cffffaa65Finish|r")
+  local marker = CreateFrame("Frame", nil, frame)
+  marker:SetFrameLevel(frame:GetFrameLevel() + 2)
+  marker:SetSize(16, 16)
+  local halo = H.Light(marker, 3, 42)
+  halo:SetPoint("CENTER")
+  halo:SetVertexColor(0.32, 0.88, 1)
+  local wings = H.Light(marker, 2, 22)
+  wings:SetPoint("CENTER", 0, 1)
+  local seed = H.Light(marker, 1, 15)
+  seed:SetPoint("CENTER")
+  frame.marker = marker
+  H.ResetRouteMap(frame)
+  return frame
+end

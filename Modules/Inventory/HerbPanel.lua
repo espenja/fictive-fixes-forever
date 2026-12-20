@@ -4,6 +4,10 @@ local Module = Addon:NewModule("HerbPanel")
 
 Module.displayName = "Herb panel"
 Module.description = "Track herb needs and compare saved craft costs using the lower auction or vendor price."
+Module.pendingItemInfo = {}
+
+local targets = {}
+addonTable.HerbTargets = targets
 
 local NO_LIST = "none"
 local ROW_HEIGHT = 22
@@ -237,6 +241,7 @@ function Module:SaveDraft()
   self:LoadDraft()
   if self.viewMode == "crafts" then self:RefreshCraftPrices() end
   self:RefreshPanel()
+  if targets.Changed then targets.Changed(list.id) end
   NotifyOptions()
   Addon:Print("Saved herb list: " .. name)
 end
@@ -255,6 +260,7 @@ function Module:DeleteSelectedList()
   self:LoadDraft()
   if self.viewMode == "crafts" then self:RefreshCraftPrices() end
   self:RefreshPanel()
+  if targets.Changed then targets.Changed(selectedID) end
   NotifyOptions()
   Addon:Print("Deleted the selected herb list.")
 end
@@ -1047,6 +1053,30 @@ local function CollectBagHerbs(module, herbs)
       end
     end
   end
+end
+
+-- The session planner reads saved quantities, not the current options draft.
+targets.Lists = GetListValues
+targets.Bag = GetBagCount
+targets.Realm = GetTrackedCharacterCount
+
+function targets.Find(id)
+  return FindList(GetSettings(), id)
+end
+
+function targets.Requirements(list)
+  return GetCraftHerbRequirements(Module, list)
+end
+
+function targets.Name(id)
+  return Module:UpdateItemInfo(id)
+end
+
+function targets.Herbs()
+  local herbs = {}
+  CollectBagHerbs(Module, herbs)
+  for id in pairs(HERB_ITEM_IDS) do herbs[id] = true end
+  return herbs
 end
 
 local function GetAllHerbItemIDs(module, showRealmCounts)

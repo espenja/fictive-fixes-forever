@@ -1346,13 +1346,24 @@ try {
       end
       expectUnderMarker()
       QuestLogQuests_Update(9001, 25)
-      expectUnderMarker()
+      local function expectCompactBadge()
+        local tag = assert(bagTag(questTitle))
+        assert(bagLabel(questTitle) == "BIS" and tag:GetBottom() >= nextMapQuest:GetTop()
+          and tag:GetTop() < questMarker:GetTop() and tag:GetRight() < questTitleText:GetLeft()
+          and not tag.mouseClick and not tag.mouseMotion,
+          "Keep the compact badge clear of the next row and title without covering the whole marker")
+        assert(questTitle.bottomPadding == nil and nextMapQuest:GetTop() == questTitle:GetBottom() + 6,
+          "Do not change Blizzard's quest row padding to fit the badge")
+      end
+      expectCompactBadge()
       questMarker:Hide()
       QuestLogQuests_Update(9001)
       expectBesideTitle(questTitle, questTitleText)
       assert(nextMapQuest:GetTop() == questTitle:GetBottom() + 6, "A hidden marker must not leave a gap between rows")
       questMarker:Show()
       QuestLogQuests_Update(9001)
+      expectCompactBadge()
+      QuestLogQuests_Update(9001, 46)
       expectUnderMarker()
       tracker:Update(9002)
       assert(not questieHasBadge(), "Uncached rewards must not tag the Questie title")

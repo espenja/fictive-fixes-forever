@@ -112,19 +112,9 @@ local function HasGuideReward(module, questID)
   return not not match
 end
 
-local function SetMapBadgePadding(row, tag, padding)
-  local oldPadding = tag.mapPadding or 0
-  if oldPadding == padding then return end
-  local bottomPadding = (row.bottomPadding or 0) - oldPadding + padding
-  row.bottomPadding = bottomPadding ~= 0 and bottomPadding or nil
-  tag.mapPadding = padding
-  return true
-end
-
 local function RefreshQuestTitleTags(module)
   local tags = module.questTitleTags
   local contents = QuestScrollFrame.Contents
-  local needsLayout
 
   local function Mark(row, title, marker, inMap)
     local tag = tags[row]
@@ -133,9 +123,20 @@ local function RefreshQuestTitleTags(module)
       tags[row] = tag
     end
     local anchor = marker or title
-    if tag.anchor ~= anchor then
+    local compactOffset
+    if marker and inMap then
+      local rowBottom, markerBottom = row:GetBottom(), marker:GetBottom()
+      -- Native quest rows can overlap by 6 pixels. Leave their layout untouched.
+      local limit = rowBottom and rowBottom + 6
+      if not limit or not markerBottom or markerBottom - 15 < limit then
+        compactOffset = limit and markerBottom and math.max(0, limit - markerBottom) or 0
+      end
+    end
+    if tag.anchor ~= anchor or tag.compactOffset ~= compactOffset then
       tag:ClearAllPoints()
-      if marker and inMap then
+      if compactOffset then
+        tag:SetPoint("BOTTOM", marker, "BOTTOM", 0, compactOffset)
+      elseif marker and inMap then
         tag:SetPoint("TOP", marker, "BOTTOM", 0, -1)
       elseif marker then
         tag:SetPoint("RIGHT", marker, "LEFT", -2, 0)
@@ -143,11 +144,15 @@ local function RefreshQuestTitleTags(module)
         tag:SetPoint("TOPRIGHT", title, "TOPLEFT", -3, 0)
       end
       tag.anchor = anchor
+      tag.compactOffset = compactOffset
     end
-    SetBadgeLabel(tag, 30, 14)
+    if compactOffset then
+      SetBadgeLabel(tag, 22, 10, 8)
+    else
+      SetBadgeLabel(tag, 30, 14)
+    end
     tag.currentQuestRow = true
     tag:Show()
-    return tag
   end
 
   if module.showBadges then
@@ -156,11 +161,7 @@ local function RefreshQuestTitleTags(module)
       if hasReward then
         local marker = contents:FindButtonByQuestID(row.questID)
         if marker and not marker:IsShown() then marker = nil end
-        local tag = Mark(row, row.Text, marker, true)
-        local rowBottom, badgeBottom = row:GetBottom(), tag:GetBottom()
-        -- Native rows can overlap by up to 6 pixels. Reserve room in compact rows.
-        local padding = marker and rowBottom and badgeBottom and math.max(0, rowBottom - badgeBottom + 6) or 0
-        if SetMapBadgePadding(row, tag, padding) then needsLayout = true end
+        Mark(row, row.Text, marker, true)
       end
     end
     -- Follow laid-out blocks only; the tracker's pool also contains auto-quest alerts.
@@ -174,14 +175,12 @@ local function RefreshQuestTitleTags(module)
       block = block.nextBlock
     end
   end
-  for row, tag in pairs(tags) do
+  for _, tag in pairs(tags) do
     if not tag.currentQuestRow then
       tag:Hide()
-      if SetMapBadgePadding(row, tag, 0) then needsLayout = true end
     end
     tag.currentQuestRow = nil
   end
-  if needsLayout then contents:Layout() end
 end
 
 local QUESTIE_BIS_PREFIX = "|cffff696d[BIS]|r "
