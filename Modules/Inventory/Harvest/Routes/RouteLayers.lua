@@ -6,6 +6,33 @@ local world, mini = {}, {}
 local events, listening, timer, interval
 local zone, ghost, overlay
 local worldCount, shared, visible = 0, 0, 0
+local choices = {}
+
+-- Keep temporary choices out of the saved visibility and layer settings.
+function R.QuickChoice(map)
+  return choices[map]
+end
+
+function R.SetQuickChoice(map, choice)
+  if not map then return end
+  local previous = R.QuickChoice(map)
+  if previous == choice then return end
+  if type(previous) == "table" then R.EndRunTracking(previous) end
+  choices[map] = choice
+  R.Changed()
+end
+
+function R.ResetQuickChoices()
+  wipe(choices)
+end
+
+function R.LayerEnabled(route, map, gathering)
+  local choice = R.QuickChoice(route.map)
+  if choice then return choice == route or choice == "all" end
+  local mode = route.visibility
+  return mode == "always" or (mode == "zone" and route.map == map)
+    or (mode == "gather" and gathering) or (mode == "manual" and route.enabled)
+end
 
 function R.VisibleCount()
   return visible
@@ -39,7 +66,8 @@ local function HideWorld()
   worldCount, shared = 0, 0
 end
 
-local function DrawWorld()
+local showRange = false
+local function DrawWorld(x, y, playerMap)
   local frame = WorldMapFrame
   if not frame or not frame:IsShown() then return HideWorld() end
   local map = frame:GetMapID()
@@ -65,11 +93,13 @@ local function DrawWorld()
   local levels = frame.GetPinFrameLevelsManager and frame:GetPinFrameLevelsManager()
   local level = levels and levels:GetValidFrameLevel("PIN_FRAME_LEVEL_AREA_POI") or canvas:GetFrameLevel() + 10
   if overlay:GetFrameLevel() ~= level then overlay:SetFrameLevel(level) end
-  if overlay.map == map and overlay.width == w and overlay.height == h then
-    if overlay.used > 0 and not overlay:IsShown() then overlay:Show() end
+  local cached = overlay.map == map and overlay.width == w and overlay.height == h
+  overlay.map, overlay.width, overlay.height = map, w, h
+  local visible = R.DrawWorldRange(overlay, showRange and x, y, playerMap)
+  if cached then
+    overlay:SetShown(overlay.used > 0 or visible)
     return
   end
-  overlay.map, overlay.width, overlay.height = map, w, h
   worldCount, shared = 0, 0
   local used = 0
   for _, route in ipairs(world) do
@@ -93,7 +123,7 @@ local function DrawWorld()
     for i = used + 1, overlay.used do overlay.lines[i]:Hide() end
   end
   overlay.used = used
-  overlay:SetShown(used > 0)
+  overlay:SetShown(used > 0 or visible)
 end
 
 local function ClearLayers()
@@ -105,7 +135,7 @@ local function ClearLayers()
 end
 
 local function Draw(x, y, map)
-  if #world > 0 or ghost then DrawWorld() end
+  if #world > 0 or ghost or showRange then DrawWorld(x, y, map) end
   local onMini = #mini > 0 and R.DrawMini(mini, x, y, map)
   -- Count each active route once, even when both maps show the same zone.
   SetCount(worldCount + (onMini and #mini - shared or 0))
@@ -114,7 +144,7 @@ end
 local function Tick()
   if InCombatLockdown() then return R.RefreshMaps() end
   local x, y, map
-  if #mini > 0 then
+  if #mini > 0 or (showRange and WorldMapFrame and WorldMapFrame:IsShown()) then
     x, y, map = H.PlayerPosition()
     if map and map ~= zone then return R.RefreshMaps() end
   end
@@ -155,9 +185,21 @@ local function Listen()
   listening = true
 end
 
+-- Some maps expose the player's zone but not the precise coordinates.
+function R.PlayerMapID()
+  if not (C_Map and C_Map.GetBestMapForUnit) then return end
+  local ok, id = pcall(C_Map.GetBestMapForUnit, "player")
+  if ok and not (issecretvalue and issecretvalue(id)) then return id end
+end
+
 function R.RefreshMaps(_, event)
   local db = R.db
-  if db.hidden or not (db.world or db.mini) or (#R.items == 0 and not (db.world and R.ghost)) then
+  for map, choice in pairs(choices) do
+    if type(choice) == "table" and choice.trashed then choices[map] = nil end
+  end
+  showRange = H.RangeVisible("showWorldHerbRange")
+  local routesEnabled = not db.hidden and (db.world or db.mini)
+  if not showRange and (not routesEnabled or (#R.items == 0 and not (db.world and R.ghost))) then
     return R.StopMaps()
   end
   Listen()
@@ -167,28 +209,23 @@ function R.RefreshMaps(_, event)
     return SetCount(0)
   end
   local x, y, map = H.PlayerPosition()
-  zone = map
-  -- Some maps expose the player's zone but not the precise coordinates.
-  if not zone and C_Map and C_Map.GetBestMapForUnit then
-    local ok, id = pcall(C_Map.GetBestMapForUnit, "player")
-    if ok and not (issecretvalue and issecretvalue(id)) then zone = id end
-  end
+  zone = map or R.PlayerMapID()
+  if R.quick and R.quick.map ~= zone then R.quick:Hide() end
   local gathering
   for _, route in ipairs(R.items) do
     local mode = route.visibility
-    local onWorld = db.world and route.world
-    local onMini = db.mini and route.mini and route.map == zone
+    local onWorld = routesEnabled and db.world and route.world
+    local onMini = routesEnabled and db.mini and route.mini and route.map == zone
     if not route.trashed and (onWorld or onMini) then
       if mode == "gather" and gathering == nil then gathering = Gathering() end
-      if mode == "always" or (mode == "zone" and route.map == zone)
-        or (mode == "gather" and gathering) or (mode == "manual" and route.enabled) then
+      if R.LayerEnabled(route, zone, gathering) then
         if onWorld then world[#world + 1] = route end
         if onMini then mini[#mini + 1] = route end
       end
     end
   end
-  ghost = db.world and R.ghost
-  if #mini > 0 then SetTimer(0.1)
+  ghost = routesEnabled and db.world and R.ghost
+  if #mini > 0 or showRange then SetTimer(0.1)
   elseif #world > 0 or ghost then SetTimer(0.5)
   else SetTimer(nil) end
   Draw(x, y, map)

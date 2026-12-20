@@ -21,10 +21,32 @@ local function SettingsForProfile()
   return profile.herbSession
 end
 
+-- Keep the original palette intact so switching profiles or turning greyscale off restores it.
+local greyThemes = {}
+local function Grey(color)
+  local light = 0.2126 * color[1] + 0.7152 * color[2] + 0.0722 * color[3]
+  return {light, light, light}
+end
+
+function H.Theme(key)
+  local settings = SettingsForProfile()
+  key = key or settings.theme or "forest"
+  local theme = themes[key]
+  if not settings.greyscale then return theme end
+  if not greyThemes[key] then
+    greyThemes[key] = {base = Grey(theme.base), accent = Grey(theme.accent), greyscale = true}
+  end
+  return greyThemes[key]
+end
+
 local function Money(copper, incomplete)
   if incomplete and copper == 0 then return "No price" end
   copper = math.floor(copper + 0.5)
   local gold, silver = math.floor(copper / 10000), math.floor(copper / 100) % 100
+  if SettingsForProfile().greyscale then
+    return (gold > 0 and gold .. "g " or "") .. (silver > 0 and silver .. "s " or "")
+      .. copper % 100 .. "c" .. (incomplete and " + ?" or "")
+  end
   local text = (gold > 0 and gold .. "|cffffd36bg|r " or "")
     .. (silver > 0 and silver .. "|cffc6d4e3s|r " or "") .. copper % 100 .. "|cffe69b70c|r"
   return text .. (incomplete and " + ?" or "")
@@ -39,8 +61,10 @@ function H.SetMode(allLoot)
 end
 
 function Module:Reset()
+  H.Routes.ReviewDiscoveries()
   H.EndRun()
   H.CloseSession()
+  H.SessionRangeChanged()
   H.ResetGoal()
   Addon.db.char.herbSessionActive = nil
   H.Storage.Optimize()
@@ -61,7 +85,9 @@ function H.GatherSpell(spellID)
 end
 
 function Module:OnCast(_, unit, _, spellID)
-  if unit ~= "player" or self.paused or self.inCity then return end
+  if unit ~= "player" then return end
+  H.Activity()
+  if self.paused or self.inCity then return end
   if H.GatherSpell(spellID) then
     self.untilTime = GetTime() + 3
     self.newNode = true
@@ -69,6 +95,7 @@ function Module:OnCast(_, unit, _, spellID)
 end
 
 function Module:OnLootOpened()
+  H.Activity()
   self.gathering = GetTime() <= self.untilTime
   self.untilTime = 0
 end
@@ -120,7 +147,8 @@ end
 local function OfferStart(self, entry, price)
   if not self.pendingHerbs then
     -- A declined prompt stays closed for the rest of this node's loot.
-    if not entry.node or SettingsForProfile().askToStart == false then return end
+    local settings = SettingsForProfile()
+    if not entry.node or settings.calm or settings.askToStart == false then return end
     self.pendingHerbs = {}
     H.ShowStartPrompt(entry.name)
   end
@@ -189,9 +217,30 @@ function Module:Open()
   if self.panel:IsShown() then self:Refresh() else self.panel:Show() end
 end
 
+local function ApplyDisplaySettings()
+  local settings = SettingsForProfile()
+  if Module.notices then
+    for _, row in ipairs(Module.notices) do row:Hide() end
+  end
+  if settings.calm then
+    H.DismissStart()
+    H.DismissCityPrompt()
+    H.Routes.DismissOffer()
+    if Module.panel then
+      Module.panel:SetScript("OnUpdate", nil)
+      Module.panel.glow:Hide()
+    end
+  end
+  H.UI.Refresh()
+  H.RefreshHerbRange()
+end
+
 function Module:ProfileChanged()
   local settings = SettingsForProfile()
-  H.UI.Refresh()
+  H.ConfigurePauseChecks()
+  H.ShowHerbRange(H.RangeVisible("showHerbRange"))
+  H.Routes.RefreshMaps()
+  ApplyDisplaySettings()
   H.Insights.Load()
   H.TrimRoutes()
   H.StartRoute()
@@ -214,10 +263,22 @@ function Module:ProfileChanged()
   if settings.hidden then self.panel:Hide() elseif #self.history > 0 or settings.hidden == false then self:Open() end
 end
 
+local function DisplayRow(key, name, order)
+  return {type = "toggle", name = name, order = order, width = "full",
+    get = function() return SettingsForProfile()[key] ~= false end,
+    set = function(_, value)
+      SettingsForProfile()[key] = value
+      if Module.panel then Module:Refresh() end
+    end}
+end
+
 Module.options = {
-  type = "group", name = "Herb session", inline = true,
+  type = "group", name = "Herb session", childGroups = "tab",
   args = {
-    tracker = {type = "header", name = "Tracking and appearance", order = 0},
+    pauses = {type = "group", name = "Automatic pauses", order = 3, args = {}},
+    routes = {type = "group", name = "Route recording and detection", order = 4, args = {}},
+    rings = {type = "group", name = "Map rings", order = 5, args = {}},
+    tracker = {type = "group", name = "Tracker and appearance", order = 2, args = {
     mode = {type = "select", name = "Tracking mode", order = 0.5,
       desc = "Filter the same session without resetting it. All loot includes coins and quest gold.",
       values = {herbs = "Herbs only", all = "All loot + gold"},
@@ -229,11 +290,30 @@ Module.options = {
       set = function(_, value)
         SettingsForProfile().theme = value
         H.UI.Refresh()
+        H.RefreshHerbRange()
         if Module.panel then Module:Refresh() end
       end},
     notices = {type = "toggle", name = "Show floating harvests", order = 2,
       get = function() return not SettingsForProfile().quiet end,
       set = function(_, value) SettingsForProfile().quiet = not value end},
+    showEncounters = DisplayRow("showEncounters", "Show player encounters on the tracker", 1.3),
+    showStats = DisplayRow("showStats", "Show 15m/hr, nodes or items per hour and bag space", 1.4),
+    greyscale = {type = "toggle", name = "Greyscale", order = 1.1,
+      desc = "Remove color from the tracker and theme accents without changing your selected theme.",
+      get = function() return SettingsForProfile().greyscale or false end,
+      set = function(_, value)
+        SettingsForProfile().greyscale = value
+        ApplyDisplaySettings()
+        if Module.panel then Module:Refresh() end
+      end},
+    calm = {type = "toggle", name = "Calm mode", order = 1.2,
+      desc = "Keep tracking quietly. Hide effects, reward sounds, floating pickups, suggestions and automatic prompts. Start sessions manually.",
+      get = function() return SettingsForProfile().calm or false end,
+      set = function(_, value)
+        SettingsForProfile().calm = value
+        ApplyDisplaySettings()
+        if Module.panel then Module:Refresh() end
+      end},
     open = {type = "execute", name = "Show tracker", order = 3,
       disabled = function() return not Module:IsEnabled() end, func = function() Module:Open() end},
     lights = {type = "toggle", name = "Twinkling stars and fairy", order = 4,
@@ -248,6 +328,6 @@ Module.options = {
         SettingsForProfile().askToStart = value
         if not value then H.DismissStart() end
       end},
-    recording = {type = "header", name = "Route recording and detection", order = 4.5},
+    }},
   },
 }

@@ -53,16 +53,12 @@ local function SourceIDs(selected)
   if not selected then return end
   local ids = {}
   for log in pairs(selected) do
-    if not log.routeSourceID then
-      R.db.sourceSerial = (R.db.sourceSerial or 0) + 1
-      log.routeSourceID = R.db.sourceSerial
-    end
-    ids[log.routeSourceID] = true
+    ids[R.SourceID(log)] = true
   end
   return ids
 end
 
-function R.Generate(map, selected, herbs, minVisits, recorded, mode, radius, adaptive)
+function R.Generate(map, selected, herbs, minVisits, recorded, mode, radius, adaptive, context, rule)
   if not map then return nil, "Choose a zone." end
   if recorded then
     local log = selected and next(selected)
@@ -79,10 +75,12 @@ function R.Generate(map, selected, herbs, minVisits, recorded, mode, radius, ada
     end
     return nil, "No connected trail in this zone."
   end
-  local points = H.MergeHerbStops(map, selected, herbs, minVisits or 1, nil, adaptive)
+  local resolved, err = R.ResolveRule(map, selected, herbs, rule, context)
+  if err then return nil, err end
+  local points = H.MergeHerbStops(map, selected, resolved, minVisits or 1, nil, adaptive, context)
   if not points then return nil, "Need two distinct herb locations. Try more sessions or fewer filters." end
   local route = Draft(map, points, false, herbs, minVisits)
-  route.adaptive = adaptive
+  route.adaptive, route.rule = adaptive, rule
   route.sources = SourceIDs(selected)
   route.allSources = not selected
   return R.Plan(route, points, mode, radius)
@@ -97,6 +95,7 @@ local function Insert(route)
   R.db.serial = R.db.serial + 1
   route.id = R.db.serial
   route.revision, route.tag = 1, nil
+  route.updated = time()
   route.name = route.name:gsub("|", ""):match("^%s*(.-)%s*$")
   if route.name == "" then route.name = R.ZoneName(route.map) end
   R.items[#R.items + 1] = route
@@ -109,46 +108,75 @@ function R.Save(draft)
   return draft
 end
 
-function R.Duplicate(route)
+local function CopyExclusions(list)
+  if not list then return end
   local copy = {}
-  for k, v in pairs(route) do if k ~= "archive" then copy[k] = v end end
+  for i, p in ipairs(list) do copy[i] = {map = p.map, x = p.x, y = p.y, reason = p.reason} end
+  return copy
+end
+
+function R.Duplicate(route, linked)
+  local master = R.Master(route)
+  local copy = Draft(route.map, CopyPoints(route.points), route.recorded, route.herbs, route.minVisits)
+  copy.parentID = linked and master.id or nil
+  copy.sources, copy.allSources = CopySet(master.sources), master.allSources
+  copy.world, copy.mini, copy.closed = route.world, route.mini, route.closed
+  copy.mode, copy.radius, copy.adaptive = route.mode, route.radius, route.adaptive
+  copy.legacy, copy.opacity, copy.thickness = route.legacy, route.opacity, route.thickness
+  copy.exclusions = CopyExclusions(route.exclusions)
+  if not linked then copy.familyExclusions = CopyExclusions(master.familyExclusions) end
+  if route.rule then
+    copy.rule = {}
+    for key, value in pairs(route.rule) do copy.rule[key] = value end
+  end
   copy.name = route.name .. " (copy)"
   copy.color = {unpack(route.color)}
-  copy.herbs = CopySet(route.herbs)
-  copy.sources = CopySet(route.sources)
-  copy.points = CopyPoints(route.points)
   if route.spawns then copy.spawns = CopyPoints(route.spawns) end
   copy.visibility, copy.enabled = "manual", false
   return R.Save(copy)
 end
 
 -- Replace only the plan. Keep the route identity, map visibility and style of the edited copy.
-function R.ApplyFilters(route, draft)
+function R.ApplyFilters(route, draft, style, reason)
+  local ok, err = R.Remember(route, reason or "Edit filters")
+  if not ok then return nil, err end
+  if style then
+    route.color = {unpack(style.color)}
+    route.opacity, route.thickness = style.opacity, style.thickness
+  end
+  route.rule = draft.rule
   route.name, route.herbs, route.minVisits = draft.name, draft.herbs, draft.minVisits
   route.sources, route.allSources = draft.sources, draft.allSources
   route.adaptive, route.mode, route.radius = draft.adaptive, draft.mode, draft.radius
   route.points, route.spawns, route.closed = draft.points, draft.spawns, draft.closed
-  route.recorded, route.legacy = false, nil
-  route.revision, route.tag = (route.revision or 1) + 1, nil
-  H.Storage.Optimize()
-  R.Changed()
-end
-
-function R.Update(route)
-  if route.recorded then return nil, "Recorded trails cannot be recalculated." end
-  local points = H.MergeHerbStops(route.map, nil, route.herbs, route.minVisits, route.spawns, route.adaptive)
-  if not points then return nil, "No matching recorded herbs in this zone." end
-  local planned, err = R.Plan(route, points, route.mode, route.radius)
-  if not planned then return nil, err end
-  -- Update from history explicitly adds all retained sessions, unlike editing filters.
-  route.sources, route.allSources = nil, true
-  route.revision, route.tag = (route.revision or 1) + 1, nil
+  route.recorded, route.legacy, route.pendingUpdate = false, nil, nil
+  R.Touch(route)
   H.Storage.Optimize()
   R.Changed()
   return true
 end
 
+function R.Update(route)
+  if route.recorded then return nil, "Recorded trails cannot be recalculated." end
+  local draft, err
+  if route.parentID or route.rule then
+    draft, err = R.Propose(route, not route.parentID)
+  else
+    -- Keep untagged locations from older plans whose sessions predate herb knowledge.
+    local points = H.MergeHerbStops(route.map, nil, route.herbs, route.minVisits, route.spawns, route.adaptive, route)
+    if not points then return nil, "No matching recorded herbs in this zone." end
+    draft = Draft(route.map, points, false, route.herbs, route.minVisits)
+    draft.adaptive, draft.allSources = route.adaptive, true
+    draft, err = R.Plan(draft, points, route.mode, route.radius)
+  end
+  if not draft then return nil, err end
+  draft.name = route.name
+  return R.ApplyFilters(route, draft, nil, "Update from history")
+end
+
 function R.Trash(route)
+  R.EndRunTracking(route)
+  if R.QuickChoice(route.map) == route then R.SetQuickChoice(route.map, nil) end
   route.trashed = true
   R.Changed()
 end
@@ -162,6 +190,13 @@ function R.Delete(route)
   if not route.trashed then return end
   for i, item in ipairs(R.items) do
     if item == route then
+      for _, child in ipairs(R.items) do
+        if child.parentID == route.id then
+          child.parentID, child.sources, child.allSources = nil, CopySet(route.sources), route.allSources
+          child.familyExclusions = CopyExclusions(route.familyExclusions)
+        end
+      end
+      R.ForgetPerformance(route)
       table.remove(R.items, i)
       R.Changed()
       return
@@ -208,6 +243,7 @@ function R.Load()
     char.herbRoutes = {serial = 0, items = {}, world = true, mini = true}
   end
   R.db, R.items = char.herbRoutes, char.herbRoutes.items
+  R.ResetDiscoveryIndex()
   -- Older plans kept only the last set of waypoints. They are the only surviving baseline.
   for _, route in ipairs(R.items) do
     if not route.recorded and not H.Storage.Has(route, "spawns") then

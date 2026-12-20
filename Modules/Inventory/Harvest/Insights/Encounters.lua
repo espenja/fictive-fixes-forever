@@ -7,6 +7,23 @@ local M, I = H.module, H.Insights
 local units, seen = {}, {}
 local visible, peak, since, changed, exposure, pruneAt
 local repeatWindow = 60
+-- Keep session totals in memory so tracker updates don't scan every observation bucket.
+local encounters, watched = 0, 0
+function I.LoadEncounterTotals(log)
+  encounters, watched = 0, 0
+  if not log or not log.observations then return end
+  for _, b in ipairs(log.observations) do
+    if b.watched then
+      encounters = encounters + (b.encounters or 0)
+      watched = watched + b.watched
+    end
+  end
+end
+
+function I.EncounterTotals()
+  return encounters, watched
+end
+
 local mining = {[2575] = true, [2576] = true, [3564] = true, [10248] = true}
 
 local function Secret(value)
@@ -74,6 +91,7 @@ local function Observe(b, unit, now)
     entry = {refs = 1}
     seen[guid] = entry
     b.encounters = (b.encounters or 0) + 1
+    encounters = encounters + 1
     CountFaction(b, unit)
   end
   Change(1, now)
@@ -153,6 +171,7 @@ end
 
 function I.TickEncounters(b, dt)
   if not visible or not b or not I.Enabled("players") then return end
+  watched = watched + dt
   local now = GetTime()
   -- Mouseover has no reliable leave event. Targets can also move out of sight.
   if units.mouseover then Observe(b, "mouseover", now) end

@@ -89,9 +89,8 @@ local function Route(map, tracking)
   if db.hidden then return end
   local choice
   for _, r in ipairs(R.items) do
-    if r.map == map and not r.trashed and r.visibility ~= "off" and
-      (r.world and db.world or r.mini and db.mini) and (r.visibility ~= "manual" or r.enabled)
-      and (r.visibility ~= "gather" or tracking) then
+    if r.map == map and not r.trashed and (r.world and db.world or r.mini and db.mini)
+        and R.LayerEnabled(r, map, tracking) then
       if choice then return "Multiple routes" end
       choice = r
     end
@@ -275,7 +274,10 @@ end
 
 function I.Prune(clear)
   I.Stop()
-  if clear then H.Storage.ClearObservations() end
+  if clear then
+    H.Storage.ClearObservations()
+    I.LoadEncounterTotals(nil)
+  end
   for _, log in ipairs(M.sessions) do
     if not log.insightImported and I.Enabled("positions") and I.Enabled("record") and log.route then
       for _, e in ipairs(log.pickups) do
@@ -291,10 +293,12 @@ end
 
 function I.Load()
   I.Prune(false)
+  I.LoadEncounterTotals(M.log)
   I.Start()
 end
 
 function I.SessionStarted()
+  I.LoadEncounterTotals(nil)
   if lastPrune and I.Server() - lastPrune >= 86400 then H.Storage.Optimize(); lastPrune = I.Server() end
   M.log.insightImported = true
   I.Start()

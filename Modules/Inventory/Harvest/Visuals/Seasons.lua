@@ -107,23 +107,44 @@ local function ConfigureSprite(frame, i, cell)
   sprite:Show()
 end
 
-function H.ApplyCrest(panel, key)
-  if panel.crestKey == key then return end
-  panel.crestKey = key
+-- Static previews sample the same atlas rows as the full tracker, without starting animations.
+local function CrestRegion(key)
   local theme = H.themes[key]
-  local texture = theme.top and seasonal or classic
   local top = theme.top or offsets[key]
-  local bottom = top + (theme.top and 0.125 or 0.25)
+  return theme.top and seasonal or classic, top, top + (theme.top and 0.125 or 0.25)
+end
+
+function H.PreviewCrest(button, key)
+  local texture, top, bottom = CrestRegion(key)
+  local art = button:CreateTexture(nil, "BACKGROUND", nil, -4)
+  art:SetSize(54, 20)
+  art:SetPoint("LEFT", 3, 0)
+  art:SetTexture(texture)
+  art:SetTexCoord(0.18, 0.82, top, bottom)
+  return art
+end
+
+function H.ApplyCrest(panel, key)
+  local grey = H.settings().greyscale or false
+  if panel.crestKey == key and panel.crestGrey == grey then return end
+  panel.crestKey, panel.crestGrey = key, grey
+  local theme = H.themes[key]
+  local texture, top, bottom = CrestRegion(key)
   panel.crest:SetTexture(texture)
   panel.crest:SetTexCoord(0, 1, top, bottom)
   panel.glow:SetTexture(texture)
   panel.glow:SetTexCoord(0, 1, top, bottom)
+  panel.crest:SetDesaturated(grey)
+  panel.glow:SetDesaturated(grey)
 
   local frame = panel.lights
   frame.season = theme.animate
   if theme.sprites then
     frame.motes = frame.motes or {}
-    for i, cell in ipairs(theme.sprites) do ConfigureSprite(frame, i, cell) end
+    for i, cell in ipairs(theme.sprites) do
+      ConfigureSprite(frame, i, cell)
+      frame.motes[i]:SetDesaturated(grey)
+    end
     frame.season(frame, frame.time)
   end
   if frame.motes then

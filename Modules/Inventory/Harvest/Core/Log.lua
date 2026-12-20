@@ -114,33 +114,45 @@ function H.BeginLog()
   addonTable.Addon.db.char.herbSessionActive = true
   M.zone = Zone()
   ZoneStats(M.log, M.zone)
-  SyncDungeon()
   H.Filter()
+  H.ResetActivity()
+  H.ConfigurePauseChecks()
+  SyncDungeon()
   H.StartRoute()
   H.Insights.SessionStarted()
+  H.SessionRangeChanged()
 end
 
--- Only the user's pause is saved. Recheck the city on every world entry, including reloads.
-local function SyncPause()
-  if not M.log then return end
-  local paused = M.inCity ~= false or M.log.paused or false
+-- Manual pauses take precedence. A completed automatic pause becomes a manual
+-- hold unless the player opted into resuming. Cities alone never set that hold.
+local function SyncPause(reason)
+  local log = M.log
+  if not log then return end
+  if log.autoPause and not reason and not H.settings().autoResume then log.paused = true end
+  log.autoPause = reason
+  local paused = M.inCity ~= false or log.paused or reason ~= nil
   if paused == M.paused then return end
   if paused then
     M.pausedAt, M.paused = GetTime(), true
+    H.Routes.PauseTracking()
     SaveTime()
     M.gathering, M.untilTime, M.newNode = false, 0, false
   else
+    H.ResetActivity()
     M.started = M.started + GetTime() - M.pausedAt
     M.pausedAt, M.paused = nil, false
   end
+  H.SessionRangeChanged()
 end
 
 function M:OnWorld()
   H.Insights.Stop()
   H.StopRoute(true)
   H.DismissStart()
+  local wasCity = self.inCity
   self.inCity = InCity()
-  SyncPause()
+  if wasCity and not self.inCity then H.ResetActivity() end
+  SyncPause(self.log and not self.log.paused and H.PauseReason() or nil)
   H.UpdateCityPrompt()
   self:OnZone()
   SyncDungeon()
@@ -153,25 +165,42 @@ function M:CheckCity()
   if InCity() ~= self.inCity then self:OnWorld() end
 end
 
-function M:Pause()
-  if not self.log or self.inCity then return end
-  if not self.paused then
+local function ApplyPause(reason)
+  local wasPaused = M.paused
+  if not wasPaused then
     H.Insights.Stop()
     H.StopRoute()
   end
-  self.log.paused = not self.paused
-  self.log.manualStart = true
-  SyncPause()
-  if not self.paused then
-    self:OnZone()
+  SyncPause(reason)
+  if wasPaused and not M.paused then
+    M:OnZone()
     SyncDungeon()
     H.StartRoute()
     H.Insights.Start()
   end
-  self:Refresh()
+  M:Refresh()
+end
+
+function M:CheckPause(_, unit)
+  if unit and unit ~= "player" then return end
+  if not self.log or self.log.paused or self.inCity then return end
+  local reason = H.PauseReason()
+  if reason ~= self.log.autoPause then ApplyPause(reason) end
+end
+
+function M:Pause()
+  if not self.log or self.inCity then return end
+  H.ResetActivity()
+  local reason = self.paused and H.PauseReason() or nil
+  if reason then return end
+  self.log.paused = not self.paused
+  self.log.manualStart, self.log.autoPause = true, nil
+  ApplyPause(nil)
 end
 
 function H.CloseSession()
+  H.StopPauseChecks()
+  H.Routes.EndRunTracking()
   H.DismissStart()
   H.DismissCityPrompt()
   H.Insights.Stop()
@@ -195,6 +224,7 @@ end
 
 function H.DeleteSession(index)
   H.Insights.Stop()
+  H.Routes.KeepKnowledge(M.sessions[index])
   local log = table.remove(M.sessions, index)
   if log.follow == "pace" then H.ForgetGuide(log) end
   H.RouteRemoved(log)
@@ -217,7 +247,11 @@ function H.LoadLog()
     if not M.log.manualStart then M.log.paused = true end
     local now = GetTime()
     M.started = now - M.log.seconds
-    M.paused = M.inCity ~= false or M.log.paused or false
+    H.ResetActivity()
+    local reason = not M.log.paused and H.PauseReason() or nil
+    if M.log.autoPause and not reason and not H.settings().autoResume then M.log.paused = true end
+    M.log.autoPause = reason
+    M.paused = M.inCity ~= false or M.log.paused or reason ~= nil
     M.pausedAt = M.paused and now or nil
     if not M.paused then
       M.zone = Zone()
@@ -298,6 +332,10 @@ function H.Record(entry, price)
   Append(M.log, entry)
   if not pending then
     H.Insights.Pickup(entry)
+    if entry.gathered then
+      H.Routes.TrackPickup(entry)
+      H.Routes.Discover(M.log, entry)
+    end
     if entry.node then H.MeasureSighting(entry) end
   end
   local herbs = herbViews[M.log]

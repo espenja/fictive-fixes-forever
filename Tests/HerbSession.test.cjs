@@ -17,7 +17,7 @@ const loadHerbs = scripts.map(file => {
 const deflate = fs.readFileSync(path.join(modules, '../Libs/LibDeflate/LibDeflate.lua'), 'utf8')
   .replace('local pow = 1', 'local pow = 1.0').replaceAll('*16777216', '*16777216.0');
 const insightCases = ['Encounters', 'Background', 'Intelligence', 'Availability', 'Population', 'Observations',
-  'Codec', 'Rollup', 'StorageStats', 'Storage'].map(name => {
+  'Codec', 'Rollup', 'StorageStats', 'Storage', 'Families', 'Revisions', 'Filters', 'Performance', 'Sharing'].map(name => {
   const file = `Herb${name}.lua`;
   const source = fs.readFileSync(path.join(__dirname, file), 'utf8');
   return `assert(load(${JSON.stringify('local H,I,R,m,addon,options=...\n' + source)}, '@${file}'))(H,H.Insights,H.Routes,m,addon,options)`;
@@ -69,15 +69,18 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   UIParent.height,UIParent.width = 1080,1920
   methods.SetBlendMode = noop
   methods.SetVertexColor = noop
+  function methods:SetDesaturated(value) self.desaturated=value end
   function methods:SetTexCoord(_,_,top) self.top=top end
   methods.CreateTexture, methods.CreateFontString, methods.CreateMaskTexture = CreateFrame, CreateFrame, CreateFrame
   function methods:SetSize(w,h) self.width,self.height=w,h end
   function methods:GetHeight() return self.height end
   function methods:SetText(value) self.text=value:gsub('|c%x%x%x%x%x%x%x%x',''):gsub('|r','') end
-  function methods:SetColorTexture(r) self.red=r end
+  function methods:SetColorTexture(r,g,b,a) self.red,self.green,self.blue,self.opacity=r,g,b,a end
   function methods:SetTextColor(r) self.red=r end
   function methods:SetAlpha(a) self.alpha=a end
-  function methods:SetPoint(...) self.y=select(-1,...) end
+  function methods:SetPoint(...)
+    if select('#',...)>=2 then self.x,self.y=select(-2,...) end
+  end
   function methods:SetScript(key,fn) self.scripts[key]=fn end
   function methods:SetShown(show)
     if self.shown == show then return end
@@ -149,7 +152,11 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
     C_Container,prices=original,quotes
     NUM_BAG_SLOTS,NUM_TOTAL_EQUIPPED_BAG_SLOTS=0,nil
   end
-  local options=m.options.args
+  local pages=m.options.args
+  local options={fairy=pages.fairy, goals=pages.goals}
+  for _,page in pairs(pages) do
+    for key,control in pairs(page.args) do options[key]=control end
+  end
   local goals=options.goals.args
   local function set(key,value) goals[key].set({key},value) end
   m:OnEnable()
@@ -166,6 +173,10 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   m.startPrompt.cancel.scripts.OnClick()
   loot(herb)
   assert(not m.startPrompt.shown and not m.log and #m.sessions==0)
+  options.calm.set(nil,true)
+  m:OnCast(nil,'player',nil,2366); loot(herb)
+  assert(not m.pendingHerbs and not m.startPrompt.shown and not m.log)
+  options.calm.set(nil,false)
   options.askToStart.set(nil,false)
   m:OnCast(nil,'player',nil,2366); loot(herb)
   assert(not m.startPrompt.shown and not m.log)
@@ -196,8 +207,24 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
     m:Refresh()
     assert(requested==13468 and panel.bags.text=='12g 0c + ?')
     local toggle=panel.refreshPrices.scripts.OnClick
-    prices[13463]=20000
+    local oldTooltip,oldShift=GameTooltip,IsShiftKeyDown
+    local shift=false
+    GameTooltip={Hide=noop}
+    IsShiftKeyDown=function() return shift end
     toggle(nil,'RightButton')
+    local quick=panel.quickSettings
+    assert(quick.shown and quick.x==6 and not panel.valueDebug)
+    quick.facing.scripts.OnClick(); assert(options.showHerbFacing.get()); quick.facing.scripts.OnClick()
+    quick.minimap.scripts.OnClick(); assert(options.showHerbRange.get()=='farming')
+    quick.minimap.scripts.OnClick(); assert(options.showHerbRange.get()=='always')
+    quick.minimap.scripts.OnClick(); assert(options.showHerbRange.get()=='off')
+    toggle(nil,'RightButton'); assert(not quick.shown)
+    panel.GetCenter=function() return 1750,250 end
+    toggle(nil,'RightButton'); assert(quick.shown and quick.x==-6)
+    panel.GetCenter=nil
+    prices[13463]=20000
+    quick.breakdown.scripts.OnClick(); assert(not quick.shown)
+    shift=true
     local d=panel.valueDebug
     assert(d.shown and d.rows[1].name.text=='Dreamfoil' and d.rows[1].count.text=='12')
     assert(d.rows[1].price.text=='1g 0c' and d.total.text==panel.bags.text,'Inspect the original quote before refreshing')
@@ -235,6 +262,7 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
     prices[13468]=5025
     toggle(nil,'RightButton'); assert(not d.shown)
     toggle(nil,'RightButton'); d.close.scripts.OnClick(); assert(not d.shown)
+    GameTooltip,IsShiftKeyDown=oldTooltip,oldShift
     items={{itemID=13463,stackCount=12}}
     prices[4338]=nil
     m:Refresh()
@@ -259,7 +287,16 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
     assert(tooltip.edge=='TOP' and tooltip.target=='BOTTOM' and tooltip.offset<0)
     panel.GetTop,GameTooltip=nil,nil
   end
-  assert(m.session.nodes==1 and panel.space.text=='Low: 3 free')
+  assert(m.session.nodes==1 and panel.space.text=='3 free')
+  do
+    local slots=C_Container.GetContainerNumFreeSlots
+    C_Container.GetContainerNumFreeSlots=function() return 48,0 end
+    m:Refresh(); assert(panel.space.text=='48 free')
+    C_Container.GetContainerNumFreeSlots=function() return 0,0 end
+    m:Refresh(); assert(panel.space.text=='Bags full')
+    C_Container.GetContainerNumFreeSlots=slots
+    m:Refresh()
+  end
   assert(m.session.pickups[1].at==time() and m.session.pickups[1].zone=='Felwood')
   assert(panel.lights.mode=='lotus' and panel.lights.burstAge==0)
   set('goalCount','10')
@@ -267,6 +304,34 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   assert(panel.goal.shown and panel.goal.amount.text=='5 / 10' and panel.goal.title.text=='Dreamfoil')
   panel.goal.scripts.OnUpdate(panel.goal,0.2)
   assert(panel.goal.fill.width==149)
+  do
+    local quick=panel.quickSettings
+    local height=panel.height
+    quick.encounters.scripts.OnClick()
+    assert(not panel.encounters.shown and panel.height==height-19 and panel.recent.shown)
+    quick.stats.scripts.OnClick()
+    assert(not panel.recent.shown and not panel.space.shown and not panel.nodes.shown and not panel.bagIcon.shown)
+    assert(panel.height==height-38 and not panel.statsDivider.shown)
+    quick.encounters.scripts.OnClick()
+    assert(panel.encounters.shown and panel.height==height-19 and panel.statsDivider.shown)
+    quick.stats.scripts.OnClick(); assert(panel.height==height and panel.bagIcon.shown)
+    quick.goal.scripts.OnClick(); quick.goalPicker.choices.none.scripts.OnClick()
+    assert(not panel.goal.shown and panel.height==height-44)
+    quick.goal.scripts.OnClick(); quick.goalPicker.choices.herb.scripts.OnClick()
+    assert(panel.goal.shown and panel.goal.amount.text=='5 / 10' and panel.height==height)
+    local previous=options.theme.get()
+    quick.theme.scripts.OnClick()
+    assert(options.theme.get()==previous and quick.themePicker.choices.autumn and quick.themePicker.choices.frost)
+    quick.themePicker.choices.ember.scripts.OnClick()
+    assert(panel.crestKey=='ember' and options.theme.get()=='ember')
+    local picker=quick.themePicker
+    assert(picker.shown and picker.choices.ember.text=='[x] '..options.theme.values.ember)
+    picker.choices.frost.scripts.OnClick()
+    assert(picker.shown and panel.crestKey=='frost' and picker.choices.ember.text==options.theme.values.ember)
+    picker.choices[previous].scripts.OnClick()
+    picker.back.scripts.OnClick()
+    assert(not picker.shown and quick.title.text=='Quick settings' and quick.theme.text=='Theme: '..options.theme.values[previous])
+  end
   assert(panel.rows[1].amount.text=='+2' and panel.rows[2].value.text=='50s 25c' and panel.rows[3].value.text=='3g 0c')
   local a,b,c=table.unpack(m.notices)
   assert(a.y < b.y and b.y < c.y and c.name.text=='Dreamfoil' and c.value.text=='2g 0c')
@@ -291,9 +356,9 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
     assert(lights.seed.y >= -27 and lights.seed.y <= -5, 'Keep flight inside the header')
   end
   assert(lights.dust[1] == spark and spark.shown, 'Reuse the spark on later flights')
-  m.options.args.lights.set(nil,false)
+  pages.tracker.args.lights.set(nil,false)
   assert(not lights.shown and not lights.scripts.OnUpdate)
-  m.options.args.lights.set(nil,true)
+  pages.tracker.args.lights.set(nil,true)
   assert(lights.shown and lights.scripts.OnUpdate)
   c.scripts.OnUpdate(c,1.9)
   assert(c.y < -370 and c.alpha > 0 and c.alpha < 1)
@@ -319,7 +384,9 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   zone='Winterspring'
   m:OnZone()
   assert(m.session.zones.Felwood.seconds==600)
-  m:Pause()
+  assert(panel.pause.shown and panel.pause.text=='Pause' and panel.pause.y==panel.session.y)
+  panel.pause.scripts.OnClick()
+  assert(panel.pause.text=='Resume' and panel.session.text=='Finish')
   for i=1,9 do lights.scripts.OnUpdate(lights,0.1) end
   assert(lights.seed.y==-43 and panel.goal.eta.text=='Paused')
   now=1040
@@ -343,7 +410,7 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   m:Refresh()
   assert(panel.rate.text=='11g 50c' and panel.bags.text=='0c' and panel.clock.text=='00:30:00')
   assert(panel.recent.text=='15m/hr: 0c' and panel.nodes.text=='2.0 nodes/hr')
-  m.options.args.notices.set(nil,false)
+  pages.tracker.args.notices.set(nil,false)
   m:OnCast(nil,'player',nil,2366)
   for i=1,10 do loot(herb) end
   assert(#m.history==10 and m.quantity==16 and m.value==155025 and panel.rows[10].amount.text=='+1')
@@ -410,6 +477,13 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   local themes=0
   for key in pairs(options.theme.values) do
     options.theme.set(nil,key)
+    options.greyscale.set(nil,true)
+    assert(panel.crest.desaturated and panel.bagIcon.desaturated and panel.rows[1].icon.desaturated)
+    assert(panel.bg.red==panel.bg.green and panel.bg.green==panel.bg.blue and panel.strip.red==panel.strip.blue)
+    assert(lights.wings.desaturated and lights.tint[1]==lights.tint[2] and not H.Money(12345):find('|c',1,true))
+    if lights.season then assert(lights.motes[1].desaturated) end
+    options.greyscale.set(nil,false)
+    assert(not panel.crest.desaturated and panel.bg.red==H.themes[key].base[1] and not lights.wings.desaturated)
     for i=1,25 do lights.scripts.OnUpdate(lights,0.05) end
     themes=themes+1
   end
@@ -427,11 +501,37 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   panel.refreshPrices.scripts.OnClick()
   assert(m.value==500000 and m.missing and panel.rows[1].value.text=='No price')
   local red=panel.bg.red
-  m.options.args.theme.set(nil,'ember')
+  pages.tracker.args.theme.set(nil,'ember')
   assert(panel.bg.red~=red)
   panel.session.scripts.OnClick()
   assert(panel.empty.shown and not panel.rows[1].shown and m.quantity==0 and not m.timer)
+  assert(not panel.statsDivider.shown)
   assert(panel.session.text=='Start' and panel.clock.text=='Stopped' and not m.log)
+  do
+    local prior=#m.sessions
+    local quick=panel.quickSettings
+    quick.calm.scripts.OnClick(); assert(options.calm.get() and not panel.lights.shown)
+    quick.greyscale.scripts.OnClick(); assert(panel.crest.desaturated)
+    local sounds=0
+    local oldSound=PlaySound
+    PlaySound=function() sounds=sounds+1 end
+    options.fairy.args.sound.set(nil,true)
+    options.notices.set(nil,true)
+    m:StartSession(); m:OnCast(nil,'player',nil,2366); loot('|Hitem:13468|h[Black Lotus]|h')
+    assert(m.log and not m.paused and m.quantity==1 and panel.crest.desaturated)
+    assert(not lights.shown and not lights.scripts.OnUpdate and not panel.glow.shown and sounds==0)
+    for _,notice in ipairs(m.notices) do assert(not notice.shown) end
+    panel.refreshPrices.scripts.OnClick(); assert(not panel.glow.shown)
+    local oldZone=zone
+    zone='Thunder Bluff'; m:OnWorld(); assert(m.paused and not m.cityPromptOffered)
+    zone=oldZone; m:OnWorld(); assert(not m.paused)
+    options.calm.set(nil,false)
+    assert(options.notices.get() and options.fairy.args.sound.get() and panel.crest.desaturated)
+    options.fairy.args.sound.set(nil,false); options.greyscale.set(nil,false)
+    PlaySound=oldSound
+    m:Reset(); table.remove(m.sessions,prior+1)
+  end
+  assert(not panel.encounters.shown)
   panel.refreshPrices.scripts.OnClick()
   assert(not m.log and not m.timer and panel.clock.text=='Stopped' and panel.glow.shown)
   panel.session.scripts.OnClick()
@@ -584,6 +684,8 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   assert(j.rows[2].detail.text:find('00:01:00') and not j.rows[3].shown)
   panel.compact.scripts.OnClick()
   assert(panel.height==127 and not panel.rows[1].shown and panel.bags.text=='2g 0c')
+  assert(not panel.statsDivider.shown)
+  assert(not panel.encounters.shown)
   assert(panel.nodes.text=='00:01:00' and panel.rate.text=='120g 0c')
   m:Pause()
   now=now+300
@@ -603,6 +705,12 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   panel.mode.scripts.OnClick()
   panel.compact.scripts.OnClick()
   assert(panel.height>127 and panel.rows[1].shown and panel.rows[1].name.text=='Dreamfoil')
+  assert(panel.encounters.shown and panel.statsDivider.shown)
+  assert(panel.recent.y>panel.encounters.y and panel.nodes.y==panel.recent.y and panel.space.y==panel.recent.y)
+  H.Insights.LoadEncounterTotals({observations={{watched=1200,encounters=4},{watched=600,encounters=2}}})
+  m:Tick()
+  assert(panel.encounters.total.text=='Player encounters: 6' and panel.encounters.rate.text=='12.0 encounters/hr')
+  H.Insights.LoadEncounterTotals(m.log)
   now=now+60
   zone,kind='Feralas','none'
   m:OnWorld()
@@ -1011,6 +1119,82 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
     end
     function methods:SetStartPoint(_,_,sx,sy) self.sx,self.sy=sx,sy end
     function methods:SetEndPoint(_,_,ex,ey) self.ex,self.ey=ex,ey end
+    do
+      local toggle=options.showHerbRange
+      assert(toggle.get()=='off' and not m.log and not mini)
+      H.settings().showHerbRange=true
+      assert(toggle.get()=='always')
+      toggle.set(nil,'always')
+      local ring=mini
+      assert(ring.shown and toggle.get() and ring.drawn==0)
+      local radius=200
+      C_Minimap={GetViewRadius=function() return radius end}
+      local function zoom(r)
+        radius=r
+        ring.scripts.OnEvent(ring,'MINIMAP_UPDATE_ZOOM')
+      end
+      zoom(185)
+      local first=ring.segments[1]
+      assert(first.shown and first.sx==200 and first.sy==-100)
+      zoom(200); assert(first.sx==192.5 and first.sy==-100 and ring.segments[1]==first)
+      local range,theme,color=options.herbRangeRadius,options.herbRangeTheme,options.herbRangeColor
+      assert(range.get()==185 and theme.get() and color.disabled())
+      local transparency=options.herbRangeTransparency
+      assert(transparency.get()==15 and first.opacity==0.85)
+      transparency.set(nil,0); assert(first.opacity==1)
+      transparency.set(nil,100); assert(first.opacity==0)
+      transparency.set(nil,40)
+      local original=options.theme.get()
+      options.theme.set(nil,'frost')
+      assert(first.red==0.43 and first.green==0.84 and first.blue==1)
+      theme.set(nil,false); color.set(nil,0.2,0.4,0.6)
+      options.theme.set(nil,'ember')
+      assert(not color.disabled() and first.red==0.2 and first.green==0.4 and first.blue==0.6)
+      range.set(nil,100); assert(first.sx==150)
+      zoom(125); assert(first.sx==180 and first.opacity==0.6)
+      range.set(nil,300); assert(not first.shown)
+      range.set(nil,1); assert(math.abs(first.sx-100.8)<0.001)
+      theme.set(nil,true); assert(first.red==1 and first.green==0.67 and first.opacity==0.6)
+      transparency.set(nil,15)
+      theme.set(nil,false); assert(first.red==0.2)
+      theme.set(nil,true); options.theme.set(nil,original); range.set(nil,185)
+      local heading=options.showHerbFacing
+      local originalFacing=GetPlayerFacing
+      local angle=0
+      GetPlayerFacing=function() return angle end
+      assert(not heading.get() and not ring.heading)
+      heading.set(nil,true)
+      local ray=ring.heading
+      assert(ray.shown and ray.sx==0 and ray.sy==0 and ray.ex==0 and ray.ey==100)
+      zoom(200); assert(ray.ey==92.5)
+      angle=math.pi/2; ring.scripts.OnUpdate(ring,0.05)
+      assert(math.abs(ray.ex+92.5)<0.001 and math.abs(ray.ey)<0.001)
+      rotating=true; ring.scripts.OnUpdate(ring,0.05)
+      assert(ray.ex==0 and ray.ey==92.5)
+      rotating=false; angle=nil; ring.scripts.OnUpdate(ring,0.05); assert(not ray.shown)
+      angle=math.pi; zoom(150); assert(not first.shown and ring.drawn==0 and ray.shown and ray.ey==-100)
+      square=true; angle=math.pi/4; zoom(150)
+      assert(math.abs(ray.ey-100*185/150/math.sqrt(2))<0.001)
+      zoom(80); assert(math.abs(ray.ey-100)<0.001 and math.abs(ray.ex+100)<0.001)
+      zoom(150)
+      assert(ring.drawn>0 and ring.drawn<96)
+      for i=1,ring.drawn do
+        local l=ring.segments[i]
+        assert(l.sx>=0 and l.sx<=200 and l.sy>=-200 and l.sy<=0)
+      end
+      square=false; zoom(nil); assert(ring.drawn==0 and not ray.shown and not ring.scripts.OnUpdate)
+      zoom(200); ring:SetSize(300,300); ring.scripts.OnSizeChanged(ring)
+      assert(first.sx==288.75 and first.sy==-150)
+      assert(ray.shown and ray.red==first.red and ray.opacity==first.opacity)
+      toggle.set(nil,'off'); assert(not ring.shown and toggle.get()=='off' and not ring.scripts.OnUpdate)
+      toggle.set(nil,'always'); assert(ring.shown and ring.segments[1]==first and ray.shown)
+      heading.set(nil,false); assert(not ray.shown and not ring.scripts.OnUpdate and first.shown)
+      GetPlayerFacing=originalFacing
+      H.ShowHerbRange(false); assert(not ring.shown)
+      m:ProfileChanged(); assert(ring.shown)
+      toggle.set(nil,'off')
+      C_Minimap,mini=nil,nil
+    end
     map,x,y=17,0.5,0.4
     analysis.useLoop.scripts.OnClick()
     assert(#R.items==2 and not farm.follow and ghost.shown)
@@ -1131,6 +1315,46 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
     R.RefreshMaps(nil,'PLAYER_REGEN_ENABLED')
     local worldZone=18
     function WorldMapFrame:GetMapID() return worldZone end
+    do
+      local worldToggle=options.showWorldHerbRange
+      assert(worldToggle.get()=='off' and options.showHerbRange.get()=='off')
+      R.db.hidden=true
+      worldToggle.set(nil,'always')
+      assert(not ghost.shown and not line.shown and R.VisibleCount()==0)
+      worldZone=17; timers[0.1]()
+      local circle=ghost.range
+      local yardsWide,yardsHigh=H.MapYards(17)
+      assert(ghost.shown and circle.shown and not line.shown and R.VisibleCount()==0)
+      assert(circle.width==370*canvas.width/yardsWide and circle.height==370*canvas.height/yardsHigh)
+      assert(circle.x==x*canvas.width and circle.y==-y*canvas.height)
+      local originalWidth,originalHeight=canvas.width,canvas.height
+      x=0.25; canvas:SetSize(originalWidth*2,originalHeight*2); timers[0.1]()
+      assert(circle.width==740*originalWidth/yardsWide and circle.x==originalWidth/2)
+      options.herbRangeRadius.set(nil,100); options.herbRangeTransparency.set(nil,50)
+      assert(circle.width==400*originalWidth/yardsWide and circle.lines[1].opacity==0.5)
+      options.herbRangeTheme.set(nil,false); assert(circle.lines[1].red==0.2)
+      options.herbRangeTheme.set(nil,true); options.herbRangeTransparency.set(nil,15); options.herbRangeRadius.set(nil,185)
+      x=nil; timers[0.1](); assert(not ghost.shown and not circle.shown)
+      x=0.5; canvas:SetSize(originalWidth,originalHeight); timers[0.1]()
+      assert(ghost.shown and circle.shown)
+      worldToggle.set(nil,'off'); assert(not ghost.shown and not timers[0.1])
+      local toggle=options.showHerbRange
+      toggle.set(nil,'farming'); worldToggle.set(nil,'farming')
+      assert(not ghost.shown and not timers[0.1])
+      local previous=m.sessions
+      m.sessions={}
+      m:StartSession(); assert(ghost.shown and timers[0.1] and H.RangeVisible('showHerbRange'))
+      m:Pause(); assert(not ghost.shown and not H.RangeVisible('showHerbRange'))
+      toggle.set(nil,'always'); assert(H.RangeVisible('showHerbRange') and not ghost.shown)
+      m:Pause(); assert(ghost.shown)
+      local oldZone=zone
+      zone='Thunder Bluff'; m:OnWorld(); assert(not ghost.shown and H.RangeVisible('showHerbRange'))
+      zone=oldZone; m:OnWorld(); assert(ghost.shown)
+      m:Reset(); assert(not ghost.shown and H.RangeVisible('showHerbRange'))
+      m.sessions=previous
+      toggle.set(nil,'off'); worldToggle.set(nil,'off')
+      R.db.hidden=false; worldZone=18; R.RefreshMaps()
+    end
     timers[0.1]()
     assert(ghost.shown and ghost.lines[1].shown and not ghost.lines[2].shown and R.VisibleCount()==2)
     otherRoute.visibility='zone'
@@ -1200,7 +1424,9 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
     assert(line.shown and ghost.shown and not farm.route)
     H.DeleteSession(#m.sessions)
     assert(line.shown and #firstRoute.points==4)
-    assert(not R.Update(firstRoute) and #firstRoute.points==4)
+    assert(R.Update(firstRoute) and #firstRoute.spawns==5, 'Update adds the earlier deleted session to the four saved spots')
+    local lookup=R.SpawnLookup(17,firstRoute.spawns)
+    assert(lookup({x=0.1,y=0.2}) and lookup({x=0.4,y=0.4}))
     R.Trash(firstRoute); R.Trash(otherRoute)
     assert(not line.shown and not ghost.shown)
     methods.SetAllPoints=oldAll
@@ -1251,7 +1477,7 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
     combined.name='Dreamfoil only'
     R.Save(combined)
     H.DeleteSession(2); H.DeleteSession(1)
-    assert(#combined.points==2 and not R.Update(combined))
+    assert(#combined.points==2 and R.Update(combined) and #combined.points==2, 'Source knowledge outlives the sessions')
     for i=1,7 do
       local s=source(i,'Extra '..i)
       s.route[1].x=0.75
@@ -1260,6 +1486,33 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
     end
     panel.routes.scripts.OnClick()
     local manager=R.manager
+    do
+      local buttons={manager.saved,manager.trash,manager.import,manager.calibrate,manager.create}
+      for i=2,#buttons do
+        assert(buttons[i-1].x < buttons[i].x-buttons[i].width,'Overlapping route header buttons')
+      end
+      local row=manager.rows[1]
+      assert(row.tools.x < row.world.x-row.world.width,'Tools overlaps the World toggle')
+      assert(row.points.x+row.points.width/2==row.width+row.tools.x-row.tools.width/2)
+      assert(row.edit.x==row.update.x and row.view.x-row.view.width==row.update.x-row.update.width)
+      assert(row.duplicate.width==row.trash.width and row.duplicate.x==row.trash.x)
+      assert(row.tools.y==row.manual.y and row.manual.y==row.trash.y)
+      R.ShowTools(row.route).performance.scripts.OnClick()
+      assert(manager.shown and R.performance.shown and R.performance:GetFrameLevel()>manager:GetFrameLevel()+4,
+        'Performance must cover the manager, list, rows, actions and buttons')
+      local perf=R.performance
+      local tools=R.ShowTools(row.route)
+      local highest=tools:GetFrameLevel()
+      for i=1,3 do
+        assert(tools:GetFrameLevel()>perf:GetFrameLevel()+6 and perf:GetFrameLevel()>manager:GetFrameLevel()+4)
+        perf:Hide()
+        R.ShowPerformance(row.route)
+        assert(perf:GetFrameLevel()==highest and perf:GetFrameLevel()>tools:GetFrameLevel()+6)
+        tools.scripts.OnDragStart(tools)
+        assert(tools:GetFrameLevel()==highest,'Dragging an older dialog must raise it without growing the stack')
+      end
+      tools:Hide(); perf:Hide()
+    end
     assert(manager:IsShown() and manager.rows[1].name.text=='Dreamfoil only')
     manager.rows[1].edit.scripts.OnClick()
     local edit=manager.editor
@@ -1429,7 +1682,7 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
       R.Close(); R.CreateWindow()
       assert(builder.planning.mode.text=='Balanced')
       builder.planning.mode.scripts.OnClick(); builder.preview.scripts.OnClick()
-      assert(builder.draft.mode=='Aggressive' and #builder.draft.spawns==3)
+      assert(builder.draft.mode=='Aggressive' and #builder.draft.spawns==5, 'Keep the two locations from deleted sessions')
       R.ClosePreview(); builder.cancel.scripts.OnClick()
       options.detectionYards.set(nil,0)
     end
@@ -1543,6 +1796,8 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
       assert(options.detectionYards.get()==93)
       m:OnDisable()
     end
+    -- The insight cases supply their own history. Don't mix in the earlier deleted sessions.
+    R.db.knowledge=nil
     assert(xpcall(function()
       ${insightCases}
     end, debug.traceback))

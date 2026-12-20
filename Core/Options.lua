@@ -6,8 +6,9 @@ local AceConfig = LibStub("AceConfig-3.0")
 
 local function CreateModuleOptions(addon, name, module)
   local settings = module.options
-  if settings then settings.order = 2 end
-  return {
+  local pages = settings and settings.childGroups
+  if settings and not pages then settings.order = 2 end
+  local page = {
     type = "group",
     name = module.displayName or name,
     args = {
@@ -19,9 +20,15 @@ local function CreateModuleOptions(addon, name, module)
         get = function() return addon.db.profile.modules[name] end,
         set = function(_, value) addon:SetFeatureEnabled(name, value) end,
       },
-      settings = settings,
     },
   }
+  if pages then
+    page.childGroups = pages
+    for key, group in pairs(settings.args) do page.args[key] = group end
+  else
+    page.args.settings = settings
+  end
+  return page
 end
 
 function Addon:InitializeOptions()

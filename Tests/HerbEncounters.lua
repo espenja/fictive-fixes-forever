@@ -28,6 +28,7 @@ do
   I.StartEncounters()
   assert(I.Nearby() == nil)
   enabled = true
+  I.LoadEncounterTotals({observations={{watched=100,encounters=2},{watched=198,encounters=1}}})
   I.StartEncounters()
   local frame = m.encounterFrame
   local function emit(...) frame.scripts.OnEvent(frame, ...) end
@@ -57,6 +58,8 @@ do
   units.mouseover, outOfSight = nil, true
   I.TickEncounters(bucket, 2)
   assert(bucket.visibleSeconds == 3 and I.Nearby() == 0, 'Include brief sightings and drop stale mouseovers and targets')
+  local count, seconds=I.EncounterTotals()
+  assert(count==5 and seconds==300, 'Include previous observations and count each new player once')
   for k, v in pairs(bucket) do
     assert(type(v) == 'number' and k ~= 'a' and k ~= 'b', 'Save only anonymous counts and exposure')
   end
@@ -64,6 +67,7 @@ do
   add('nameplate1')
   emit('UNIT_SPELLCAST_SUCCEEDED', 'nameplate1', nil, 2366)
   assert(bucket.repeatPlayers == 1 and not bucket.encounters and not bucket.gatherers and I.Nearby() == 1)
+  assert(I.EncounterTotals()==5,'Brief repeat sightings must not raise the session total')
   grouped = true
   emit('GROUP_ROSTER_UPDATE')
   assert(I.Nearby() == 0)

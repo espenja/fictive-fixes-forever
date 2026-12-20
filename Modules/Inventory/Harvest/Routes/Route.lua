@@ -60,10 +60,15 @@ function H.DropRoute(log)
   if log == M.log then
     H.StopRoute(true)
     log.routeDeleted = true
+    H.Routes.EndRunTracking()
   end
-  local pickups = log.pickups
+  local pickups, trail = log.pickups, log.route
   log.route, log.favorite = nil, nil
-  for _, entry in ipairs(pickups) do entry.point = nil end
+  for _, entry in ipairs(pickups) do
+    local p = entry.gathered and not entry.location and trail[entry.point]
+    if p then entry.location = {map = p.map, x = p.x, y = p.y} end
+    entry.point = nil
+  end
   log.pickups = pickups
   if log ~= M.log then H.Storage.Optimize() end
   H.RouteRemoved(log)
@@ -160,9 +165,11 @@ local function Sample(t, force, pickup)
   end
   local x, y, map = H.PlayerPosition()
   if not x then
+    H.Routes.PauseTracking()
     Break(t)
     return
   end
+  H.Routes.TrackPosition(x, y, map, t)
   if last then
     t = math.max(t, since)
     local dx, dy = x - (pendingX or last.x), y - (pendingY or last.y)
@@ -217,14 +224,15 @@ function H.RoutePickup(entry)
   end
 end
 
-M.options.args.recordRoute = {type = "toggle", name = "Record farming routes", order = 5,
+M.options.args.routes.args.recordRoute = {type = "toggle", name = "Record farming routes", order = 5,
   desc = "Save your position during a session. Turning this off keeps existing routes and pickup history.",
   get = RecordingEnabled,
   set = function(_, value)
     H.settings().recordRoute = value
+    if not value then H.Routes.EndRunTracking() end
     H.StartRoute()
   end}
-M.options.args.routeLimit = {type = "range", name = "Routes to keep", order = 6, min = 1, max = 100, step = 1,
+M.options.args.routes.args.routeLimit = {type = "range", name = "Routes to keep", order = 6, min = 1, max = 100, step = 1,
   desc = "Keep the newest routes plus favorites. Lowering this limit deletes older routes, not pickups or earnings.",
   get = RouteLimit,
   set = function(_, value)

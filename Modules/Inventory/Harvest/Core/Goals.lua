@@ -203,11 +203,16 @@ function H.RefreshGoal()
   bar.title:SetText(title)
   bar.amount:SetText(amount or current .. " / " .. goal)
   bar.remaining:SetText(remaining or math.max(0, goal - current) .. " left")
-  local accent = H.themes[settings.theme or "forest"].accent
+  local accent = H.Theme().accent
   bar.fill:SetColorTexture(accent[1], accent[2], accent[3], 0.78)
   bar.halo:SetVertexColor(unpack(accent))
-  local animate = not settings.stillHeader and not M.paused
-  for _, star in ipairs(bar.sparks) do star:SetShown(animate) end
+  bar.halo:SetDesaturated(settings.greyscale or false)
+  bar.orb:SetDesaturated(settings.greyscale or false)
+  local animate = not settings.calm and not settings.stillHeader and not M.paused
+  for _, star in ipairs(bar.sparks) do
+    star:SetDesaturated(settings.greyscale or false)
+    star:SetShown(animate)
+  end
   bar.target = math.min(1, current / goal) * bar:GetWidth()
   Position(bar, animate and bar.position or bar.target)
   bar:SetScript("OnUpdate", animate and Animate or nil)
@@ -243,7 +248,7 @@ local function ValidateAmount(_, value)
   return "Enter a whole number from 1 to 99999."
 end
 
-M.options.args.goals = {type = "group", inline = true, name = "Farming goals", order = 20, args = {
+M.options.args.goals = {type = "group", name = "Farming goals", order = 20, args = {
   goal = {type = "select", name = "Progress bar", order = 21,
     values = {none = "Off", gold = "Session gold", herb = "Herb gathered", plan = "Herb Panel list"},
     get = function() return H.settings().goal or "none" end, set = SetGoal},

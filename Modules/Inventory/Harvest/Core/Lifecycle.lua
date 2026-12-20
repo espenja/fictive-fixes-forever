@@ -42,6 +42,13 @@ end
 local function RegisterEvents(self)
   for _, event in ipairs(castEvents) do self:RegisterEvent(event, H.Insights.Cast) end
   self:RegisterEvent("PLAYER_DEAD", H.Insights.Death)
+  self:RegisterEvent("PLAYER_FLAGS_CHANGED", "CheckPause")
+  self:RegisterEvent("PLAYER_UPDATE_RESTING", "CheckPause")
+  self:RegisterEvent("PLAYER_CONTROL_LOST", "CheckPause")
+  self:RegisterEvent("PLAYER_CONTROL_GAINED", "CheckPause")
+  self:RegisterEvent("PLAYER_STARTED_MOVING", H.Activity)
+  self:RegisterEvent("PLAYER_REGEN_DISABLED", H.Activity)
+  self:RegisterEvent("PLAYER_REGEN_ENABLED", H.Activity)
   self:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", "OnCast")
   self:RegisterEvent("LOOT_OPENED", "OnLootOpened")
   self:RegisterEvent("LOOT_CLOSED", "OnLootClosed")
@@ -83,6 +90,7 @@ function Module:OnEnable()
 end
 
 function Module:OnDisable()
+  H.ShowHerbRange(false)
   if self.scanBus then
     self.scanBus:Unregister(self, self.scanEvents)
     self.scanBus, self.scanEvents = nil, nil
@@ -100,6 +108,8 @@ function Module:OnDisable()
   H.Routes.ClosePreview()
   H.Routes.CloseCalibration()
   H.Routes.CloseBuilder()
+  H.Routes.CloseQuickRoutes()
+  H.Routes.CloseTools()
   H.Routes.Close()
   H.Insights.Close()
   if self.playback then self.playback:Hide() end

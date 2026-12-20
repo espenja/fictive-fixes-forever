@@ -190,13 +190,13 @@ end
 function Debug.Create(owner, title, refresh)
   local frame = CreateFrame("Frame", nil, owner)
   frame.owner, frame.page = owner, 1
+  UI.StackWindow(frame)
   frame:SetSize(WIDTH, 438)
   frame.filter, frame.sort = 1, 1
   frame:SetClampedToScreen(true)
   frame:EnableMouse(true)
   frame:SetMovable(true)
   frame:RegisterForDrag("LeftButton")
-  frame:SetScript("OnDragStart", frame.StartMoving)
   frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
   frame:EnableMouseWheel(true)
   frame.title = H.Label(frame, "GameFontNormal", "TOPLEFT", 12, -12, title)

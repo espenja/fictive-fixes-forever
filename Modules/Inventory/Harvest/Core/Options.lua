@@ -1,9 +1,9 @@
 -- Keep profile option names stable while sampling and storage lifetimes change.
 local _, addonTable = ...
 local H = addonTable.Harvest
-local args, I, S = H.module.options.args, H.Insights, H.Storage
-
-args.privacy = {type = "header", name = "Data & Privacy", order = 50}
+local pages, I, S = H.module.options.args, H.Insights, H.Storage
+local args = {}
+pages.privacy = {type = "group", name = "Data & Privacy", order = 50, args = args}
 local function Toggle(key, name, order, desc)
   args["insights_" .. key] = {
     type = "toggle", name = name, order = order, desc = desc, width = "full",
@@ -30,8 +30,9 @@ Toggle("prices", "Save periodic herb prices", 56, "Save available market estimat
 Toggle("alerts", "Suggest alternatives when a run underperforms", 57, "Show an optional chat message after enough time and historical observations.")
 args.inspectInsights = {type = "execute", name = "Open farming insights", order = 59, func = I.Open}
 
-args.storage = {type = "header", name = "Harvest storage", order = 60}
-args.storageMiB = {
+local storage = {}
+pages.storage = {type = "group", name = "Harvest storage", order = 60, args = storage}
+storage.storageMiB = {
   type = "range", name = "Soft budget (MiB, 0 = unlimited)", order = 61,
   min = 0, max = 256, step = 1, width = "full",
   desc = "At 90% of this target, optimization can summarize observations early, even with unlimited detail. Saved routes, favorites and Trash stay intact.",
@@ -43,7 +44,7 @@ args.storageMiB = {
 }
 
 local function Retention(key, feature, label, order, desc)
-  args[key] = {
+  storage[key] = {
     type = "range", name = label .. " (days, 0 = unlimited)", order = order,
     min = 0, max = 365, step = 1, width = "full", desc = desc,
     get = function() return S.Days()[feature] end,
@@ -56,8 +57,8 @@ Retention("encounterDays", "encounters", "Keep detailed encounters", 63, "Summar
 Retention("siteDays", "sites", "Keep detailed site visits", 64, "Combine older visits into statistics for each known site.")
 Retention("priceDays", "prices", "Keep detailed prices", 65, "Combine older quotes into daily averages.")
 Retention("pickupDays", "pickups", "Delay stronger pickup compression", 66, "Compress older pickups more strongly without deleting entries. Set to zero to keep standard compression.")
-args.inspectStorage = {type = "execute", name = "View storage", order = 67, func = function() I.Open("Data") end}
-args.optimizeStorage = {
+storage.inspectStorage = {type = "execute", name = "View storage", order = 67, func = function() I.Open("Data") end}
+storage.optimizeStorage = {
   type = "execute", name = "Optimize storage", order = 68,
   disabled = function() return S.busy end,
   func = function()

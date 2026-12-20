@@ -126,6 +126,7 @@ const mocks = `
     function frame:SetBackdropColor() end
     function frame:GetFrameLevel() return self.level or 1 end
     function frame:SetFrameLevel(level) self.level = level end
+    function frame:SetFrameStrata(strata) self.strata = strata end
     function frame:SetParent(value) self.parent = value end
     function frame:GetParent() return self.parent end
     function frame:IsShown() return self.shown end

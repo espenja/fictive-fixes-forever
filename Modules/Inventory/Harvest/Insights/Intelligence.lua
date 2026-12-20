@@ -289,7 +289,7 @@ end
 
 local alerted = setmetatable({}, {__mode = "k"})
 function I.CheckAlert()
-  if not M.log or alerted[M.log] or not I.Enabled("alerts") then return end
+  if not M.log or H.settings().calm or alerted[M.log] or not I.Enabled("alerts") then return end
   local live = I.Bucket()
   if not live then return end
   local zones, active = History({period = 0}, live, I.Server())

@@ -653,7 +653,8 @@ function Module:CreatePanel()
   end
   panel:EnableMouse(true)
   panel:SetBackdrop({bgFile = "Interface\\Buttons\\WHITE8X8"})
-  panel:SetBackdropColor(0, 0, 0, 0.72)
+  panel:SetBackdropColor(0, 0, 0, 1)
+  panel:SetToplevel(true)
 
   local header = CreateFrame("Frame", nil, panel)
   header:SetHeight(HEADER_HEIGHT)

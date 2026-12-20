@@ -112,7 +112,21 @@ local function FinishDrag(frame)
 end
 
 local function MouseDown(frame, button)
-  if not frame.undoStack or frame.map.dragPoint then return end
+  if not frame.undoStack then
+    local route = frame.route
+    if button == "RightButton" and route.id and route.spawns and not frame.readOnly then
+      local map = frame.map
+      local x, y = H.RouteCursor(map)
+      local best, distance = nil, 12 ^ 2
+      for _, p in ipairs(route.spawns) do
+        local d = (p.x * map:GetWidth() - x)^2 + (p.y * map:GetHeight() - y)^2
+        if d < distance then best, distance = p, d end
+      end
+      if best then R.EditExclusion(route, best) end
+    end
+    return
+  end
+  if frame.map.dragPoint then return end
   local map, points = frame.map, frame.points
   local x, y = H.RouteCursor(map)
   local insert = button == "LeftButton" and IsShiftKeyDown()
@@ -169,17 +183,16 @@ local function Edit(frame, editing)
   frame.save:SetShown(editing)
   frame.cancel:SetShown(editing)
   frame.hint:SetText(editing and "Drag a point to move it. Shift-click a line to add. Right-click a point to remove."
-    or (frame.route.spawns and "Yellow: waypoints. Green: covered. Red: missed. Recalculate to change the path."
+    or (frame.route.spawns and (frame.route.id and "Right-click a herb spot to exclude it. Green: covered. Red: missed." or "Yellow: waypoints. Green: covered. Red: missed.")
       or "Scroll to zoom. Drag the map to pan."))
   Draw(frame)
 end
 
 local function CreatePreview()
   local frame = H.UI.Dialog(546, 478)
-  frame:SetFrameLevel(500)
   frame.title = H.Label(frame, "GameFontNormalLarge", "TOPLEFT", 18, -15)
   H.UI.Window(frame)
-  frame.title:SetWidth(456)
+  frame.title:SetWidth(444)
   frame.title:SetJustifyH("LEFT")
   frame.title:SetWordWrap(false)
   frame.summary = H.Label(frame, "GameFontNormal", "TOPLEFT", 18, -399)
@@ -205,13 +218,17 @@ local function CreatePreview()
         frame.planning.note:SetText("Recalculate to apply changed settings, or cancel to keep the saved route.")
         return
       end
-      route.mode, route.radius = mode, radius
     end
+    if route.id then
+      local ok, err = R.Remember(route, "Edit waypoints")
+      if not ok then frame.summary:SetText(err); return end
+    end
+    if route.spawns then route.mode, route.radius = frame.mode, frame.radius end
     route.points = frame.points
     route.closed = not route.recorded and #route.points > 2
     Edit(frame, false)
     if route.id then
-      route.revision, route.tag = (route.revision or 1) + 1, nil
+      R.Touch(route)
       H.Storage.Optimize()
       R.Changed()
     end
@@ -228,15 +245,22 @@ local function CreatePreview()
   return frame
 end
 
-function R.Preview(route, editing, onSave)
+function R.Preview(route, editing, onSave, readOnly)
   if not preview then preview = CreatePreview() end
   if preview:IsShown() then preview:Hide() end
   preview.title:SetText(route.name)
   preview.route, preview.onSave = route, onSave
-  preview.summary:SetTextColor(unpack(H.themes[H.settings().theme].accent))
+  preview.readOnly = readOnly
+  preview.summary:SetTextColor(unpack(H.Theme().accent))
   if editing then R.ResetPlanning(preview) end
   preview:Show()
   Edit(preview, editing or false)
+  if readOnly then
+    preview.edit:Hide()
+    preview.planning:Hide()
+    preview:SetHeight(478)
+    preview.hint:SetText("Preview only. Close to return without changing the saved route.")
+  end
   return preview
 end
 

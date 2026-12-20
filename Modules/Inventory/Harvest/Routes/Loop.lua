@@ -1,6 +1,7 @@
 -- Merge repeated herb stops and order them before applying detection shortcuts.
 local _, addonTable = ...
 local H = addonTable.Harvest
+local R = H.Routes
 
 local radius = 15
 local floor, min, sqrt = math.floor, math.min, math.sqrt
@@ -42,6 +43,14 @@ local function AddStop(zone, route, index)
   zone.cells[key] = index
   zone.stops[#zone.stops + 1] = index
   return true, index
+end
+
+R.NewZone, R.AddStop = NewZone, AddStop
+
+function R.SpawnLookup(map, points)
+  local zone = NewZone(map)
+  for i = 1, #points do AddStop(zone, points, i) end
+  return function(point) return (FindStop(zone, points, point)) end
 end
 
 local function Length(zone, route, stops)
@@ -187,54 +196,64 @@ local function Adapt(zone, points, stats, map, selected, herbs)
 end
 
 -- Count one visit per gathering cast, even if it yielded several matching stacks.
-function H.MergeHerbStops(map, selected, herbs, minVisits, existing, adaptive)
+local function Collect(map, selected, herbs, minVisits, existing, adaptive, context, logSet)
   local zone = NewZone(map)
   local points, visits, lastVisit = {}, {}, {}
   local stats = adaptive and {prices = {}}
   -- Saved stops already qualified. Their original recordings may have expired.
   if existing then
-    for i, p in ipairs(existing) do
-      points[i], visits[i] = p, minVisits
-      AddStop(zone, points, i)
-    end
-  end
-  local matched = false
-  for _, log in ipairs(H.module.sessions) do
-    if not selected or selected[log] then
-      local cast
-      for _, e in ipairs(log.pickups) do
-        if e.node then cast = e end
-        local p = e.gathered and (log.route and log.route[e.point] or e.location)
-        if p and p.map == map and (not herbs or herbs[e.id]) then
-          matched = true
-          local index = #points + 1
-          points[index] = p
-          local added, stop = AddStop(zone, points, index)
-          if not added then points[index] = nil end
-          local visit = cast or e
-          local newCast = visit ~= lastVisit[stop]
-          if stats then AddValue(stats, stop, e, newCast) end
-          if newCast then
-            visits[stop] = (visits[stop] or 0) + 1
-            lastVisit[stop] = visit
-          end
-        end
+    for _, p in ipairs(existing) do
+      if not R.IsExcluded(context, p) then
+        local i = #points + 1
+        points[i], visits[i] = p, minVisits
+        AddStop(zone, points, i)
       end
     end
   end
-  if not matched then return end
+  local contributions = logSet and {}
+  R.EachHerb(map, selected, function(e, p, log, cast)
+    if (herbs and not herbs[e.id]) or R.IsExcluded(context, p) then return end
+    local index = #points + 1
+    points[index] = p
+    local added, stop = AddStop(zone, points, index)
+    if not added then points[index] = nil end
+    local newCast = cast ~= lastVisit[stop]
+    if stats then AddValue(stats, stop, e, newCast) end
+    if newCast then
+      visits[stop] = (visits[stop] or 0) + 1
+      lastVisit[stop] = cast
+    end
+    if contributions then
+      contributions[stop] = contributions[stop] or {}
+      contributions[stop][log] = true
+    end
+  end)
   local stops = zone.stops
   local n = 0
   for _, index in ipairs(stops) do
     if visits[index] >= minVisits then
       n = n + 1
       stops[n] = index
+      if contributions then
+        for log in pairs(contributions[index]) do logSet[log] = true end
+      end
     end
   end
-  if n < 2 then return end
   for i = #stops, n + 1, -1 do stops[i] = nil end
+  return zone, points, stats
+end
+
+function R.CountStops(map, selected, herbs, minVisits, context, logSet)
+  local zone = Collect(map, selected, herbs, minVisits, nil, false, context, logSet)
+  return #zone.stops
+end
+
+function H.MergeHerbStops(map, selected, herbs, minVisits, existing, adaptive, context)
+  local zone, points, stats = Collect(map, selected, herbs, minVisits, existing, adaptive, context)
+  local stops = zone.stops
+  if #stops < 2 then return end
   local first = stats and Adapt(zone, points, stats, map, selected, herbs)
-  n = #stops
+  local n = #stops
   local ordered = Optimize(zone, points, math.max(3, floor(32768 / n)))
   local result, offset = {}, 0
   if first then

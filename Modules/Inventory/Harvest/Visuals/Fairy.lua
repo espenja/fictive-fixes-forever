@@ -72,25 +72,32 @@ function H.AnimateNotice(row, age)
   end
 end
 
+local function Tint(texture, color, grey)
+  texture:SetDesaturated(grey or false)
+  texture:SetVertexColor(unpack(color))
+end
+
 function H.StyleNotice(row, entry, price)
   local effect = Effect(entry, price)
   row.effect = effect
+  local grey = H.settings().greyscale
+  local tint = grey and H.Theme().accent or effect and effect.color
   if effect then
     if not row.aura then
       row.aura = H.Light(row, 3, 80)
       row.aura:SetDrawLayer("BACKGROUND")
       row.aura:SetPoint("CENTER", row.icon)
     end
-    row.aura:SetVertexColor(unpack(effect.color))
+    Tint(row.aura, tint, grey)
     row.aura:Show()
-    row.amount:SetTextColor(unpack(effect.color))
+    row.amount:SetTextColor(unpack(tint))
   elseif row.aura then
     row.aura:Hide()
   end
   if effect and effect.color ~= green then
     row.sparks = row.sparks or Sparks(row, 8)
     for i, spark in ipairs(row.sparks) do
-      spark:SetVertexColor(unpack(effect == lotus and i % 2 == 0 and purple or effect.color))
+      Tint(spark, not grey and effect == lotus and i % 2 == 0 and purple or tint, grey)
       spark:Show()
     end
   elseif row.sparks then
@@ -99,6 +106,7 @@ function H.StyleNotice(row, entry, price)
 end
 
 local function SetColor(frame, color)
+  if frame.grey then color = frame.color end
   if frame.tint == color then return end
   frame.tint = color
   frame.halo:SetVertexColor(unpack(color))
@@ -114,13 +122,14 @@ local function FlyTo(frame, mode, x, y, duration, bend)
 end
 
 function H.Celebrate(reason)
+  if H.settings().calm then return end
   local frame = M.panel.lights
   if not M.panel:IsShown() or not frame:IsShown() then return end
   local color = reason == "requirement" and green or gold
   frame.burst = frame.burst or Sparks(frame, 12)
   frame.burstAge, frame.burstX, frame.burstY = 0, frame.x, frame.y
   for _, spark in ipairs(frame.burst) do
-    spark:SetVertexColor(unpack(color))
+    Tint(spark, frame.grey and frame.color or color, frame.grey)
     spark:SetPoint("CENTER", frame, "TOP", frame.x, frame.y)
     spark:SetAlpha(1)
     spark:Show()
@@ -288,12 +297,25 @@ end
 
 function H.UpdateLights(frame, accent)
   local settings = H.settings()
-  local animate = not settings.stillHeader
+  local animate = not settings.calm and not settings.stillHeader
   frame:SetShown(animate)
   frame:SetScript("OnUpdate", animate and AnimateLights or nil)
   if not animate then return end
-  frame.color = settings.manualColor and settings.fairyColor or accent
-  if frame.mode ~= "lotus" then SetColor(frame, frame.color) end
+  local grey = settings.greyscale or false
+  frame.color = not grey and settings.manualColor and settings.fairyColor or accent
+  if frame.grey ~= grey then
+    frame.grey = grey
+    frame.halo:SetDesaturated(grey)
+    frame.wings:SetDesaturated(grey)
+    frame.seed:SetDesaturated(grey)
+    for _, star in ipairs(frame.stars) do star:SetDesaturated(grey) end
+    for _, spark in ipairs(frame.dust) do spark:SetDesaturated(grey) end
+    if frame.burstAge then
+      frame.burstAge = nil
+      for _, spark in ipairs(frame.burst) do spark:Hide() end
+    end
+  end
+  SetColor(frame, frame.mode == "lotus" and gold or frame.color)
   local mood = moods[settings.personality or "curious"]
   if frame.mood ~= mood then
     frame.mood, frame.nextRest = mood, frame.time + mood.rest + math.random(0, 10)
@@ -340,4 +362,4 @@ for i, tier in ipairs(tiers) do
     end,
     set = function(_, value) H.settings()[tier.key] = math.floor(tonumber(value) * 10000 + 0.5) end}
 end
-M.options.args.fairy = {type = "group", name = "Fairy and harvest effects", inline = true, order = 10, args = options}
+M.options.args.fairy = {type = "group", name = "Fairy and harvest effects", order = 10, args = options}

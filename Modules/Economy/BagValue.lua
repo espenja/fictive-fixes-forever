@@ -227,7 +227,7 @@ function Module:CreatePanel()
     tile = true, tileSize = 16, edgeSize = 16,
     insets = {left = 4, right = 4, top = 4, bottom = 4},
   })
-  panel:SetBackdropColor(0.05, 0.05, 0.05, 0.95)
+  panel:SetBackdropColor(0.05, 0.05, 0.05, 1)
 
   local header = CreateFrame("Frame", nil, panel)
   header:SetHeight(34)

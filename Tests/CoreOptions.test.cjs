@@ -20,6 +20,9 @@ const script = `
       },
     },
     Inventory = {displayName = "Inventory"},
+    Harvest = {displayName = "Harvest", options = {type="group", childGroups="tab", args={
+      tracker={type="group", name="Tracker", args={}}, pauses={type="group", name="Automatic pauses", args={}},
+    }}},
   }
   local registered = {}
   local categories = {}
@@ -74,7 +77,7 @@ const script = `
   assert(root.args.modules == nil, "module pages should be in the Blizzard options tree")
   assert(root.args.profiles.order == 2)
   assert(addon.settingsCategoryID == 100)
-  assert(#categories == 3, "register a root category and one category per module")
+  assert(#categories == 4, "register a root category and one category per module")
 
   local categoriesByApp = {}
   for _, category in ipairs(categories) do
@@ -90,7 +93,9 @@ const script = `
     assert(#category.path == 0, "module pages must not depend on a nested path")
     assert(module.settingsCategoryID == category.id)
     assert(page.args.enabled and page.args.enabled.type == "toggle")
-    if module.options then
+    if moduleName == "Harvest" then
+      assert(page.childGroups=="tab" and page.args.tracker and page.args.pauses and not page.args.settings)
+    elseif module.options then
       assert(page.args.settings.name == module.options.name)
       assert(page.args.settings.args == module.options.args)
       assert(page.args.settings.order == 2)

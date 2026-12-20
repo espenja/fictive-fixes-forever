@@ -8,7 +8,7 @@ local limit = 500
 
 -- The minimap zoom radius does not tell us when the client reveals a herb.
 local function DefaultRadius() return H.settings().detectionYards or 0 end
-H.module.options.args.detectionYards = {type = "range", name = "Herb detection range (yards)",
+H.module.options.args.routes.args.detectionYards = {type = "range", name = "Herb detection range (yards)",
   desc = "Set your observed tracking distance, not the minimap size. Zero keeps new routes exact.",
   order = 7, min = 0, max = limit, step = 1, get = DefaultRadius,
   set = function(_, value) H.settings().detectionYards = value end}
@@ -42,6 +42,23 @@ function R.Plan(route, spawns, mode, radius)
   route.mode, route.radius, route.spawns = mode, radius, spawns
   route.points, route.closed = points, #points > 2
   return route
+end
+
+function R.Metrics(route)
+  local width, height = H.MapYards(route.map)
+  if not width then return end
+  local points, spawns = route.points, route.spawns
+  if spawns and #spawns > 0 then
+    local range = (route.radius or 0) * (fraction[route.mode] or 1)
+    local hits, yards = R.MeasureCoverage(spawns, points, width, height, range)
+    return yards, 100 * hits / #spawns, yards / 14
+  end
+  local yards = 0
+  for i = 2, #points do
+    local a, b = points[i-1], points[i]
+    if not b.gap then yards = yards + math.sqrt(((a.x-b.x)*width)^2 + ((a.y-b.y)*height)^2) end
+  end
+  return yards, nil, yards / 14
 end
 
 local function RadiusText(mode, radius)
@@ -222,7 +239,7 @@ function R.ResetPlanning(frame)
   frame:SetScale(math.min(1, UIParent:GetHeight() / height, UIParent:GetWidth() / frame:GetWidth()))
   p:SetShown(enabled)
   if enabled then
-    local accent = H.themes[H.settings().theme].accent
+    local accent = H.Theme().accent
     p.settingsTitle:SetTextColor(unpack(accent))
     p.coverageTitle:SetTextColor(unpack(accent))
     p.baseline, p.show = nil, true

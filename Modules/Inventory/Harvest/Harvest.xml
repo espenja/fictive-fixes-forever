@@ -1,5 +1,6 @@
 <Ui xmlns="http://www.blizzard.com/wow/ui/">
   <Script file="Core\Session.lua"/>
+  <Script file="Core\AutoPause.lua"/>
   <Script file="Core\Values.lua"/>
   <Script file="UI\Tracker.lua"/>
   <Script file="UI\Windows.lua"/>
@@ -8,8 +9,10 @@
   <Script file="Insights\Reports.lua"/>
   <Script file="Routes\Route.lua"/>
   <Script file="UI\RouteMap.lua"/>
-  <Script file="Routes\Loop.lua"/>
   <Script file="Routes\Library.lua"/>
+  <Script file="Routes\Loop.lua"/>
+  <Script file="Routes\Knowledge.lua"/>
+  <Script file="Routes\Families.lua"/>
   <Script file="Insights\Observations.lua"/>
   <Script file="Storage\Storage.lua"/>
   <Script file="Storage\Codec.lua"/>
@@ -31,6 +34,10 @@
   <Script file="UI\RoutePreview.lua"/>
   <Script file="UI\RouteCreate.lua"/>
   <Script file="UI\RouteManager.lua"/>
+  <Script file="UI\RouteTools.lua"/>
+  <Script file="UI\Revisions.lua"/>
+  <Script file="UI\Sharing.lua"/>
+  <Script file="UI\QuickRoutes.lua"/>
   <Script file="UI\Playback.lua"/>
   <Script file="UI\Analysis.lua"/>
   <Script file="Routes\Guide.lua"/>
@@ -38,5 +45,9 @@
   <Script file="Visuals\Fairy.lua"/>
   <Script file="Core\Goals.lua"/>
   <Script file="Visuals\Seasons.lua"/>
+  <Script file="Routes\Filters.lua"/>
+  <Script file="Routes\Revisions.lua"/>
+  <Script file="Routes\Sharing.lua"/>
+  <Script file="Routes\Performance.lua"/>
   <Script file="Core\Lifecycle.lua"/>
 </Ui>

@@ -161,7 +161,26 @@ those herbs, or Not now to discard the offer. It expires after 30 seconds.
 No route or player observations are recorded before you accept. Turn off
 "Ask to start when gathering a herb" in Options to use only the Start button.
 
-Pause freezes the clock and ignores pickups until you click Resume. Major
+Open Options and choose a Harvest tab: Tracker and appearance, Automatic
+pauses, Route recording and detection, Map rings, Fairy and harvest effects,
+Farming goals, Data & Privacy, or Harvest storage.
+
+Tracker and appearance has two independent switches, both off by default.
+Greyscale keeps your theme's artwork but removes color from the tracker,
+pickup effects and theme accents. Custom map colors stay as chosen.
+Calm mode hides animations, floating pickups, reward sounds, performance
+suggestions, discovery messages and automatic session and route prompts.
+Click Start yourself. City pauses, recording, prices and goals still work.
+You can review discoveries in Routes. Turn Calm off to restore your choices.
+Automatic pauses are optional and off by default. Choose AFK status, taxi
+flights, resting areas outside cities (inns), or inactivity for 1 to 60 minutes
+(default 5). Moving, casting successfully, fighting or looting resets the idle
+timer. The tracker shows why it paused. Enable Resume automatically to continue
+when all active conditions clear. Otherwise click Resume when you're ready.
+Manual pauses never resume automatically. City-only pauses still end on exit.
+
+Click Pause beside Stop in the header to freeze the clock and ignore pickups
+until you click Resume. Options is at the bottom left of the tracker. Major
 cities such as Thunder Bluff pause tracking, routes and player observations.
 When you enter a city or reload there with an open session, Harvest asks
 whether to stop or keep it. Stop session saves it in History. Keep session
@@ -172,7 +191,7 @@ sessions you started, without counting offline time. An active session from
 an older version waits for you to click Resume or Stop.
 
 Click Show all at the top left to see all loot and gold. Click Show herbs to
-return to Herbs only (the default). You can also use Options > Tracking mode.
+return to Herbs only (the default). See Options > Tracker and appearance.
 Both views show the same session and use the same clock. Switch to
 All loot + gold to see everything you picked up while the herb filter was on.
 Switch back to see only herbs from gathering casts. The filter also applies to
@@ -183,8 +202,18 @@ Gold received shows coins and quest gold alone. Gold per hour adds the estimated
 value of your drops. It ignores spending, trades, mail and vendor payments so
 selling a drop won't count it twice. It uses vendor prices for grey items,
 bind-on-pickup items and quest items. Other items use market prices or a
-vendor price if no quote is available. Items shows the breakdown. The free slot
-warning counts regular bags only. Items per hour replaces nodes per hour.
+vendor price if no quote is available. Items shows the breakdown. Items per
+hour replaces nodes per hour.
+
+"48 free" beside the bag icon means 48 empty slots, not space in partial stacks. Herbs
+counts regular bags and herb bags. All loot counts only regular bags. The
+label turns red at three free slots or fewer and says "Bags full" at zero.
+
+During a session the expanded tracker shows player encounters and encounters
+per hour. These are sightings, not unique players. A player who leaves sight
+for a minute can count again. The rate uses only observed time, excluding
+pauses, cities and gaps in recording. Off means outdoor recording or anonymous
+player encounters are disabled. Compact mode hides this row.
 
 Hover over the crest to see its tooltip above the tracker, or below it if
 there isn't enough room above. Click the crest to refresh prices. The
@@ -192,7 +221,20 @@ crest pulses as Harvest recalculates values and hourly rates using current
 market estimates. This doesn't run an auction scan, reset the session or
 change historical pickup prices. It also works while paused or stopped.
 
-Right-click the crest to toggle the Harvest debug panel. It lists carried
+Right-click the crest for Quick settings beside the tracker. Toggle Calm mode,
+Greyscale, fairy effects, floating pickups and the facing line. Show or hide
+player encounters and the 15m/hr, nodes or items per hour and bag space row
+independently. Hiding a row doesn't stop recording. Compact keeps its clock.
+Each theme button previews its colors and crest before you select it.
+Theme changes apply immediately. Try several, then click Back to return to Quick settings.
+Pick a theme or switch the session goal between Off, Session gold, Herb
+gathered and Herb Panel list. Use Farming goals to set amounts, the herb
+or the list. Switching goals keeps those choices. Click either
+map button to cycle through Off, Visible when farming and Always visible.
+Choose All settings for the full Harvest options. Right-click again to close.
+
+Choose Bag herb breakdown or Shift-right-click the crest to toggle the
+Harvest debug panel. It lists carried
 herbs by item ID, with the quantity, unit quote and full value of each item.
 In the expanded herb view it opens on the prices already displayed. Left-click
 the crest to refresh. In Compact or All loot it still shows carried herbs.
@@ -288,7 +330,11 @@ Saved routes
   off. Turn it on when you're ready to follow it.
 
   Rebuilding replaces manual waypoints or a recorded trail with a herb loop.
-  It needs at least two distinct matching spots in retained pickup history.
+  It needs at least two distinct matching spots. Harvest now keeps mapped
+  discoveries when you delete a session or lose a trail to retention. Saved
+  discoveries retain herb IDs, names, locations, quantities and gathering times,
+  not the deleted trail, player observations or the session name. Locations
+  lost before this change can't be recovered from unlabelled waypoints.
   New routes remember selected sessions. For older routes, select the evening's
   sessions yourself. Use all clears a selection. Update from history expands
   the session selection to all retained sessions, not just the original evening.
@@ -308,6 +354,73 @@ Saved routes
   Preview, then Save route. Update from history adds matching stops from all
   retained sessions in the zone, keeps earlier stops and reorders the loop.
   It keeps the original herb and visit filters. Recorded paths do not change.
+
+Route families and discoveries
+  Open Routes > Tools beside a saved route. Check the source, herb selection,
+  discovery dates, point count, estimated coverage and travel time. Travel
+  assumes 14 yards per second without gathering, terrain or loading delays.
+
+  Use Create linked copy to share the master's source sessions. A linked copy
+  has its own herb filters, planning settings, waypoints and appearance. Change
+  source sessions on the master. Duplicate still makes an independent copy.
+  Deleting the master permanently makes its linked copies independent.
+
+  A new mapped location can flag a route for review. Stop your session to see
+  new spots, revisits and affected routes. Choose Later to keep farming without
+  changing any paths. Tools > Review rebuild previews just that route. Review
+  linked updates uses the master's selected sessions for its linked copies.
+  Review all zone sources expands the master and linked copies to all sources
+  in the zone. Browse the proposed changes and preview their maps. Apply all
+  proposed updates commits the valid plans and skips unavailable ones. Closing
+  the review discards all drafts. Rebuilding a trail turns it into a loop.
+
+  Tools > Version history keeps the previous five versions per route within
+  256 KiB. Preview before restoring. Restore saves the current plan first and
+  keeps map visibility, links and measured runs. Shared exclusions aren't
+  affected by restoring one route.
+
+Selecting and excluding herbs
+  In Create route or Edit filters, search by name and click Sort to cycle
+  through name, market price, frequency and location count. Each herb shows
+  its locations, quantity, gathering casts, sessions and current unit value.
+  Select All, None, Invert or high-value herbs (50 silver or more). The live
+  summary counts matches before adaptive routing. Preview compares distance,
+  travel time and coverage against your saved route.
+
+  Optional rules intersect: set a minimum unit price or average value per
+  gathering cast in silver, choose the top N by price, set a stock threshold,
+  or select missing ingredients from your Harvest goal's Alchemy list. The
+  inventory scope follows Harvest goals. Check individual herbs to include
+  them even when they miss the thresholds. Rules run on rebuild, not while
+  riding. Price filters skip missing quotes.
+
+  In View, right-click a herb location outside point editing. Choose a reason
+  and scope: Route, Family (master and linked copies), or Zone. Rebuilding
+  ignores locations within 15 yards. Tools > Exclusions lets you cycle through
+  reasons already saved for each scope and remove them. These are skipped
+  destinations, not barriers. A connecting line can still cross dangerous terrain.
+
+Quick switching and measured runs
+  Right-click Routes on the tracker for the current zone. Select one route to
+  show it alone, show or hide all, or restore your saved settings. These choices
+  are temporary. Left-click still opens the library.
+
+  Start a Harvest session with route recording enabled, then choose Start run
+  for a saved route. Finish run saves the results. Switching routes, leaving
+  the zone or changing the tracked revision ends the run. Compare or Tools >
+  Performance separates measured results by route and version. Dry time counts
+  seconds beyond 90 without a gathered node. Lap timing needs a continuous
+  path and a known map scale. Ride through the first waypoint and follow the
+  route in order. Travel estimates are not measured lap times.
+
+Sharing routes
+  Choose Tools > Export and copy the selected text. On another character,
+  open /fffroutes > Import, paste the text and click Preview map. Save to keep
+  the route inactive. Merging herb sites is optional. Each new imported site
+  counts as one discovery, not as the sender's yield. Repeating a merge does
+  not add the same herb twice at a location. Imports check Trash as well as
+  active routes for duplicate paths. Shares contain map geometry, planning
+  settings and herb IDs, not names, encounter records or session statistics.
 
   Trash hides a route immediately. Open Trash and click Restore to bring it
   back with its previous settings. Only Delete permanently in Trash erases a
@@ -444,8 +557,26 @@ Calibrate herb detection
   default. Recorded paths don't have a detection radius.
 
 Herb detection and coverage
-  Use Options > Herb detection range (yards) to set the distance at which
+  Use Options > Route recording and detection to set the distance at which
   Find Herbs reveals a node. Minimap zoom is not a measurement of that range.
+
+  Under Options > Map rings, set Minimap ring and World map ring independently.
+  Off hides the ring. Visible when farming shows it only during a running
+  session, not while paused or in a city. Always visible works even when
+  stopped. The world map ring follows you on the current zone map
+  when your position and the zone scale are available outside combat.
+  Both rings default to 185 yards and use your theme's accent. Set Ring radius
+  from 1 to 300 yards. Uncheck Use theme color to pick a custom Ring color.
+  Ring transparency works with both colors. It defaults to 15%, from 0%
+  (solid) to 100% (invisible). Each profile remembers your choices.
+  The rings scale with zoom and don't need a route. Zoom out if the boundary
+  is outside the map.
+  Turn on Show facing line on minimap to aim at a herb. Turn your character
+  until the line crosses its icon. The line points straight up on a rotating
+  minimap. It follows the ring's visibility, color and transparency, stopping
+  at the map edge if you zoom in past the ring. It never selects a target.
+  The circle is a distance guide, not a guarantee that Find Herbs will
+  reveal every node inside it. It doesn't change route detection settings.
   Try approaching a visible herb from outside tracking range. Note how far
   away it is when its icon appears. Repeat and pick a conservative distance.
   A value of 0 keeps new routes Exact. Once you set a range, new herb routes

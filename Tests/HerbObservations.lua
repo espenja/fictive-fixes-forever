@@ -43,6 +43,57 @@ do
   GetRealZoneText=zoneText
   m:OnWorld()
   assert(not m.log and not clock[2])
+  do
+    local pause=m.options.args.pauses.args
+    local afk,taxi,inn,speed=false,false,false,0
+    local speedFn, schedule, cancel=GetUnitSpeed,m.ScheduleRepeatingTimer,m.CancelTimer
+    UnitIsAFK=function() return afk end
+    UnitOnTaxi=function() return taxi end
+    IsResting=function() return inn end
+    GetUnitSpeed=function() return speed end
+    local check
+    function m:ScheduleRepeatingTimer(fn,dt)
+      if dt==1 and type(fn)=='function' then check=fn; return 'idle' end
+      return schedule(self,fn,dt)
+    end
+    function m:CancelTimer(id)
+      if id=='idle' then check=nil else cancel(self,id) end
+    end
+    local function advance(dt) now=now+dt; epoch=epoch+dt end
+    local savedNow,savedEpoch=now,epoch
+    assert(not pause.autoResume.get() and pause.idleMinutes.disabled())
+    m:StartSession()
+    advance(600); afk=true; m:CheckPause(); assert(not m.paused)
+    pause.pauseAFK.set(nil,true); assert(m.paused and m.panel.clock.text=='Paused: AFK' and not clock[2])
+    advance(7200); afk=false; m:CheckPause()
+    assert(m.paused and m:Seconds()==600 and m.panel.pause.shown)
+    m:Pause(); assert(not m.paused and m:Seconds()==600)
+    pause.autoResume.set(nil,true); pause.pauseTaxi.set(nil,true); pause.pauseInn.set(nil,true)
+    taxi=true; check(); assert(m.paused and m.log.autoPause=='Taxi')
+    inn=true; taxi=false; check(); assert(m.paused and m.log.autoPause=='Inn')
+    afk=true; m:CheckPause('PLAYER_FLAGS_CHANGED','player'); inn=false
+    advance(120); m:OnDisable(); m:OnEnable()
+    assert(m.paused and m:Seconds()==600 and m.log.autoPause=='AFK')
+    afk=false; m:CheckPause(); assert(not m.paused and clock[2])
+    m:Pause(); afk=true; m:CheckPause(); afk=false; m:CheckPause()
+    assert(m.paused and m.log.paused); m:Pause()
+    pause.pauseIdle.set(nil,true); pause.idleMinutes.set(nil,1)
+    advance(59); check(); assert(not m.paused)
+    speed=7; advance(2); check(); assert(not m.paused)
+    speed=0; advance(60); check(); assert(m.paused and m.log.autoPause=='Idle')
+    advance(7200); H.Activity(); assert(not m.paused and m:Seconds()==721)
+    taxi=true; check(); advance(120); taxi=false; check(); assert(not m.paused)
+    GetRealZoneText=function() return 'Thunder Bluff' end
+    inn=true; m:OnWorld(); advance(3600); assert(m.paused)
+    GetRealZoneText=zoneText; m:OnWorld(); assert(m.paused and m.log.autoPause=='Inn')
+    inn=false; m:CheckPause(); assert(not m.paused and m:Seconds()==721)
+    m:Reset(); assert(not check)
+    m.sessions[#m.sessions]=nil
+    for _,key in ipairs({'autoResume','pauseAFK','pauseTaxi','pauseInn','pauseIdle'}) do pause[key].set(nil,false) end
+    pause.idleMinutes.set(nil,5)
+    GetUnitSpeed,m.ScheduleRepeatingTimer,m.CancelTimer=speedFn,schedule,cancel
+    now,epoch=savedNow,savedEpoch
+  end
   m:StartSession()
   gather()
   local log=m.log
@@ -56,6 +107,9 @@ do
   I.Death()
   advance(2)
   assert(b.seconds==2 and b.yards==28 and b.combat==2 and b.mounted==2 and b.watched==2)
+  local encounters=m.panel.encounters
+  m:Tick()
+  assert(encounters.shown and encounters.total.text=='Player encounters: 0' and encounters.rate.text=='0.0 encounters/hr')
   assert(b.deaths==1 and b.failed==1 and b.attempts==2 and b.nodes==1)
   x=0.6; hour=17; advance(2)
   assert(I.Bucket()~=b and I.Bucket().hour==17)
@@ -97,6 +151,7 @@ do
   options.insights_players.set(nil,false)
   advance(2)
   assert(not I.Bucket().watched and I.Nearby()==nil)
+  m:Tick(); assert(encounters.total.text=='Player encounters: Off' and encounters.rate.text=='— encounters/hr')
   options.insights_players.set(nil,true)
   advance(2)
   assert(I.Bucket().watched==2 and I.Nearby()==0)

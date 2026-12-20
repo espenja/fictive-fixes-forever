@@ -169,7 +169,7 @@ function H.DrawJournal()
   if not j or not j:IsShown() then return end
   if j.tab ~= "Sessions" then CancelEdit(j) end
   H.SaveLog()
-  local theme = H.themes[H.settings().theme]
+  local theme = H.Theme()
   local all = j.tab == "Pickups" and j.all
   local summaryOnly = all or j.tab == "Sessions" or j.tab == "Compare" or j.tab == "Farms"
   local readSession = summaryOnly and H.Storage.Summary or H.View
@@ -279,7 +279,7 @@ local function CreateEditor(j)
 end
 
 local function CreateJournal()
-  local j = H.UI.Dialog(520, 466, "DIALOG")
+  local j = H.UI.Dialog(520, 466)
   j:EnableMouseWheel(true)
   j:SetScript("OnMouseWheel", function(_, delta) Page(j, -delta) end)
   j.title = H.Label(j, "GameFontNormalLarge", "TOPLEFT", 16, -13)

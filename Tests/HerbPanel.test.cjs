@@ -389,6 +389,7 @@ run(`{lists = {}, selectedList = ""}`, `
     function frame:SetScale(value) self.scale = value end
     function frame:SetClampedToScreen() end
     function frame:SetFrameStrata() end
+    function frame:SetToplevel(value) self.toplevel = value end
     function frame:SetMovable() end
     function frame:EnableMouse() end
     function frame:EnableMouseWheel() end
