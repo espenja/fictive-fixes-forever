@@ -49,44 +49,6 @@ local function RadiusText(mode, radius)
   return ("%g yd (%d%%)"):format(used, fraction[mode] * 100)
 end
 
--- Use the same inset edge on the map tools, planner buttons and numeric field.
-local function Face(owner, shade)
-  local edge = owner:CreateTexture(nil, "BACKGROUND")
-  edge:SetAllPoints()
-  local fill = owner:CreateTexture(nil, "BORDER")
-  fill:SetPoint("TOPLEFT", 1, -1)
-  fill:SetPoint("BOTTOMRIGHT", -1, 1)
-  local function Paint()
-    local theme = H.themes[H.settings().theme]
-    local base, accent = theme.base, theme.accent
-    local amount = shade == "primary" and 0.31 or shade == "input" and 0 or 0.105
-    edge:SetColorTexture(accent[1], accent[2], accent[3], shade == "primary" and 0.85 or 0.36)
-    fill:SetColorTexture(base[1] + (accent[1] - base[1]) * amount,
-      base[2] + (accent[2] - base[2]) * amount, base[3] + (accent[3] - base[3]) * amount, 1)
-  end
-  Paint()
-  owner:SetScript("OnShow", Paint)
-end
-
-function R.Button(parent, text, x, width, click, y, primary)
-  local button = H.Action(parent, text, x, width, click, y)
-  Face(button, primary and "primary")
-  local hover = button:CreateTexture(nil, "HIGHLIGHT")
-  hover:SetAllPoints()
-  hover:SetColorTexture(1, 1, 1, 0.16)
-  return button
-end
-
-local function Section(parent, y, height, title)
-  local block = parent:CreateTexture(nil, "BACKGROUND")
-  block:SetPoint("TOPLEFT", 9, y)
-  block:SetPoint("TOPRIGHT", -9, y)
-  block:SetHeight(height)
-  block:SetColorTexture(1, 1, 1, 0.055)
-  local heading = H.Label(parent, "GameFontNormalSmall", "TOPLEFT", 18, y - 8, title)
-  return heading
-end
-
 function R.PlanControls(parent, y, changed)
   local c = CreateFrame("Frame", nil, parent)
   c:SetPoint("TOPLEFT", 16, y)
@@ -98,7 +60,7 @@ function R.PlanControls(parent, y, changed)
     c.thumb:SetPoint("CENTER", c.slider, "LEFT", math.min(1, (value or 0) / limit) * 84, 0)
     if not c.loading then changed() end
   end
-  c.mode = R.Button(c, "", -393, 121, function()
+  c.mode = H.UI.Button(c, "", -393, 121, function()
     c.index = c.index % #modes + 1
     Refresh()
   end, 0)
@@ -115,7 +77,7 @@ function R.PlanControls(parent, y, changed)
   box:SetMaxLetters(3)
   box:SetScript("OnEscapePressed", box.ClearFocus)
   box:SetScript("OnEnterPressed", box.ClearFocus)
-  Face(box, "input")
+  H.UI.Field(box)
   c.index = 1
   c.slider = CreateFrame("Button", nil, c)
   c.slider:SetPoint("TOPLEFT", 428, 0)
@@ -145,8 +107,8 @@ function R.PlanControls(parent, y, changed)
     local value = tonumber(box:GetText()) or 0
     box:SetText(tostring(math.max(0, math.min(limit, value + delta))))
   end
-  c.less = R.Button(c, "-", -261, 25, function() Adjust(-5) end, 0)
-  c.more = R.Button(c, "+", -180, 25, function() Adjust(5) end, 0)
+  c.less = H.UI.Button(c, "-", -261, 25, function() Adjust(-5) end, 0)
+  c.more = H.UI.Button(c, "+", -180, 25, function() Adjust(5) end, 0)
   function c:Set(mode, radius)
     self.loading = true
     for i, name in ipairs(modes) do if mode == name then self.index = i; break end end
@@ -208,21 +170,21 @@ function R.CreatePlanning(frame, beginEdit)
   p:SetPoint("TOPLEFT", 0, -473)
   p:SetSize(546, 208)
   p.flags = {}
-  p.settingsTitle = Section(p, 0, 87, "ROUTE SETTINGS")
+  p.settingsTitle = H.UI.Section(p, 0, 87, "ROUTE SETTINGS")
   p.settings = R.PlanControls(p, -25, function() R.DrawCoverage(frame) end)
-  p.coverageTitle = Section(p, -94, 86, "COVERAGE")
+  p.coverageTitle = H.UI.Section(p, -94, 86, "COVERAGE")
   p.count = H.Label(p, "GameFontHighlight", "TOPLEFT", 18, -119)
   p.exact = H.Label(p, "GameFontHighlightSmall", "TOPLEFT", 18, -141)
   p.current = H.Label(p, "GameFontHighlightSmall", "TOPLEFT", 18, -160)
   p.saved = H.Label(p, "GameFontNormal", "TOPRIGHT", -19, -159)
   p.note = H.Label(p, "GameFontHighlightSmall", "TOPLEFT", 18, -187)
   p.note:SetTextColor(0.78, 0.82, 0.83)
-  p.toggle = R.Button(p, "", -18, 121, function()
+  p.toggle = H.UI.Button(p, "", -18, 121, function()
     p.show = not p.show
     p.toggle:SetText(p.show and "Hide coverage" or "Show coverage")
     R.DrawCoverage(frame)
   end, -99)
-  p.recommended = R.Button(p, "Use recommended", -367, 161, function()
+  p.recommended = H.UI.Button(p, "Use recommended", -367, 161, function()
     local radius = R.RecommendedRadius()
     if not radius then
       p.note:SetText("No recommendation yet. Open Routes > Calibrate range to collect sightings.")
@@ -241,7 +203,7 @@ function R.CreatePlanning(frame, beginEdit)
     frame.redraw()
     p.note:SetText(radius .. " yd  ·  " .. mode .. ". Save points to keep this path, or Recalculate first.")
   end, -56)
-  p.rebuild = R.Button(p, "Recalculate", -18, 154, function()
+  p.rebuild = H.UI.Button(p, "Recalculate", -18, 154, function()
     local mode, radius = p.settings:Get()
     if Validate(frame.route.map, mode, radius) then return end
     if not frame.undoStack then beginEdit() end
@@ -249,8 +211,8 @@ function R.CreatePlanning(frame, beginEdit)
     frame.points = Calculate(frame.route.spawns, mode, radius)
     frame.mode, frame.radius = mode, radius
     frame.redraw()
-  end, -56, true)
-  p.default = R.Button(p, "Set default range", -198, 161, function()
+  end, -56, "primary")
+  p.default = H.UI.Button(p, "Set default range", -198, 161, function()
     local _, radius = p.settings:Get()
     local err = Validate(frame.route.map, "Exact", radius)
     if err then p.note:SetText(err); return end

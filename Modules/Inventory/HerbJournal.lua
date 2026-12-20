@@ -117,6 +117,7 @@ local function CancelEdit(j)
   j.editor.box:ClearFocus()
   j.editor:Hide()
   j.context:Show()
+  j.insights:SetShown(j.tab == "Sessions")
 end
 
 local function BeginEdit(j, index, deleting)
@@ -124,6 +125,7 @@ local function BeginEdit(j, index, deleting)
   local log = M.sessions[index]
   j.editing, j.deleting = log, deleting and index or nil
   j.context:Hide()
+  j.insights:Hide()
   local editor = j.editor
   editor.stamp:SetText(date("%Y-%m-%d %H:%M", log.start))
   editor.box:SetShown(not deleting)
@@ -147,9 +149,6 @@ function H.DrawJournal()
   if j.tab ~= "Sessions" then CancelEdit(j) end
   H.SaveLog()
   local theme = H.themes[H.settings().theme]
-  local base = theme.base
-  j.bg:SetColorTexture(base[1], base[2], base[3], 0.98)
-  j.title:SetTextColor(unpack(theme.accent))
   local s = H.View(M.sessions[j.index])
   local all = j.tab == "Pickups" and j.all
   local items = s and s.allLoot and "Items" or "Herbs"
@@ -174,6 +173,7 @@ function H.DrawJournal()
   elseif j.tab == "Plan" then context = "Craft targets"
   elseif not all and j.tab ~= "Sessions" then context = s and Best(s) or "No harvests yet" end
   j.context:SetText(context)
+  j.insights:SetShown(j.tab == "Sessions" and not j.editing)
   j.reportAction:SetShown(j.tab == "Compare" or j.tab == "Farms")
   j.reportAction:SetText(j.tab == "Compare" and "Choose again" or j.farms == "Zones" and "By farm name" or j.farms == "Names" and "Records" or "By zone")
   j.sort:SetShown(j.tab == "Herbs" or j.tab == "Zones")
@@ -189,6 +189,7 @@ function H.DrawJournal()
     button:SetShown(row ~= nil)
     if row then
       button.index = row.index
+      button:EnableMouse(row.index ~= nil)
       button.rename:SetShown(j.tab == "Sessions")
       button.delete:SetShown(j.tab == "Sessions")
       button.playback:SetShown(j.tab == "Sessions")
@@ -234,9 +235,7 @@ local function CreateEditor(j)
   box:SetFont(STANDARD_TEXT_FONT, 12, "")
   box:SetTextInsets(5, 5, 0, 0)
   box:SetAutoFocus(false)
-  local bg = box:CreateTexture(nil, "BACKGROUND")
-  bg:SetAllPoints()
-  bg:SetColorTexture(0, 0, 0, 0.55)
+  H.UI.Field(box)
   editor.warning = Line(editor, "TOPLEFT", 126, -7, 249, "GameFontNormalSmall")
   local function Save()
     H.RenameSession(j.editing, box:GetText())
@@ -255,9 +254,9 @@ local function CreateEditor(j)
   local function Cancel() CancelEdit(j) end
   box:SetScript("OnEnterPressed", Save)
   box:SetScript("OnEscapePressed", Cancel)
-  editor.save = H.Action(editor, "Save", -60, 55, Save, -1)
-  editor.confirm = H.Action(editor, "Delete", -60, 55, Delete, -1)
-  editor.cancel = H.Action(editor, "Cancel", -2, 58, Cancel, -1)
+  editor.save = H.UI.Button(editor, "Save", -64, 50, Save, -1, "primary")
+  editor.confirm = H.UI.Button(editor, "Delete", -64, 50, Delete, -1, "danger")
+  editor.cancel = H.UI.Button(editor, "Cancel", -2, 58, Cancel, -1)
   editor:Hide()
   return editor
 end
@@ -275,13 +274,12 @@ local function CreateJournal()
   j:SetScript("OnDragStop", j.StopMovingOrSizing)
   j:EnableMouseWheel(true)
   j:SetScript("OnMouseWheel", function(_, delta) Page(j, -delta) end)
-  j.bg = j:CreateTexture(nil, "BACKGROUND")
-  j.bg:SetAllPoints()
   j.title = H.Label(j, "GameFontNormalLarge", "TOPLEFT", 16, -13)
-  H.Action(j, "x", -6, 24, function() j:Hide() end)
+  H.UI.Window(j)
+  H.UI.Button(j, "x", -9, 24, function() j:Hide() end, -8)
   j.markers = {}
   for i, tab in ipairs(tabs) do
-    local button = H.Action(j, tab, -450 + (i - 1) * 63, 63, function()
+    local button = H.UI.Button(j, tab, -450 + (i - 1) * 63, 60, function()
       j.tab, j.page, j.report = tab, 1, nil
       if tab == "Compare" then j.first, j.second = nil, nil end
       H.DrawJournal()
@@ -293,22 +291,23 @@ local function CreateJournal()
     if tab == "Herbs" then j.items = button end
   end
   j.context = Line(j, "TOPLEFT", 17, -70, 356, "GameFontHighlightSmall")
+  j.insights = H.UI.Button(j, "Insights", -12, 94, function() j:Hide(); H.Insights.Open() end, -63)
   j.editor = CreateEditor(j)
   j:SetScript("OnHide", CancelEdit)
   j.sortBy = "value"
   j.farms = "Zones"
-  j.reportAction = H.Action(j, "", -12, 124, function()
+  j.reportAction = H.UI.Button(j, "", -12, 124, function()
     if j.tab == "Compare" then j.first, j.second = nil, nil
     else j.farms = j.farms == "Zones" and "Names" or j.farms == "Names" and "Records" or "Zones" end
     j.page, j.report = 1, nil
     H.DrawJournal()
   end, -63)
-  j.sort = H.Action(j, "", -12, 124, function()
+  j.sort = H.UI.Button(j, "", -12, 124, function()
     j.sortBy = j.sortBy == "count" and "value" or "count"
     j.page = 1
     H.DrawJournal()
   end, -63)
-  j.scope = H.Action(j, "", -12, 124, function() j.all, j.page = not j.all, 1; H.DrawJournal() end, -63)
+  j.scope = H.UI.Button(j, "", -12, 124, function() j.all, j.page = not j.all, 1; H.DrawJournal() end, -63)
   j.empty = H.Label(j, "GameFontDisable", "CENTER", 0, 0)
   j.rows = {}
   for i = 1, PAGE do
@@ -322,12 +321,16 @@ local function CreateJournal()
     row.right = Line(row, "TOPRIGHT", -9, -5, 180)
     row.middle = Line(row, "TOPRIGHT", -187, -5, 176)
     row.detail = Line(row, "TOPLEFT", 9, -22, 470, "GameFontHighlightSmall")
-    row.playback = H.Action(row, "Playback", -3, 72, function()
+    H.UI.Highlight(row)
+    row.playback = H.UI.Button(row, "Playback", -3, 72, function()
       CancelEdit(j)
       H.OpenPlayback(M.sessions[row.index])
-    end, 1)
-    row.rename = H.Action(row, "Rename", -61, 65, function() BeginEdit(j, row.index, false) end, -17)
-    row.delete = H.Action(row, "Delete", -3, 58, function() BeginEdit(j, row.index, true) end, -17)
+    end, -1, "primary")
+    row.rename = H.UI.Button(row, "Rename", -63, 63, function() BeginEdit(j, row.index, false) end, -21)
+    row.delete = H.UI.Button(row, "Delete", -3, 56, function() BeginEdit(j, row.index, true) end, -21, "danger")
+    row.playback:SetHeight(18)
+    row.rename:SetHeight(18)
+    row.delete:SetHeight(18)
     row:SetScript("OnClick", function(button)
       if not button.index then return end
       if j.tab == "Compare" then
@@ -341,8 +344,8 @@ local function CreateJournal()
     j.rows[i] = row
   end
   j.pageLabel = H.Label(j, "GameFontHighlight", "TOP", 0, -439)
-  H.Action(j, "Previous", -287, 88, function() Page(j, -1) end, -432)
-  H.Action(j, "Next", -145, 88, function() Page(j, 1) end, -432)
+  H.UI.Button(j, "Previous", -287, 88, function() Page(j, -1) end, -432)
+  H.UI.Button(j, "Next", -145, 88, function() Page(j, 1) end, -432)
   return j
 end
 

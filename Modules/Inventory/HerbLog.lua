@@ -53,6 +53,7 @@ local function StartSession()
   M.zone = Zone()
   ZoneStats(M.log, M.zone)
   H.StartRoute()
+  H.Insights.SessionStarted()
 end
 
 function H.EndRun()
@@ -82,10 +83,12 @@ local function SyncDungeon()
 end
 
 function M:OnWorld()
+  H.Insights.Stop()
   H.StopRoute(true)
   self:OnZone()
   SyncDungeon()
   H.StartRoute()
+  H.Insights.Start()
   self:Refresh()
 end
 
@@ -97,7 +100,9 @@ function M:Pause()
     self:OnZone()
     SyncDungeon()
     H.StartRoute()
+    H.Insights.Start()
   else
+    H.Insights.Stop()
     H.StopRoute()
     self.pausedAt, self.paused = GetTime(), true
     SaveTime()
@@ -108,6 +113,7 @@ function M:Pause()
 end
 
 function H.CloseSession()
+  H.Insights.Stop()
   H.StopRoute()
   SaveTime()
   M.log, M.session, M.pausedAt, M.zone = nil, nil, nil, nil
@@ -127,11 +133,14 @@ function H.RouteRemoved(log)
 end
 
 function H.DeleteSession(index)
+  H.Insights.Stop()
   local log = table.remove(M.sessions, index)
   if log.follow == "pace" then H.ForgetGuide(log) end
   H.RouteRemoved(log)
   herbViews[log] = nil
   if log == M.log then M:Reset() end
+  H.Insights.ResetSites()
+  H.Insights.Start()
 end
 
 function H.LoadLog()
@@ -219,6 +228,7 @@ function H.Record(entry, price)
   if entry.gathered and M.newNode then entry.node, M.newNode = true, false end
   H.RoutePickup(entry)
   Append(M.log, entry)
+  H.Insights.Pickup(entry)
   if entry.node then H.MeasureSighting(entry) end
   local herbs = herbViews[M.log]
   if herbs and entry.gathered then Append(herbs, entry) end

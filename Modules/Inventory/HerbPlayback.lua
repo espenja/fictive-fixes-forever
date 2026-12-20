@@ -1,7 +1,7 @@
 local _, addonTable = ...
 local H = addonTable.Harvest
 local M = H.module
-local Clock, Money, Label, Action = H.Clock, H.Money, H.Label, H.Action
+local Clock, Money, Label, Action = H.Clock, H.Money, H.Label, H.UI.Button
 local WIDTH, TRACK = 816, 780
 local speeds = {1, 5, 10, 30, 60}
 
@@ -244,10 +244,10 @@ local function CreateWindow()
   w:SetScript("OnDragStart", w.StartMoving)
   w:SetScript("OnDragStop", w.StopMovingOrSizing)
   CreateResizeHandle(w)
-  w.bg = Strip(w, "BACKGROUND", 0, 0, 0, 1)
-  w.bg:SetAllPoints()
   w.title = Label(w, "GameFontNormalLarge", "TOPLEFT", 18, -14)
-  w.title:SetWidth(350)
+  w.title:SetWidth(344)
+  H.UI.Window(w)
+  H.UI.Section(w, -433, 71)
   w.title:SetJustifyH("LEFT")
   w.title:SetWordWrap(false)
   Action(w, "x", -8, 25, function() w:Hide() end, -9)
@@ -269,8 +269,12 @@ local function CreateWindow()
     local row = CreateFrame("Button", nil, w)
     row:SetSize(252, 30)
     row:SetPoint("TOPLEFT", 546, -217 - (i - 1) * 31)
-    row.price = Label(row, "GameFontNormalSmall", "RIGHT", 0, 0)
-    row.name = Label(row, "GameFontHighlightSmall", "LEFT", 0, 0)
+    H.UI.Highlight(row)
+    local bg = row:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(1, 1, 1, 0.055)
+    row.price = Label(row, "GameFontNormalSmall", "RIGHT", -5, 0)
+    row.name = Label(row, "GameFontHighlightSmall", "LEFT", 5, 0)
     row.name:SetPoint("RIGHT", row.price, "LEFT", -5, 0)
     row.name:SetWordWrap(false)
     row.name:SetJustifyH("LEFT")
@@ -280,11 +284,11 @@ local function CreateWindow()
   w.clock = Label(w, "GameFontHighlight", "TOP", 0, -395)
   Timeline(w)
   w.prev = Action(w, "Previous", -713, 85, function() Step(w, -1) end, -440)
-  w.play = Action(w, "Play", -649, 62, function()
+  w.play = Action(w, "Play", -649, 58, function()
     if w.time == w.duration then Seek(w, 0) end
     Play(w, not w.playing)
-  end, -440)
-  w.next = Action(w, "Next", -587, 60, function() Step(w, 1) end, -440)
+  end, -440, "primary")
+  w.next = Action(w, "Next", -585, 58, function() Step(w, 1) end, -440)
   w.speedIndex = 3
   w.speed = Action(w, "Speed: 10x", -456, 111, function(button)
     w.speedIndex = w.speedIndex % #speeds + 1
@@ -305,7 +309,7 @@ local function CreateWindow()
       w.remove:SetText("Move to trash?")
       w.cancel:Show()
     end
-  end, -9)
+  end, -9, "danger")
   w.cancel = Action(w, "Cancel", -38, 73, function()
     w.confirming = false
     w.remove:SetText("Trash trail")
@@ -347,9 +351,6 @@ function H.OpenPlayback(log)
   w.route:SetShown(log.route ~= nil)
   w.distance:SetText("")
   w.title:SetText("Playback  ·  " .. H.FarmName(log))
-  local theme = H.themes[H.settings().theme]
-  w.bg:SetColorTexture(theme.base[1], theme.base[2], theme.base[3], 1)
-  w.title:SetTextColor(unpack(theme.accent))
   MarkPickups(w)
   w:Show()
   w.seek(0)

@@ -11,31 +11,31 @@ end
 -- Include maps without pickups: a player can still save the recorded path.
 local function Zones()
   local zones, maps = {}, {}
+  local function Include(log, map)
+    local zone = maps[map]
+    if not zone then
+      zone = {id = map, name = R.ZoneName(map), sessions = {}, herbs = {}, seen = {}}
+      zones[#zones + 1], maps[map] = zone, zone
+    end
+    local sessions = zone.sessions
+    if sessions[#sessions] ~= log then sessions[#sessions + 1] = log end
+    return zone
+  end
   for i = #M.sessions, 1, -1 do
     local log = M.sessions[i]
     if log.route then
       local last
       for _, point in ipairs(log.route) do
-        local map = point.map
-        if map ~= last then
-          local zone = maps[map]
-          if not zone then
-            zone = {id = map, name = R.ZoneName(map), sessions = {}, herbs = {}, seen = {}}
-            zones[#zones + 1], maps[map] = zone, zone
-          end
-          local sessions = zone.sessions
-          if sessions[#sessions] ~= log then sessions[#sessions + 1] = log end
-          last = map
-        end
+        if point.map ~= last then Include(log, point.map); last = point.map end
       end
-      for _, entry in ipairs(log.pickups) do
-        local point = entry.gathered and log.route[entry.point]
-        if point then
-          local zone = maps[point.map]
-          if not zone.seen[entry.id] then
-            zone.seen[entry.id] = true
-            zone.herbs[#zone.herbs + 1] = entry
-          end
+    end
+    for _, entry in ipairs(log.pickups) do
+      local point = entry.gathered and (entry.location or (log.route and log.route[entry.point]))
+      if point then
+        local zone = Include(log, point.map)
+        if not zone.seen[entry.id] then
+          zone.seen[entry.id] = true
+          zone.herbs[#zone.herbs + 1] = entry
         end
       end
     end
@@ -82,6 +82,7 @@ local function Changed(b)
   b.minimum:SetShown(not b.recorded)
   b.visits:SetShown(not b.recorded)
   b.explanation:SetShown(b.recorded)
+  b.adaptive:SetShown(not b.recorded and b.zone ~= nil)
   b.planning:SetShown(not b.recorded and b.zone ~= nil)
   if not b.zone then
     b.status:SetText("No recorded sessions. Turn on Record farming routes and start a session.")
@@ -142,7 +143,7 @@ local function Build(b, preview)
     local herbs = not b.recorded and b.herbs.selected or nil
     local mode, radius = b.planning:Get()
     if not b.recorded and not radius then b.status:SetText("Enter a detection range in yards."); return end
-    local draft, err = R.Generate(b.zone.id, b.sessions.selected, herbs, visits, b.recorded, mode, radius)
+    local draft, err = R.Generate(b.zone.id, b.sessions.selected, herbs, visits, b.recorded, mode, radius, b.weighted)
     if not draft then b.status:SetText(err); return end
     b.draft = draft
   end
@@ -177,7 +178,7 @@ local function CreateList(b, x, title, sessions)
   list:SetPoint("TOPLEFT", x, -112)
   list.title, list.rows = title, {}
   list.heading = H.Label(list, "GameFontNormal", "TOPLEFT", 4, -5)
-  list.all = H.Action(list, "Use all", 0, 65, function()
+  list.all = H.UI.Button(list, "Use all", 0, 65, function()
     list.selected, list.count = nil, 0
     DrawList(list)
     Changed(b)
@@ -186,6 +187,7 @@ local function CreateList(b, x, title, sessions)
     local row = CreateFrame("Button", nil, list)
     row:SetSize(282, 35)
     row:SetPoint("TOPLEFT", 0, -26 - (i - 1) * 37)
+    H.UI.Highlight(row)
     row.bg = row:CreateTexture(nil, "BACKGROUND")
     row.bg:SetAllPoints()
     row.label = Line(row, 7, sessions and -3 or -10, 268)
@@ -210,8 +212,8 @@ local function CreateList(b, x, title, sessions)
     DrawList(list)
   end
   list.pageLabel = H.Label(list, "GameFontHighlight", "TOP", 0, -255)
-  list.previous = H.Action(list, "Previous", -175, 82, function() Page(-1) end, -249)
-  list.next = H.Action(list, "Next", -25, 82, function() Page(1) end, -249)
+  list.previous = H.UI.Button(list, "Previous", -175, 82, function() Page(-1) end, -249)
+  list.next = H.UI.Button(list, "Next", -25, 82, function() Page(1) end, -249)
   list:EnableMouseWheel(true)
   list:SetScript("OnMouseWheel", function(_, delta) Page(-delta) end)
   return list
@@ -226,9 +228,7 @@ local function EditBox(b, x, y, width)
   box:SetAutoFocus(false)
   box:SetScript("OnEscapePressed", box.ClearFocus)
   box:SetScript("OnEnterPressed", box.ClearFocus)
-  local bg = box:CreateTexture(nil, "BACKGROUND")
-  bg:SetAllPoints()
-  bg:SetColorTexture(0, 0, 0, 0.55)
+  H.UI.Field(box)
   return box
 end
 
@@ -243,14 +243,15 @@ local function CreateBuilder()
   b:RegisterForDrag("LeftButton")
   b:SetScript("OnDragStart", b.StartMoving)
   b:SetScript("OnDragStop", b.StopMovingOrSizing)
-  b.bg = b:CreateTexture(nil, "BACKGROUND")
-  b.bg:SetAllPoints()
   b.title = H.Label(b, "GameFontNormalLarge", "TOPLEFT", 16, -13, "Create a farming route")
-  b.close = H.Action(b, "x", -6, 24, Back)
+  H.UI.Window(b)
+  H.UI.Section(b, -37, 70)
+  H.UI.Section(b, -420, 37)
+  b.close = H.UI.Button(b, "x", -10, 24, Back, -9)
   H.Label(b, "GameFontNormal", "TOPLEFT", 16, -49, "Zone")
-  b.previousZone = H.Action(b, "<", -509, 30, function() ChooseZone(b, -1) end, -43)
+  b.previousZone = H.UI.Button(b, "<", -509, 30, function() ChooseZone(b, -1) end, -43)
   b.zoneLabel = Line(b, 105, -49, 260)
-  b.nextZone = H.Action(b, ">", -210, 30, function() ChooseZone(b, 1) end, -43)
+  b.nextZone = H.UI.Button(b, ">", -210, 30, function() ChooseZone(b, 1) end, -43)
   b.minimum = H.Label(b, "GameFontNormal", "TOPLEFT", 421, -49, "Minimum visits")
   b.visits = EditBox(b, 541, -43, 51)
   b.visits:SetNumeric(true)
@@ -258,7 +259,7 @@ local function CreateBuilder()
   b.visits:SetScript("OnTextChanged", function() b.draft = nil end)
   H.Label(b, "GameFontNormal", "TOPLEFT", 16, -84, "Route name")
   b.name = EditBox(b, 105, -78, 292)
-  b.mode = H.Action(b, "", -16, 171, function()
+  b.mode = H.UI.Button(b, "", -16, 171, function()
     if not b.zone then return end
     if b.sessions.count ~= 1 then b.status:SetText("Select one session to use its recorded path."); return end
     b.recorded = not b.recorded
@@ -273,19 +274,23 @@ local function CreateBuilder()
   b.status:SetWidth(576)
   b.status:SetJustifyH("LEFT")
   b.planning = R.PlanControls(b, -427, function() b.draft = nil end)
-  b.cancel = H.Action(b, "Cancel", -510, 82, Back, -467)
-  b.preview = H.Action(b, "Preview", -116, 90, function() Build(b, true) end, -467)
-  b.save = H.Action(b, "Save route", -16, 94, function() Build(b, false) end, -467)
+  b.adaptive = H.UI.Button(b, "Adaptive: off", -287, 189, function()
+    b.weighted = not b.weighted
+    b.adaptive:SetText(b.weighted and "Adaptive: on" or "Adaptive: off")
+    Changed(b)
+  end, -467)
+  b.cancel = H.UI.Button(b, "Cancel", -510, 82, Back, -467)
+  b.preview = H.UI.Button(b, "Preview", -116, 90, function() Build(b, true) end, -467)
+  b.save = H.UI.Button(b, "Save route", -16, 94, function() Build(b, false) end, -467, "primary")
   return b
 end
 
 function R.CreateWindow()
   if not R.builder then R.builder = CreateBuilder() end
   local b = R.builder
-  local theme = H.themes[H.settings().theme]
-  b.bg:SetColorTexture(theme.base[1], theme.base[2], theme.base[3], 0.98)
-  b.title:SetTextColor(unpack(theme.accent))
   b.zones, b.index, b.defaultName = Zones(), 1, nil
+  b.weighted = false
+  b.adaptive:SetText("Adaptive: off")
   b.visits:SetText("1")
   ChooseZone(b, 0)
   if b.zone then b.planning:Set(R.DefaultPlan(b.zone.id)) end

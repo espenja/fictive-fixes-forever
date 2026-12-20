@@ -185,16 +185,15 @@ local function CreatePreview()
   frame:RegisterForDrag("LeftButton")
   frame:SetScript("OnDragStart", frame.StartMoving)
   frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
-  frame.bg = frame:CreateTexture(nil, "BACKGROUND")
-  frame.bg:SetAllPoints()
   frame.title = H.Label(frame, "GameFontNormalLarge", "TOPLEFT", 18, -15)
+  H.UI.Window(frame)
   frame.title:SetWidth(456)
   frame.title:SetJustifyH("LEFT")
   frame.title:SetWordWrap(false)
   frame.summary = H.Label(frame, "GameFontNormal", "TOPLEFT", 18, -399)
   frame.hint = H.Label(frame, "GameFontHighlightSmall", "TOPLEFT", 18, -419)
   frame.hint:SetTextColor(0.8, 0.84, 0.85)
-  R.Button(frame, "Close", -18, 58, function() frame:Hide() end, -11)
+  H.UI.Button(frame, "Close", -18, 58, function() frame:Hide() end, -11)
   frame.map = H.CreateRouteMap(frame)
   frame.map.view:SetPoint("TOPLEFT", 18, -48)
   frame.lines, frame.dots, frame.incoming = {}, {}, {}
@@ -203,10 +202,10 @@ local function CreatePreview()
   frame.map.finishDrag = function() FinishDrag(frame) end
   frame.map.view:SetScript("OnMouseDown", function(_, button) MouseDown(frame, button) end)
   frame.map.view:SetScript("OnMouseUp", frame.map.finishDrag)
-  frame.edit = R.Button(frame, "Edit points", -414, 114, function() Edit(frame, true) end, -440, true)
-  frame.undo = R.Button(frame, "Undo", -452, 76, function() Undo(frame) end, -440)
-  frame.cancel = R.Button(frame, "Cancel", -364, 80, function() Edit(frame, false) end, -440)
-  frame.save = R.Button(frame, "Save points", -239, 117, function()
+  frame.edit = H.UI.Button(frame, "Edit points", -414, 114, function() Edit(frame, true) end, -440, "primary")
+  frame.undo = H.UI.Button(frame, "Undo", -452, 76, function() Undo(frame) end, -440)
+  frame.cancel = H.UI.Button(frame, "Cancel", -364, 80, function() Edit(frame, false) end, -440)
+  frame.save = H.UI.Button(frame, "Save points", -239, 117, function()
     local route = frame.route
     if route.spawns then
       local mode, radius = frame.planning.settings:Get()
@@ -219,9 +218,12 @@ local function CreatePreview()
     route.points = frame.points
     route.closed = not route.recorded and #route.points > 2
     Edit(frame, false)
-    if route.id then R.Changed() end
+    if route.id then
+      route.revision, route.tag = (route.revision or 1) + 1, nil
+      R.Changed()
+    end
     if frame.onSave then frame.onSave(route) end
-  end, -440, true)
+  end, -440, "primary")
   frame:SetScript("OnHide", function()
     frame:SetScript("OnUpdate", nil)
     frame.route, frame.points, frame.undoStack, frame.original, frame.map.dragPoint = nil, nil, nil, nil, nil
@@ -236,12 +238,9 @@ end
 function R.Preview(route, editing, onSave)
   if not preview then preview = CreatePreview() end
   if preview:IsShown() then preview:Hide() end
-  local theme = H.themes[H.settings().theme]
-  preview.bg:SetColorTexture(unpack(theme.base))
-  preview.title:SetTextColor(unpack(theme.accent))
   preview.title:SetText(route.name)
   preview.route, preview.onSave = route, onSave
-  preview.summary:SetTextColor(unpack(theme.accent))
+  preview.summary:SetTextColor(unpack(H.themes[H.settings().theme].accent))
   if editing then R.ResetPlanning(preview) end
   preview:Show()
   Edit(preview, editing or false)

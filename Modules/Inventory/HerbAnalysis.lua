@@ -2,6 +2,21 @@ local _, addonTable = ...
 local H = addonTable.Harvest
 local M = H.module
 local modes = {"Route", "Nodes", "Gold", "Travel time", "Gold / min", "Dry stretches", "Herb", "Compare"}
+-- Keep the regular overlay cycle and the loop planner (mode 9) separate.
+local layers = {
+  {name = "Population", key = "encounters", unit = "encounters",
+    info = "Player encounters per hour at your position. Visibility depends on what the game shows you."},
+  {name = "Competition", key = "gatherers", unit = "gatherers",
+    info = "Other gatherers observed per hour. Not all gathering is visible."},
+  {name = "Faction activity", key = "factions",
+    info = "Blue: friendly. Red: hostile. Purple: mixed. Stronger colors mean more classified encounters per hour."},
+  {name = "Uncontested", key = "quietNodes", unit = "quiet nodes",
+    info = "Successful herb nodes per watched hour with no players in sight at pickup."},
+  {name = "Competition impact", key = "impact",
+    info = "Nodes/hr when encounters exceed this cell's average vs. at or below it. This comparison does not show cause."},
+  {name = "Missed opportunities", key = "misses",
+    info = "Share of known herb spot visits without a pickup. A missed visit does not mean a herb was available."},
+}
 local cols, rows = 24, 16
 local empty = {}
 
@@ -52,6 +67,90 @@ local function Accumulate(a, log, cells, map, mode)
   end
 end
 
+local function AddObservation(cells, b, key, split)
+  if key == "misses" then
+    if not b.visits or b.visits <= 0 then return end
+    local cell = Cell(cells, b.x, b.y)
+    cell.visits = (cell.visits or 0) + b.visits
+    cell.count = cell.count + (b.misses or 0)
+    return
+  end
+  if not b.watched or b.watched <= 0 then return end
+  local cell = Cell(cells, b.x, b.y)
+  local encounters = b.encounters or 0
+  if split then
+    if encounters * cell.seconds > cell.count * b.watched then
+      cell.highSeconds = (cell.highSeconds or 0) + b.watched
+      cell.highNodes = (cell.highNodes or 0) + b.nodes
+      cell.highCount = (cell.highCount or 0) + encounters
+    end
+    return
+  end
+  cell.seconds = cell.seconds + b.watched
+  if key == "impact" then
+    cell.count = cell.count + encounters
+    cell.nodes = (cell.nodes or 0) + b.nodes
+  elseif key == "factions" then
+    cell.count = cell.count + encounters
+    cell.friendly = (cell.friendly or 0) + (b.friendly or 0)
+    cell.hostile = (cell.hostile or 0) + (b.hostile or 0)
+  else cell.count = cell.count + (b[key] or 0) end
+end
+
+local function Observations(w, map, layer, cells)
+  local key = layer.key
+  local function Add(log, split)
+    for _, b in ipairs(log.observations or empty) do
+      if b.map == map and b.x and b.y then AddObservation(cells, b, key, split) end
+    end
+  end
+  local function Collect(split)
+    if w.analysis.all then
+      for _, log in ipairs(M.sessions) do Add(log, split) end
+    else Add(w.log, split) end
+  end
+  Collect(false)
+  -- Split at each cell's time-weighted mean without storing the individual buckets.
+  if key == "impact" then Collect(true) end
+end
+
+local function Measurement(layer, cell)
+  if layer.key == "misses" then
+    local percent = 100 * cell.count / cell.visits
+    return percent, ("%.1f%% missed\n%d of %d visits without a pickup"):format(percent, cell.count, cell.visits)
+  end
+  if layer.key == "impact" then
+    local high = cell.highSeconds
+    if not high or high >= cell.seconds then return end
+    local low = cell.seconds - high
+    local highRate, lowRate = 3600 * cell.highNodes / high, 3600 * (cell.nodes - cell.highNodes) / low
+    local change = highRate - lowRate
+    return change, ("%+.1f nodes/hr with higher encounter rates\nHigh: %.1f nodes/hr (%d encounters in %s)\nLow: %.1f nodes/hr (%d encounters in %s)"):format(
+      change, highRate, cell.highCount, H.Clock(high), lowRate, cell.count - cell.highCount, H.Clock(low))
+  end
+  local scale = 3600 / cell.seconds
+  if layer.key == "factions" then
+    local known = cell.friendly + cell.hostile
+    return known * scale, ("Friendly: %.1f/hr (%d)\nHostile: %.1f/hr (%d)\nUnclassified: %d  ·  Watched %s"):format(
+      cell.friendly * scale, cell.friendly, cell.hostile * scale, cell.hostile, cell.count - known, H.Clock(cell.seconds))
+  end
+  return cell.count * scale, ("%.1f %s/hr\n%d %s  ·  Watched %s"):format(
+    cell.count * scale, layer.unit, cell.count, layer.unit, H.Clock(cell.seconds))
+end
+
+local function Tint(color, cell, peak, layer)
+  if cell.weight == 0 then color:SetColorTexture(0.68, 0.72, 0.76, 0.4); return end
+  local f = math.sqrt(math.abs(cell.weight) / peak)
+  local alpha = 0.26 + 0.54 * f
+  if layer and layer.key == "factions" then
+    local hostile = cell.hostile / (cell.friendly + cell.hostile)
+    color:SetColorTexture(0.15 + 0.85 * hostile, 0.3, 1 - 0.85 * hostile, alpha)
+  elseif layer and layer.key == "impact" then
+    if cell.weight > 0 then color:SetColorTexture(0.1, 1, 0.42, alpha)
+    else color:SetColorTexture(1, 0.13, 0.06, alpha) end
+  else color:SetColorTexture(1, 0.93 - 0.8 * f, 0.06, alpha) end
+end
+
 local function PositionTile(map, tile)
   local cw, ch = map:GetWidth() / cols, map:GetHeight() / rows
   tile:SetSize(cw - 1, ch - 1)
@@ -59,16 +158,18 @@ local function PositionTile(map, tile)
 end
 
 local function Heat(cells, a, mode)
-  local peak, used = 0, 0
+  local layer = layers[mode - 9]
+  local peak, used = layer and layer.key == "misses" and 100 or 0, 0
   for _, cell in pairs(cells) do
-    if mode == 4 then cell.weight = cell.seconds
+    if layer then cell.weight, cell.detail = Measurement(layer, cell)
+    elseif mode == 4 then cell.weight = cell.seconds
     elseif mode == 5 then cell.weight = cell.seconds > 0 and cell.value * 60 / cell.seconds or 0
     elseif mode == 3 then cell.weight = cell.value
     else cell.weight = cell.count end
-    peak = math.max(peak, cell.weight)
+    peak = math.max(peak, math.abs(cell.weight or 0))
   end
   for _, cell in pairs(cells) do
-    if cell.weight > 0 then
+    if cell.weight and (layer or cell.weight > 0) then
       used = used + 1
       local tile = a.tiles[used]
       if not tile then
@@ -86,18 +187,28 @@ local function Heat(cells, a, mode)
         tile:SetScript("OnHide", Leave)
         a.tiles[used] = tile
       end
-      local f = math.sqrt(cell.weight / peak)
-      tile.color:SetColorTexture(1, 0.93 - 0.8 * f, 0.06, 0.26 + 0.54 * f)
+      Tint(tile.color, cell, peak, layer)
       tile.col, tile.row = cell.x, cell.y
       PositionTile(a.map, tile)
-      if mode == 4 then tile.detail = H.Clock(cell.seconds) .. " recorded"
+      if layer then tile.detail = cell.detail
+      elseif mode == 4 then tile.detail = H.Clock(cell.seconds) .. " recorded"
       elseif mode == 5 then tile.detail = H.Money(cell.weight, cell.missing) .. "/min  ·  " .. H.Clock(cell.seconds)
       elseif mode == 3 then tile.detail = H.Money(cell.value, cell.missing) .. " at pickup"
       else tile.detail = cell.count .. (mode == 2 and " nodes" or " gathered") end
       tile:Show()
     end
   end
-  a.legend:SetText(used > 0 and "Yellow to red: low to high. Hover for values." or "No matching positions on this map.")
+  if not layer then
+    a.legend:SetText(used > 0 and "Yellow to red: low to high. Hover for values." or "No matching positions on this map.")
+  elseif used == 0 then
+    if layer.key == "misses" then a.legend:SetText("No recorded visits on this map.")
+    elseif layer.key == "impact" and next(cells) then a.legend:SetText("Need both high and low encounter rates in the same cell.")
+    else a.legend:SetText("No player observation time recorded on this map.") end
+  elseif layer.key == "impact" then
+    a.legend:SetText("Red: fewer nodes/hr. Green: more. Gray: unchanged. Hover for rates.")
+  elseif layer.key == "factions" then
+    a.legend:SetText("Gray: no classified encounters. Hover for faction rates.")
+  else a.legend:SetText("Yellow to red: low to high. Gray: zero. Blank: unknown. Hover for values.") end
 end
 
 -- Reuse the same normalized trail renderer on the playback and world maps.
@@ -207,14 +318,24 @@ local function Refresh(w)
   a.first:SetText("")
   a.second:SetText("")
   local mode = a.mode
+  local layer = layers[mode - 9]
   w:SetHeight(mode >= 8 and 558 or 514)
-  a.toggle:SetShown(mode ~= 9)
-  if mode ~= 9 then a.toggle:SetText("Overlay: " .. modes[mode]) end
+  a.toggle:SetShown(mode ~= 9 and (layer ~= nil or w.log.route ~= nil))
+  if layer then
+    a.toggle:SetText("Back to playback")
+    a.first:SetText(layer.info)
+  elseif mode ~= 9 then a.toggle:SetText("Overlay: " .. modes[mode]) end
+  a.players:SetShown(mode <= 6 and (w.log.route ~= nil or a.maps ~= nil))
+  a.nextMap:SetShown(layer ~= nil and a.maps ~= nil and #a.maps > 1)
+  for i, button in ipairs(a.layers) do
+    button:SetShown(layer ~= nil)
+    if layer then button:SetText(layer == layers[i] and ("|cff54ff95" .. layer.name .. "|r") or layers[i].name) end
+  end
   a.useLoop:SetShown(mode == 9 and next(a.loops) ~= nil)
   a.rebuild:SetShown(mode == 9)
   a.optimize:SetShown(mode == 9)
   H.UpdateGuideButtons(w)
-  a.scope:SetShown(mode >= 2 and mode <= 5 or mode == 7)
+  a.scope:SetShown(mode >= 2 and mode <= 5 or mode == 7 or layer ~= nil)
   a.scope:SetText(a.all and "All sessions" or "This session")
   a.select:SetShown(mode == 7 or mode == 8)
   if mode == 7 then a.select:SetText(a.herbName or "No herbs")
@@ -274,26 +395,41 @@ end
 function H.CreateAnalysis(w)
   local a = {map = w.map, tiles = {}, lines = {}, stops = {}, mode = 1}
   w.analysis = a
-  a.plan = H.Action(w, "Plan herb loop", -30, 170, function()
+  a.plan = H.UI.Button(w, "Plan herb loop", -30, 170, function()
     if a.mode == 9 then
       a.mode, a.loops, a.drafts = 1, nil, nil
       Refresh(w)
     else Plan(w) end
   end, -474)
-  a.rebuild = H.Action(w, "Rebuild loop", -642, 157, function() Plan(w) end, -474)
-  a.optimize = H.Action(w, "Optimize zone", -342, 143, function()
+  a.rebuild = H.UI.Button(w, "Rebuild loop", -642, 157, function() Plan(w) end, -474)
+  a.optimize = H.UI.Button(w, "Optimize zone", -342, 143, function()
     local draft = a.drafts[w.map.mapID]
     if draft then H.Routes.Preview(draft, true, function() Refresh(w) end) end
   end, -474)
-  a.toggle = H.Action(w, "Overlay: Route", -642, 157, function()
-    a.mode = a.mode % #modes + 1
+  a.toggle = H.UI.Button(w, "Overlay: Route", -642, 157, function()
+    a.mode = a.mode > 9 and 1 or a.mode % #modes + 1
     Cycle(w)
   end, -474)
-  a.scope = H.Action(w, "This session", -510, 126, function()
+  a.players = H.UI.Button(w, "Player maps", -208, 172, function()
+    a.mode = 10
+    Refresh(w)
+  end, -474)
+  a.nextMap = H.UI.Button(w, "Next map", -208, 172, function()
+    a.mapIndex = a.mapIndex % #a.maps + 1
+    Refresh(w)
+  end, -474)
+  a.layers = {}
+  for i, layer in ipairs(layers) do
+    a.layers[i] = H.UI.Button(w, layer.name, -25 - (#layers - i) * 130, 124, function()
+      a.mode = 9 + i
+      Refresh(w)
+    end, -526)
+  end
+  a.scope = H.UI.Button(w, "This session", -510, 126, function()
     a.all = not a.all
     if a.mode == 7 then a.herb = nil; Cycle(w) else Refresh(w) end
   end, -474)
-  a.select = H.Action(w, "", -256, 250, function() Cycle(w) end, -474)
+  a.select = H.UI.Button(w, "", -256, 250, function() Cycle(w) end, -474)
   a.legend = H.Label(w, "GameFontHighlightSmall", "TOPLEFT", 546, -378)
   a.legend:SetWidth(252)
   a.legend:SetJustifyH("LEFT")
@@ -306,6 +442,21 @@ function H.ResetAnalysis(w)
   Clear(a)
   a.mode, a.other, a.herb, a.all = 1, nil, nil, false
   a.loops, a.drafts = nil, nil
+  -- Observation positions can outlive the movement recording and its timeline.
+  a.maps, a.mapIndex = nil, 1
+  if w.log and not w.log.route and w.log.observations then
+    local seen = {}
+    for _, b in ipairs(w.log.observations) do
+      if b.map and b.x and b.y and not seen[b.map] then
+        a.maps = a.maps or {}
+        a.maps[#a.maps + 1] = b.map
+        seen[b.map] = true
+      end
+    end
+  end
+  a.players:SetShown(w.log ~= nil and (w.log.route ~= nil or a.maps ~= nil))
+  a.nextMap:Hide()
+  for _, button in ipairs(a.layers) do button:Hide() end
   a.optimize:Hide()
   a.plan:SetShown(w.log and w.log.route ~= nil or false)
   a.useLoop:Hide()
@@ -326,7 +477,9 @@ function H.DrawAnalysis(w)
     H.DrawRouteMap(w.map, w.log, w.pickups, w.time, w.full, w.seek)
     return
   end
-  H.DrawRouteMap(w.map, w.log, empty, w.time, true, w.seek, true)
+  local layer = layers[mode - 9]
+  if layer and a.maps then H.ShowRouteArt(w.map, a.maps[a.mapIndex])
+  else H.DrawRouteMap(w.map, w.log, empty, w.time, true, w.seek, true) end
   local map = w.map.mapID
   if not map then return end
   if map == a.mapID then
@@ -347,7 +500,8 @@ function H.DrawAnalysis(w)
   elseif mode == 9 then DrawLoop(w, a, map)
   else
     local cells = {}
-    if a.all then
+    if layer then Observations(w, map, layer, cells)
+    elseif a.all then
       for _, log in ipairs(M.sessions) do
         if log.route then Accumulate(a, log, cells, map, mode) end
       end

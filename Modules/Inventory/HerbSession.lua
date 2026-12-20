@@ -359,9 +359,17 @@ end
 
 -- Only accept personal loot from a gathering cast, never a bag count increase.
 local gathering = {[2366] = true, [2368] = true, [3570] = true, [11993] = true}
+function H.GatherSpell(spellID)
+  if (issecretvalue and issecretvalue(spellID)) or not spellID then return false end
+  if gathering[spellID] then return true end
+  if not Module.herbalism then return false end
+  local name = C_Spell.GetSpellName(spellID)
+  return not (issecretvalue and issecretvalue(name)) and name == Module.herbalism
+end
+
 function Module:OnCast(_, unit, _, spellID)
   if unit ~= "player" or self.paused then return end
-  if gathering[spellID] or (self.herbalism and C_Spell.GetSpellName(spellID) == self.herbalism) then
+  if H.GatherSpell(spellID) then
     self.untilTime = GetTime() + 3
     self.newNode = true
   end
@@ -464,6 +472,8 @@ end
 
 function Module:ProfileChanged()
   local settings = SettingsForProfile()
+  H.UI.Refresh()
+  H.Insights.Load()
   H.TrimRoutes()
   H.StartRoute()
   local all = settings.allLoot or false
@@ -488,7 +498,8 @@ end
 Module.options = {
   type = "group", name = "Herb session", inline = true,
   args = {
-    mode = {type = "select", name = "Tracking mode", order = 0,
+    tracker = {type = "header", name = "Tracking and appearance", order = 0},
+    mode = {type = "select", name = "Tracking mode", order = 0.5,
       desc = "Filter the same session without resetting it. All loot includes coins and quest gold.",
       values = {herbs = "Herbs only", all = "All loot + gold"},
       get = function() return SettingsForProfile().allLoot and "all" or "herbs" end,
@@ -496,7 +507,11 @@ Module.options = {
     theme = {type = "select", name = "Theme", order = 1,
       values = H.themeNames,
       get = function() return SettingsForProfile().theme end,
-      set = function(_, value) SettingsForProfile().theme = value; if Module.panel then Module:Refresh() end end},
+      set = function(_, value)
+        SettingsForProfile().theme = value
+        H.UI.Refresh()
+        if Module.panel then Module:Refresh() end
+      end},
     notices = {type = "toggle", name = "Show floating harvests", order = 2,
       get = function() return not SettingsForProfile().quiet end,
       set = function(_, value) SettingsForProfile().quiet = not value end},
@@ -508,6 +523,7 @@ Module.options = {
         SettingsForProfile().stillHeader = not value
         if Module.panel then Module:Refresh() end
       end},
+    recording = {type = "header", name = "Route recording and detection", order = 4.5},
   },
 }
 
@@ -524,6 +540,11 @@ function Module:OnEnable()
   self:ProfileChanged()
   H.RestoreGuide()
   Addon:RegisterChatCommand("fffroutes", function() H.Routes.Open() end)
+  Addon:RegisterChatCommand("fffinsights", H.Insights.Open)
+  for _, event in ipairs({"UNIT_SPELLCAST_START", "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_INTERRUPTED"}) do
+    self:RegisterEvent(event, H.Insights.Cast)
+  end
+  self:RegisterEvent("PLAYER_DEAD", H.Insights.Death)
   Addon:RegisterChatCommand("fffharvest", function(input)
     local name = input:match("^name%s+(.+)$")
     if name and self.log then H.RenameSession(self.log, name) end
@@ -540,8 +561,8 @@ function Module:OnEnable()
   self:RegisterEvent("AUCTION_HOUSE_CLOSED", "Refresh")
   self:RegisterEvent("ZONE_CHANGED_NEW_AREA", "OnWorld")
   self:RegisterEvent("PLAYER_ENTERING_WORLD", "OnWorld")
-  self:RegisterEvent("PLAYER_LEAVING_WORLD", function() H.StopRoute(true) end)
-  self:RegisterEvent("PLAYER_LOGOUT", function() H.StopRoute(); H.SaveLog() end)
+  self:RegisterEvent("PLAYER_LEAVING_WORLD", function() H.Insights.Stop(); H.StopRoute(true) end)
+  self:RegisterEvent("PLAYER_LOGOUT", function() H.Insights.Stop(); H.StopRoute(); H.SaveLog() end)
   for _, event in ipairs({"OnProfileChanged", "OnProfileCopied", "OnProfileReset"}) do
     Addon.db.RegisterCallback(self, event, "ProfileChanged")
   end
@@ -555,6 +576,8 @@ function Module:OnDisable()
   H.Routes.CloseBuilder()
   H.Routes.Close()
   Addon:UnregisterChatCommand("fffroutes")
+  H.Insights.Close()
+  Addon:UnregisterChatCommand("fffinsights")
   if self.playback then self.playback:Hide() end
   Addon:UnregisterChatCommand("fffharvest")
   self:UnregisterAllEvents()

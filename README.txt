@@ -256,6 +256,76 @@ Saved routes
   back with its previous settings. Only Delete permanently in Trash erases a
   saved route, and you must confirm the name. Trash never empties itself.
 
+Farming insights
+  Open History > Insights or type /fffinsights. Click filters or scroll over
+  them to change the selection. Times use the server clock. Click Refresh for
+  a new snapshot. All retained history is the default. Use 7 or 30 days to
+  compare recent results. The main tracker and its herb filter are unchanged.
+
+  Options > Data & Privacy controls outdoor recording. Recording starts with
+  an active session and stops while paused, offline or inside an instance.
+  Pause when doing something else: the reports count time without pickups.
+  New herb pickups retain coordinates separately from movement recordings.
+  Where possible, the tracker recovers old pickup locations from retained
+  trails once. It cannot reconstruct player encounters or old observation time.
+  A pickup can also record server time, subzone, tracking state, herbalism
+  skill when available, and the visible route and its revision. With several
+  visible routes, the tracker does not guess which one you followed.
+
+  Anonymous encounter recording is on by default. Chat alerts stay off.
+  Turn off Record anonymous player encounters to stop counting visible
+  nameplates, targets and mouseovers. Party and raid members don't count. A player who
+  reappears within 60 seconds counts as a repeat, not a new encounter.
+  The addon uses temporary IDs in memory only. It saves counts and your
+  approximate location, never other players' names, IDs or coordinates.
+  The client controls which units and casts you can see. Sightings aren't a
+  census. Changing nameplate settings can affect comparisons. Gathering
+  means an observed herbalism or mining cast, not a confirmed successful pick.
+
+  Background player detection is optional and off by default. In Options >
+  Data & Privacy, enable it alongside encounter recording to temporarily
+  turn on friendly player plates during active outdoor sessions. If friendly
+  players already have visible plates, the tracker leaves them alone.
+  Otherwise it fades standard friendly player frames without removing the
+  units from tracking. Custom or protected plates may remain visible. The
+  friendly nameplate switch may also show friendly NPCs, depending on your
+  game settings. Pausing, leaving outdoor tracking or disabling the option
+  restores temporary settings. Nameplate setting changes wait for combat to end.
+
+  Best zones ranks historical herb yields at current Auctionator prices for
+  similar server hours (one hour either side) on weekdays or weekends. Set
+  Day and Server hour to override this. The current session is excluded.
+  Ranking needs an hour of observations, harvests in at least two sessions
+  on two dates, 20 minutes within 30 days, and prices for all matching herbs.
+  Confidence describes your sample, not guaranteed future earnings.
+  Schedule and Competition group by zone, subzone, weekday, hour, route or
+  herb. Individual herb rates include time spent looking without a pickup.
+  Live compares the active zone against previous sessions. Optional alerts
+  warn once per session after at least 20 minutes of slow gathering.
+  Activity shows movement, dry travel, combat, deaths and gathering attempts.
+  Prices lists periodic herb quotes, not actual sales. Sites shows sampled
+  success, time between visits and gathers, and peak nearby player counts.
+
+  In Playback, open Player maps for encounters, gathering casts, factions,
+  quiet gathers, competition impact and missed visits. Hover for rates.
+  Impact compares gathering rates during busier and quieter observations.
+  It cannot prove that other players caused a difference. Unobserved areas
+  are not treated as quiet. A pass without a gather doesn't prove the herb
+  was absent or reveal its respawn timer.
+
+  Use Find Herbs and set your detection range to record passes near known
+  locations. In Routes > Create route, Adaptive is optional. It weighs the
+  chance of gathering and estimated value per pass. After five sampled passes
+  it can skip low-value stops with at most 25% success. Direct gathers without
+  a sampled approach don't raise that rate. At least two stops are kept.
+
+  Data shows estimated storage. Clear observations requires a second click.
+  It removes Insights data for this character, not pickups, existing movement
+  recordings or saved routes. Deleting a session also removes its observations.
+  Default retention is 90 days. Select 0 for unlimited history. Lowering
+  retention removes older observations. Turning off a recording switch stops
+  new observations of that type; it doesn't erase previous ones.
+
 Calibrate herb detection
   Open /fffroutes > Calibrate range. The tracker analyzes recorded turns on
   the way to successful gathers. It also checks new gathers while you farm.

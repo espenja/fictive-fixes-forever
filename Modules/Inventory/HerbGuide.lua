@@ -33,21 +33,21 @@ local function SetTarget(log, paceOnly)
 end
 
 function H.CreateGuideButtons(w)
-  w.analysis.useLoop = H.Action(w, "Save to Routes", -495, 145, function()
+  w.analysis.useLoop = H.UI.Button(w, "Save to Routes", -495, 145, function()
     R.SaveLoops(w.analysis.drafts)
     R.Open()
-  end, -474)
-  w.pace = H.Action(w, "Pace only", -205, 80, function()
+  end, -474, "primary")
+  w.pace = H.UI.Button(w, "Pace only", -206, 73, function()
     if target == w.log then SetTarget(nil) else SetTarget(w.log, true) end
   end, -440)
-  w.favorite = H.Action(w, "Favorite", -354, 86, function()
+  w.favorite = H.UI.Button(w, "Favorite", -362, 86, function()
     local log = w.log
     if log.favorite and log == target and R.ghost then SetTarget(nil) end
     log.favorite = not log.favorite or nil
     UpdateButtons(w)
     H.TrimRoutes()
   end, -9)
-  w.follow = H.Action(w, "Follow route", -239, 115, function()
+  w.follow = H.UI.Button(w, "Follow route", -245, 111, function()
     if target == w.log and R.ghost then SetTarget(nil) else SetTarget(w.log) end
   end, -9)
 end

@@ -49,9 +49,9 @@ local function Navigation(frame, parent)
   local function Zoom(level, x, y)
     if frame.mapID and not frame.dragPoint and SetZoom(frame, level, x, y) then parent.redraw() end
   end
-  H.Routes.Button(frame.controls, "-", -146, 30, function() Zoom(frame.level - 1, WIDTH / 2, HEIGHT / 2) end, 0)
-  H.Routes.Button(frame.controls, "+", -62, 30, function() Zoom(frame.level + 1, WIDTH / 2, HEIGHT / 2) end, 0)
-  frame.fit = H.Routes.Button(frame.controls, "Fit", 0, 54, function() Zoom(1, 0, 0) end, 0)
+  H.UI.Button(frame.controls, "-", -146, 30, function() Zoom(frame.level - 1, WIDTH / 2, HEIGHT / 2) end, 0)
+  H.UI.Button(frame.controls, "+", -62, 30, function() Zoom(frame.level + 1, WIDTH / 2, HEIGHT / 2) end, 0)
+  frame.fit = H.UI.Button(frame.controls, "Fit", 0, 54, function() Zoom(1, 0, 0) end, 0)
   local function Wheel(_, delta)
     Zoom(frame.level + (delta > 0 and 1 or -1), Cursor(view))
   end

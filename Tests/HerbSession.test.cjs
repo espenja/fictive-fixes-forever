@@ -9,6 +9,11 @@ const loadHerbs = Array.from(files.matchAll(/Inventory\\(Herb\w+\.lua)/g), ([, f
   const source = fs.readFileSync(path.join(modules, 'Inventory', file), 'utf8');
   return `assert(load(${JSON.stringify(source)}, '@${file}'))('FictiveFixesForever', ns)`;
 }).join('\n');
+const insightCases = ['Encounters', 'Background', 'Intelligence', 'Availability', 'Population', 'Observations'].map(name => {
+  const file = `Herb${name}.lua`;
+  const source = fs.readFileSync(path.join(__dirname, file), 'utf8');
+  return `assert(load(${JSON.stringify('local H,I,R,m,addon,options=...\n' + source)}, '@${file}'))(H,H.Insights,H.Routes,m,addon,options)`;
+}).join('\n');
 const status = lauxlib.luaL_dostring(state, to_luastring(`
   unpack = table.unpack
   local function noop() end
@@ -1311,7 +1316,8 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
       assert(options.detectionYards.get()==93)
       m:OnDisable()
     end
+    ${insightCases}
   end
 `));
 if (status !== lua.LUA_OK) throw new Error(to_jsstring(lua.lua_tostring(state, -1)));
-console.log('Herb session: tracking, playback, routes, coverage, map layers and detection calibration passed in Fengari.');
+console.log('Herb session: tracking, playback, routes, coverage, encounters, insights and adaptive routes passed in Fengari.');

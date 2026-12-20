@@ -47,7 +47,7 @@ local function Trails(log, onlyMap)
   return trails
 end
 
-function R.Generate(map, selected, herbs, minVisits, recorded, mode, radius)
+function R.Generate(map, selected, herbs, minVisits, recorded, mode, radius, adaptive)
   if not map then return nil, "Choose a zone." end
   if recorded then
     local log = selected and next(selected)
@@ -60,9 +60,10 @@ function R.Generate(map, selected, herbs, minVisits, recorded, mode, radius)
     end
     return nil, "No connected trail in this zone."
   end
-  local points = H.MergeHerbStops(map, selected, herbs, minVisits or 1)
+  local points = H.MergeHerbStops(map, selected, herbs, minVisits or 1, nil, adaptive)
   if not points then return nil, "Need two distinct herb locations. Try more sessions or fewer filters." end
   local route = Draft(map, points, false, herbs, minVisits)
+  route.adaptive = adaptive
   return R.Plan(route, points, mode, radius)
 end
 
@@ -74,6 +75,7 @@ end
 local function Insert(route)
   R.db.serial = R.db.serial + 1
   route.id = R.db.serial
+  route.revision, route.tag = 1, nil
   route.name = route.name:gsub("|", ""):match("^%s*(.-)%s*$")
   if route.name == "" then route.name = R.ZoneName(route.map) end
   R.items[#R.items + 1] = route
@@ -99,10 +101,11 @@ end
 
 function R.Update(route)
   if route.recorded then return nil, "Recorded trails cannot be recalculated." end
-  local points = H.MergeHerbStops(route.map, nil, route.herbs, route.minVisits, route.spawns)
+  local points = H.MergeHerbStops(route.map, nil, route.herbs, route.minVisits, route.spawns, route.adaptive)
   if not points then return nil, "No matching recorded herbs in this zone." end
   local planned, err = R.Plan(route, points, route.mode, route.radius)
   if not planned then return nil, err end
+  route.revision, route.tag = (route.revision or 1) + 1, nil
   R.Changed()
   return true
 end

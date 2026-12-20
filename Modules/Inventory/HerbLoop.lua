@@ -19,19 +19,24 @@ end
 
 -- Keep the first pickup at each stop. Only the same cell and its eight
 -- neighbors can hold a stop within the merge radius.
-local function AddStop(zone, route, index)
-  local p = route[index]
+local function FindStop(zone, route, p)
   local col, row = floor(p.x * zone.width / radius), floor(p.y * zone.height / radius)
   local key = row * zone.stride + col
   for y = key - zone.stride, key + zone.stride, zone.stride do
     for x = y - 1, y + 1 do
       local other = zone.cells[x]
       while other do
-        if DistanceSquared(zone, p, route[other]) <= radius * radius then return false, other end
+        if DistanceSquared(zone, p, route[other]) <= radius * radius then return other end
         other = zone.next[other]
       end
     end
   end
+  return nil, key
+end
+
+local function AddStop(zone, route, index)
+  local stop, key = FindStop(zone, route, route[index])
+  if stop then return false, stop end
   if zone.cells[key] then zone.next[index] = zone.cells[key] end
   zone.cells[key] = index
   zone.stops[#zone.stops + 1] = index
@@ -102,10 +107,78 @@ local function Optimize(zone, route, window)
   return stops
 end
 
+-- Use today's quote when available. A missing price isn't a worthless herb.
+local function AddValue(stats, stop, e, newCast)
+  local price = stats.prices[e.id]
+  if price == nil then
+    price = H.Price(e.id)
+    stats.prices[e.id] = price
+  end
+  local s = stats[stop]
+  if not s then
+    s = {casts = 0, passes = 0, hits = 0}
+    stats[stop] = s
+  end
+  if newCast then s.casts = s.casts + 1 end
+  price = price or not e.vendorOnly and e.price
+  if price then s.value = (s.value or 0) + price * e.count end
+end
+
+local function Adapt(zone, points, stats, map, selected, herbs)
+  for _, log in ipairs(H.module.sessions) do
+    if log.sites and (not selected or selected[log]) then
+      for _, pass in ipairs(log.sites) do
+        if not pass.direct and pass.map == map and (not herbs or herbs[pass.id]) then
+          local s = stats[FindStop(zone, points, pass)]
+          if s then
+            s.passes = s.passes + 1
+            if pass.hit then s.hits = s.hits + 1 end
+          end
+        end
+      end
+    end
+  end
+  local stops, total, priced = zone.stops, 0, 0
+  for _, index in ipairs(stops) do
+    local s = stats[index]
+    if s and s.value then
+      s.value = s.value / s.casts
+      total, priced = total + s.value, priced + 1
+    end
+  end
+  -- Give equal weight to the chance of gathering and the expected value
+  -- per pass. Keep new stops until we have at least five observations.
+  local best, second, bestScore, secondScore = nil, nil, -1, -1
+  for _, index in ipairs(stops) do
+    local s, score = stats[index], 0.5
+    if s and s.passes >= 5 then
+      local rate = s.hits / s.passes
+      local relative = s.value and s.value * priced / total or 1
+      score = rate * (1 + relative) / 2
+      s.skip = rate <= 0.25 and score <= 0.25
+    end
+    if score > bestScore then
+      second, secondScore, best, bestScore = best, bestScore, index, score
+    elseif score > secondScore then
+      second, secondScore = index, score
+    end
+  end
+  local n = 0
+  for _, index in ipairs(stops) do
+    if index == best or index == second or not (stats[index] and stats[index].skip) then
+      n = n + 1
+      stops[n] = index
+    end
+  end
+  for i = #stops, n + 1, -1 do stops[i] = nil end
+  return best
+end
+
 -- Count one visit per gathering cast, even if it yielded several matching stacks.
-function H.MergeHerbStops(map, selected, herbs, minVisits, existing)
+function H.MergeHerbStops(map, selected, herbs, minVisits, existing, adaptive)
   local zone = NewZone(map)
   local points, visits, lastVisit = {}, {}, {}
+  local stats = adaptive and {prices = {}}
   -- Saved stops already qualified. Their original recordings may have expired.
   if existing then
     for i, p in ipairs(existing) do
@@ -115,11 +188,11 @@ function H.MergeHerbStops(map, selected, herbs, minVisits, existing)
   end
   local matched = false
   for _, log in ipairs(H.module.sessions) do
-    if log.route and (not selected or selected[log]) then
+    if not selected or selected[log] then
       local cast
       for _, e in ipairs(log.pickups) do
         if e.node then cast = e end
-        local p = e.gathered and log.route[e.point]
+        local p = e.gathered and (log.route and log.route[e.point] or e.location)
         if p and p.map == map and (not herbs or herbs[e.id]) then
           matched = true
           local index = #points + 1
@@ -127,6 +200,7 @@ function H.MergeHerbStops(map, selected, herbs, minVisits, existing)
           local added, stop = AddStop(zone, points, index)
           if not added then points[index] = nil end
           local visit = cast or e
+          if stats then AddValue(stats, stop, e, visit ~= lastVisit[stop]) end
           if visit ~= lastVisit[stop] then
             visits[stop] = (visits[stop] or 0) + 1
             lastVisit[stop] = visit
@@ -146,10 +220,15 @@ function H.MergeHerbStops(map, selected, herbs, minVisits, existing)
   end
   if n < 2 then return end
   for i = #stops, n + 1, -1 do stops[i] = nil end
+  local first = stats and Adapt(zone, points, stats, map, selected, herbs)
+  n = #stops
   local ordered = Optimize(zone, points, math.max(3, floor(32768 / n)))
-  local result = {}
-  for i, index in ipairs(ordered) do
-    local p = points[index]
+  local result, offset = {}, 0
+  if first then
+    while ordered[offset + 1] ~= first do offset = offset + 1 end
+  end
+  for i = 1, n do
+    local p = points[ordered[(i + offset - 1) % n + 1]]
     result[i] = {map = map, x = p.x, y = p.y}
   end
   return result
