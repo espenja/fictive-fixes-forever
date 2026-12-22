@@ -74,5 +74,36 @@ assert(b.sessions.count==1 and b.sessions.selected[first] and not b.sessions.sel
 assert(tonumber(b.minUnit:GetText())==50.5 and b.herbs.selected[dream])
 b.herbs.rows[2].scripts.OnClick()
 assert(b.herbs.selected[ice] and not linked.herbs[ice], 'Editing pins must not mutate the saved route')
+
+local function ore(x, action, visit, first)
+  local e=pickup(10620,x,2)
+  e.name,e.profession,e.action,e.visit,e.node='Thorium Ore','mining',action,visit,first
+  return e
+end
+local mixed={start=300,filtered=true,allLoot=true,pickups={pickup(dream,0.2,2),
+  ore(0.2,2,2,true),ore(0.21,3,2),ore(0.2,4,2),ore(0.4,5,3,true),ore(0.2,6,4,true)}}
+m.sessions={mixed}
+R.CreateWindow()
+assert(b.profession=='both' and #b.herbs.stats==2 and b.summary.text:find('Locations: 2/2'))
+b.professionButton.scripts.OnClick()
+assert(b.profession=='herbs' and #b.herbs.stats==1 and b.herbs.stats[1].id==dream)
+b.herbs.rows[1].scripts.OnClick()
+b.professionButton.scripts.OnClick()
+local row=b.herbs.stats[1]
+assert(b.profession=='mining' and #b.herbs.stats==1 and row.id==10620 and not b.herbs.selected)
+assert(row.count==10 and row.visits==3 and row.locations==2)
+b.visits:SetText('2'); b.visits.scripts.OnTextChanged()
+assert(b.summary.text:find('Locations: 1/2'))
+b.professionButton.scripts.OnClick(); b.professionButton.scripts.OnClick()
+assert(b.herbs.selected[dream] and b.summary.text:find('Locations: 0/2'))
+local imports={{site=1,x=0.75,y=0.4,id=10620,profession='mining'},
+  {site=1,x=0.75,y=0.4,id=12363,profession='mining'}}
+assert(R.MergeKnowledge(17,imports) and not R.MergeKnowledge(17,imports))
+local imported=R.Sources()[1]
+assert(imported.imported and imported.pickups[1].node and not imported.pickups[2].node)
+local importedRows=R.HerbStats(17,{[imported]=true},nil,'mining')
+assert(#importedRows==2 and importedRows[1].locations==1 and importedRows[1].visits==0 and importedRows[1].count==0)
+importedRows[1].price=10000
+assert(not next(R.ResolveRule(17,nil,nil,{minNode=1},nil,importedRows)))
 R.CloseBuilder()
 m.sessions, R.db, R.items = sessions, db, items

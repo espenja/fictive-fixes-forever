@@ -2,7 +2,7 @@
 local _, addonTable = ...
 local H = addonTable.Harvest
 local M = H.module
-local modes = {"Route", "Nodes", "Gold", "Travel time", "Gold / min", "Dry stretches", "Herb", "Compare"}
+local modes = {"Route", "Nodes", "Gold", "Travel time", "Gold / min", "Dry stretches", "Material", "Compare"}
 -- Keep the regular overlay cycle and the loop planner (mode 9) separate.
 local layers = {
   {name = "Population", key = "encounters", unit = "encounters",
@@ -12,11 +12,11 @@ local layers = {
   {name = "Faction activity", key = "factions",
     info = "Blue: friendly. Red: hostile. Purple: mixed. Stronger colors mean more classified encounters per hour."},
   {name = "Uncontested", key = "quietNodes", unit = "quiet nodes",
-    info = "Successful herb nodes per watched hour with no players in sight at pickup."},
+    info = "Gathered nodes per watched hour with no players in sight at pickup."},
   {name = "Competition impact", key = "impact",
     info = "Nodes/hr when encounters exceed this cell's average vs. at or below it. This comparison does not show cause."},
   {name = "Missed opportunities", key = "misses",
-    info = "Share of known herb spot visits without a pickup. A missed visit does not mean a herb was available."},
+    info = "Share of known site visits without a pickup. A missed visit does not mean a node was available."},
 }
 local cols, rows = 24, 16
 local empty = {}
@@ -60,7 +60,7 @@ local function Accumulate(a, log, cells, map, mode)
     if point and point.map == map then
       local cell = Cell(cells, point.x, point.y)
       if mode == 2 and e.node then cell.count = cell.count + 1 end
-      if mode == 7 and e.id == a.herb then cell.count = cell.count + e.count end
+      if mode == 7 and e.id == a.herb and H.Origin(e, log) then cell.count = cell.count + e.count end
       if mode == 3 or mode == 5 then
         if e.price then cell.value = cell.value + e.count * e.price else cell.missing = true end
       end
@@ -77,11 +77,13 @@ local function AddHigh(cell, watched, encounters, nodes)
 end
 
 local function AddObservation(cells, b, key, split)
+  if M.mode == "mining" and not b.byProfession and (key == "quietNodes" or key == "impact") then return end
+  local metrics = H.Insights.Metrics(b)
   if key == "misses" then
-    if not b.visits or b.visits <= 0 then return end
+    if not metrics.visits or metrics.visits <= 0 then return end
     local cell = Cell(cells, b.x, b.y)
-    cell.visits = (cell.visits or 0) + b.visits
-    cell.count = cell.count + (b.misses or 0)
+    cell.visits = (cell.visits or 0) + metrics.visits
+    cell.count = cell.count + (metrics.misses or 0)
     return
   end
   if not b.watched or b.watched <= 0 then return end
@@ -90,18 +92,24 @@ local function AddObservation(cells, b, key, split)
   if split then
     local impact = b.impact
     if impact then
-      for i = 1, #impact, 3 do AddHigh(cell, impact[i], impact[i + 1], impact[i + 2]) end
-    else AddHigh(cell, b.watched, encounters, b.nodes) end
+      for i = 1, #impact, 3 do
+        local nodes = impact[i + 2]
+        local mining = b.miningImpact and b.miningImpact[(i + 2) / 3] or 0
+        if M.mode == "mining" then nodes = mining elseif M.mode == "herbs" then nodes = nodes - mining end
+        AddHigh(cell, impact[i], impact[i + 1], nodes)
+      end
+    else AddHigh(cell, b.watched, encounters, metrics.nodes) end
     return
   end
   cell.seconds = cell.seconds + b.watched
   if key == "impact" then
     cell.count = cell.count + encounters
-    cell.nodes = (cell.nodes or 0) + b.nodes
+    cell.nodes = (cell.nodes or 0) + metrics.nodes
   elseif key == "factions" then
     cell.count = cell.count + encounters
     cell.friendly = (cell.friendly or 0) + (b.friendly or 0)
     cell.hostile = (cell.hostile or 0) + (b.hostile or 0)
+  elseif key == "quietNodes" then cell.count = cell.count + (metrics.quietNodes or 0)
   else cell.count = cell.count + (b[key] or 0) end
 end
 
@@ -254,9 +262,9 @@ end
 local function DrawLoop(a, map)
   local draft = a.drafts[map]
   if not draft then
-    a.legend:SetText("No herb loop on this map.")
-    a.first:SetText("A loop needs at least two distinct herb locations with recorded coordinates in the same zone.")
-    a.second:SetText(next(a.drafts) and "Move the timeline to a zone with a loop." or "Gather herbs with route recording enabled, then try again.")
+    a.legend:SetText("No gathering loop on this map.")
+    a.first:SetText("A loop needs at least two distinct gathering locations with recorded coordinates in the same zone.")
+    a.second:SetText(next(a.drafts) and "Move the timeline to a zone with a loop." or "Gather with route recording enabled, then try again.")
     return
   end
   local points = draft.points
@@ -272,18 +280,10 @@ local function DrawLoop(a, map)
     prev = p
   end
   for i, p in ipairs(draft.spawns) do
-    local dot = a.stops[i]
-    if not dot then
-      dot = a.map:CreateTexture(nil, "OVERLAY")
-      dot:SetSize(6, 6)
-      dot:SetColorTexture(0.35, 1, 0.55, 1)
-      a.stops[i] = dot
-    end
-    dot:SetPoint("CENTER", a.map, "TOPLEFT", p.x * a.map:GetWidth(), -p.y * a.map:GetHeight())
-    dot:Show()
+    H.MapSite(a.map, a.stops, i, p.x, p.y, p.profession, 1)
   end
   local length = width and ("  ·  ~%.2f km"):format(distance * 0.0009144) or ""
-  a.legend:SetText("Green: gathered herbs. Gold: suggested trail.")
+  a.legend:SetText("H: herbs. M: minerals. +: both. Gold line: suggested trail.")
   a.first:SetText(draft.mode .. "  ·  " .. #points .. " waypoints" .. length .. (#points == 2 and " one way" or " loop") .. "  ·  Does not account for terrain.")
   a.second:SetText("Save to Routes creates a separate trail for each zone. Choose which maps show it there.")
 end
@@ -345,7 +345,7 @@ local function Refresh(w)
   a.scope:SetShown(mode >= 2 and mode <= 5 or mode == 7 or layer ~= nil)
   a.scope:SetText(a.all and "All sessions" or "This session")
   a.select:SetShown(mode == 7 or mode == 8)
-  if mode == 7 then a.select:SetText(a.herbName or "No herbs")
+  if mode == 7 then a.select:SetText(a.herbName or "No materials")
   elseif mode == 8 then
     a.select:SetText(a.other and (date("%m-%d %H:%M", a.other.start) .. "  " .. H.FarmName(a.other)) or "No second route")
   end
@@ -359,8 +359,8 @@ local function Cycle(w)
     local choices, found = {}, {}
     for _, log in ipairs(M.sessions) do
       if (a.all or log == w.log) and H.Storage.Has(log, "route") then
-        for _, e in ipairs(log.pickups) do
-          if e.gathered and e.point and not found[e.id] then
+        for _, e in ipairs(H.View(log).pickups) do
+          if H.Origin(e, log) and e.point and not found[e.id] then
             choices[#choices + 1] = e
             found[e.id] = #choices
           end
@@ -389,7 +389,7 @@ local function Plan(w)
   a.mode = 9
   -- Drafts own their coordinates. The recording's point indexes are only
   -- needed during conversion, not while editing or previewing a route.
-  a.drafts = H.Routes.LoopDrafts(w.log, H.BuildHerbLoops(w.log))
+  a.drafts = H.Routes.LoopDrafts(w.log, H.BuildHerbLoops(w.log, M.mode), false, M.mode)
   local seconds = w.time
   if not a.drafts[w.map.mapID] then
     for _, point in ipairs(w.log.route) do
@@ -403,7 +403,7 @@ end
 function H.CreateAnalysis(w)
   local a = {map = w.map, tiles = {}, lines = {}, stops = {}, mode = 1}
   w.analysis = a
-  a.plan = H.UI.Button(w, "Plan herb loop", -30, 170, function()
+  a.plan = H.UI.Button(w, "Plan gathering loop", -30, 170, function()
     if a.mode == 9 then
       a.mode, a.drafts = 1, nil
       Refresh(w)

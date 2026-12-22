@@ -5,9 +5,9 @@ local M = H.module
 local S = {deflate = LibStub("LibDeflate")}
 H.Storage = S
 local version = 1
-local streams = {pickups=true, route=true, sites=true, observations=true, quotes=true, points=true, spawns=true, catalog=true}
+local streams = {pickups=true, route=true, sites=true, observations=true, quotes=true, points=true, spawns=true, catalog=true, trailSites=true}
 local history = {"pickups", "route", "catalog", "observations", "sites", "quotes"}
-local library = {"points", "spawns"}
+local library = {"points", "spawns", "trailSites"}
 local summaries = {"observations", "sites", "quotes"}
 local min = math.min
 local cache = setmetatable({}, {__mode="v"})
@@ -71,15 +71,48 @@ function S.Count(owner, key)
   return block and block.count or 0
 end
 
-function S.Summary(log)
-  if not log or M.allLoot or not log.filtered then return log end
-  return log.herbSummary or H.View(log)
+local function EmptySummary(log)
+  return {count=0, nodes=0, actions=0, value=0, seconds=log.seconds, start=log.start, total=0}
 end
 
-function S.HerbNames(log)
-  if log.herbNames then return log.herbNames end
+function S.Summary(log, mode)
+  mode = mode or M.mode
+  if not log or mode == "all" then return log end
+  local herbs, mining = log.herbSummary, log.miningSummary
+  if not herbs then return H.View(log, mode) end
+  if mode == "mining" then return mining or EmptySummary(log) end
+  -- Older archives indexed only tagged pickups. Unfiltered herb-only logs
+  -- already have the correct totals in the session header.
+  if not herbs.actions and not log.filtered and not log.allLoot then herbs = log end
+  if not herbs.actions then herbs.actions = herbs.nodes end
+  if mode == "herbs" or not mining then return herbs end
+  if herbs.total == 0 then return mining end
+  return {start=log.start, seconds=log.seconds, total=herbs.total + mining.total,
+    count=herbs.count + mining.count, nodes=herbs.nodes + mining.nodes,
+    actions=herbs.actions + mining.actions, value=herbs.value + mining.value,
+    missing=herbs.missing or mining.missing}
+end
+
+function S.HerbNames(log, mode)
+  mode = mode or M.mode
+  if log.herbNames then
+    if mode == "mining" then return log.miningNames or {} end
+    -- Old herb-only archives have an empty name index because they had no
+    -- gathering tags. Fill it only when the user opens the resource filter.
+    if not log.filtered and not log.allLoot and not next(log.herbNames) then
+      for _, e in ipairs(log.pickups) do log.herbNames[e.id] = e.name end
+    end
+    if mode == "herbs" or not log.miningNames then return log.herbNames end
+    local names = {}
+    for id, name in pairs(log.herbNames) do names[id] = name end
+    for id, name in pairs(log.miningNames) do names[id] = name end
+    return names
+  end
   local names = {}
-  for _, e in ipairs(log.pickups) do if e.gathered then names[e.id] = e.name end end
+  for _, e in ipairs(log.pickups) do
+    local origin = H.Origin(e, log)
+    if origin and (mode == "all" or mode == "both" or origin == mode) then names[e.id] = e.name end
+  end
   return names
 end
 
@@ -121,20 +154,29 @@ end
 
 -- Spatial catalog is independent of the movement recording and loot archive.
 -- Group identical gathered positions within a session, retaining visit counts.
-local function Catalog(pickups)
+local function Catalog(log)
   local sites, seen = {}, {}
-  local count = 0
-  for _, e in ipairs(pickups) do
+  local count, site, visit = 0
+  for _, e in ipairs(log.pickups) do
     local p = e.location
-    if p and e.gathered then count = count + 1 end
-    if p and e.node and e.gathered then
-      local key = ("%d:%d:%.6f:%.6f"):format(p.map,e.id,p.x,p.y)
-      local site = seen[key]
-      if not site then
-        site = {map=p.map, x=p.x, y=p.y, id=e.id, visits=0}
-        sites[#sites+1], seen[key] = site, site
+    if p then count = count + 1 end
+    if e.node then
+      site, visit = nil, e.visit
+      local origin = p and H.Origin(e, log)
+      if origin then
+        local key = ("%s:%d:%.6f:%.6f"):format(origin,p.map,p.x,p.y)
+        site = seen[key]
+        if not site then
+          site = {map=p.map, x=p.x, y=p.y, id=e.id, profession=origin, visits=0}
+          sites[#sites+1], seen[key] = site, site
+        end
+        site.visits = site.visits + 1
       end
-      site.visits = site.visits + 1
+    end
+    -- A byproduct or a later cast adds a yield, not another site.
+    if site and (e.node or visit and e.visit == visit) and site.id ~= e.id then
+      site.ids = site.ids or {[site.id]=true}
+      site.ids[e.id] = true
     end
   end
   return sites, count
@@ -143,7 +185,7 @@ end
 function S.Catalog(log)
   if log.catalog then return log.catalog end
   if log.herbSummary then return {} end
-  return Catalog(log.pickups)
+  return Catalog(log)
 end
 
 function S.UniqueCount()
@@ -158,7 +200,7 @@ function S.UniqueCount()
       catalog = S.Catalog(log)
     end
     for _, p in ipairs(catalog) do
-      local key = ("%d:%.6f:%.6f"):format(p.map,p.x,p.y)
+      local key = ("%s:%d:%.6f:%.6f"):format(p.profession or "herbs",p.map,p.x,p.y)
       if not seen[key] then seen[key], count = true, count+1 end
     end
   end
@@ -167,19 +209,29 @@ end
 
 local function Index(log)
   local pickups = log.pickups
-  local names, herbs = {}, {count=0, nodes=0, value=0, seconds=log.seconds, start=log.start, total=0}
+  local names, herbs = {}, EmptySummary(log)
+  local minerals, mining
   for _, e in ipairs(pickups) do
-    if e.gathered then
-      names[e.id] = e.name
-      herbs.total = herbs.total + 1
-      herbs.count = herbs.count + e.count
-      if e.node then herbs.nodes = herbs.nodes + 1 end
-      if e.price and not e.vendorOnly then herbs.value = herbs.value + e.price * e.count else herbs.missing = true end
+    local origin = H.Origin(e, log)
+    if origin then
+      local summary = herbs
+      if origin == "mining" then
+        if not mining then minerals, mining = {}, EmptySummary(log) end
+        minerals[e.id], summary = e.name, mining
+      else
+        names[e.id] = e.name
+      end
+      summary.total = summary.total + 1
+      summary.count = summary.count + e.count
+      if e.node then summary.nodes = summary.nodes + 1 end
+      if e.firstAction or e.node then summary.actions = summary.actions + 1 end
+      if e.price and not e.vendorOnly then summary.value = summary.value + e.price * e.count else summary.missing = true end
     end
   end
   log.firstZone = pickups[1] and pickups[1].zone
   log.herbSummary, log.herbNames = herbs, names
-  local catalog, n = Catalog(pickups)
+  log.miningSummary, log.miningNames = mining, minerals
+  local catalog, n = Catalog(log)
   if n > 0 then log.catalog, log.locations = catalog, n end
 end
 

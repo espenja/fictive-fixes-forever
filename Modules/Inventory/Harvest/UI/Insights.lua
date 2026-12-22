@@ -6,11 +6,11 @@ local tabs = {"Best zones", "Schedule", "Live", "Competition", "Activity", "Site
 local days = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"}
 local descriptions = {
   ["Best zones"] = "Comparable server hours and days. Estimates use current quotes, not a promise of future yields.",
-  Schedule = "Rates use observed time, including time with no finds. Click Group to change the breakdown.",
+  Schedule = "Current prices vs. saved pickup prices. Rates include dry time. Group by yield to compare rare finds.",
   Live = "Current session versus earlier observations. Refresh for the latest comparison.",
-  Competition = "Sightings depend on visible units and nameplate settings. They are not a population census.",
-  Activity = "Outdoor activity while the tracker was running. Dry travel starts 90 seconds after a find.",
-  Sites = "A pass without a gather does not prove a node was absent. Revisit times are not respawn timers.",
+  Competition = "Sightings count visible players, not confirmed competitors. Both professions share the same observation time.",
+  Activity = "Travel and combat are shared. Dry travel starts 90 seconds after any node. Actions count successful gathers.",
+  Sites = "Observed yields, not guaranteed spawns. A missed pass does not prove a site was empty.",
   Prices = "Saved estimates vs. current market prices, not sales. Server-hour filters exclude daily averages.",
   Data = "Page 1: storage and growth. Page 2: estimated size by feature. Change recording and retention in Harvest options."
 }
@@ -65,10 +65,11 @@ local function CollectChoices(w)
     end
   end)
   for _, log in ipairs(M.sessions) do
-    for id, name in pairs(S.HerbNames(log)) do
+    for id, name in pairs(S.HerbNames(log, w.filter.mode)) do
       w.names[id], sets.herb[id] = name, true
     end
   end
+  if w.filter.herb and not w.names[w.filter.herb] then w.filter.herb = nil end
   for key, set in pairs(sets) do
     local control = w.filters[key]
     local values = {}
@@ -95,6 +96,7 @@ local function Filter(w, key, title, x, y, values, labels)
         break
       end
     end
+    if key == "mode" then CollectChoices(w) end
     w.page = 1
     Draw(w, true)
   end
@@ -118,9 +120,18 @@ local function Refresh(w)
 end
 
 local function Reset(w)
-  w.filter = {period = 0, group = "Zone"}
+  w.filter = {period = 0, group = "Zone", mode = M.allLoot and "both" or M.mode}
   w.page = 1
   Refresh(w)
+end
+
+function I.RefreshMode()
+  if not window or not window:IsShown() then return end
+  window.filter.mode = M.allLoot and "both" or M.mode
+  if window.tab ~= "Data" then
+    window.page = 1
+    Refresh(window)
+  end
 end
 
 local function Create()
@@ -167,11 +178,12 @@ local function Create()
   Filter(w, "period", "History", -585, -81, {0, 7, 30}, {[0] = "All retained", [7] = "7 days", [30] = "30 days"})
   Filter(w, "day", "Day", -395, -81, {false, "weekend", "weekday", 1, 2, 3, 4, 5, 6, 7}, dayLabels)
   Filter(w, "hour", "Server hour", -205, -81, hours, labels)
-  Filter(w, "group", "Group", -15, -81, {"Zone", "Subzone", "Hour", "Weekday", "Route", "Herb"})
+  Filter(w, "group", "Group", -15, -81, {"Zone", "Subzone", "Hour", "Weekday", "Route", "Herb", "Profession"}, {Herb = "Yield"})
+  Filter(w, "mode", "View", -327, -10, {"herbs", "mining", "both"}, {herbs = "Herbalism", mining = "Mining", both = "Both professions"})
   Filter(w, "zone", "Zone", -585, -109)
   Filter(w, "sub", "Area", -395, -109)
   Filter(w, "route", "Route", -205, -109)
-  Filter(w, "herb", "Herb", -15, -109)
+  Filter(w, "herb", "Yield", -15, -109)
   w.description = Line(w, "TOPLEFT", 16, -149, 752, "GameFontHighlightSmall")
   w.empty = H.Label(w, "GameFontNormal", "CENTER", 0, -30, "No matching observations yet. Check your filters and Data & Privacy settings.")
   for i = 1, rowsPerPage do

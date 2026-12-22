@@ -1,0 +1,49 @@
+-- One gathered Dreamfoil, two pieces of ordinary cloth, and gold share this session.
+local H, m, options = ...
+local panel, goals = m.panel, options.goals.args
+local before, log = m:Seconds(), m.log
+local goal, count, target = goals.goal.get(), goals.goalCount.get(), goals.goalHerb.get()
+local function Set(key, value) goals[key].set({key}, value) end
+panel.mode.scripts.OnClick(panel.mode, "RightButton")
+local quick = panel.quickSettings
+local picker = quick.modePicker
+assert(quick.shown and picker.shown and picker.choices.herbs.text == "[x] Herbalism")
+picker.back.scripts.OnClick()
+local edge = 0
+for _, key in ipairs({"mode", "calm", "greyscale", "lights", "notices", "minimap", "world", "facing",
+    "encounters", "stats", "goal", "theme", "breakdown", "options"}) do
+  local button = quick[key]
+  assert(-button.y >= edge, key .. " overlaps the preceding setting")
+  edge = button.height - button.y
+end
+assert(edge <= quick.height)
+quick.mode.scripts.OnClick()
+picker.choices.mining.scripts.OnClick()
+assert(not picker.shown and options.mode.get() == "mining" and panel.bagLabel.text == "Minerals in bags")
+assert(panel.empty.shown and panel.total.text:find("0 materials"))
+Set("goalCount", "2")
+quick.goal.scripts.OnClick()
+quick.goalPicker.choices.nodes.scripts.OnClick()
+assert(panel.goal.amount.text == "0 / 2" and not goals.goalCount.hidden())
+quick.mode.scripts.OnClick()
+options.mode.set(nil, "both")
+assert(picker.choices.both.text == "[x] Herbalism + Mining" and picker.choices.mining.text == "Mining")
+assert(panel.goal.amount.text == "1 / 2" and panel.bagLabel.text == "Materials in bags")
+picker.choices.all.scripts.OnClick()
+quick.goal.scripts.OnClick()
+quick.goalPicker.choices.materials.scripts.OnClick()
+assert(m.quantity == 3 and panel.goal.amount.text == "1 / 2" and not goals.goalCount.hidden())
+Set("goal", "herb")
+local names = goals.goalHerb.values()
+assert(names[13463] and names[2770] and names[2835] and names[12363] and not names[4338])
+Set("goalHerb", 12363)
+assert(panel.goal.amount.text == "0 / 2")
+Set("goalHerb", 13463)
+assert(panel.goal.amount.text == "1 / 2")
+quick.mode.scripts.OnClick()
+picker.choices.herbs.scripts.OnClick()
+assert(m.log == log and m:Seconds() == before and panel.bagLabel.text == "Herbs in bags")
+Set("goal", goal)
+Set("goalCount", count)
+Set("goalHerb", target)
+quick:Hide()

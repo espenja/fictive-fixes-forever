@@ -1,5 +1,7 @@
 do
   local sessions, current = m.sessions, m.log
+  local oldMode = m.mode
+  m.mode = 'herbs'
   local settings, yards, price = H.settings, H.MapYards, H.Price
   local enabled, server = I.Enabled, I.Server
   local cfg, stamp = {detectionYards = 50}, time()
@@ -26,26 +28,26 @@ do
     I.VisitPickup(b, extra, 1)
   end
   I.VisitSample(b, 0.25, 0.5, 17, false)
-  I.VisitSample(b, 0.25, 0.5, 19, true)
+  I.VisitSample(b, 0.25, 0.5, 19, 'herbs')
   cfg.detectionYards = 0
-  I.VisitSample(b, 0.25, 0.5, 17, true)
+  I.VisitSample(b, 0.25, 0.5, 17, 'herbs')
   I.EndVisits()
   assert(not b.visits, 'No inferred visits without Find Herbs, map scale and range')
   cfg.detectionYards = 50
-  I.VisitSample(b, 0.25, 0.58, 17, true, 0)
+  I.VisitSample(b, 0.25, 0.58, 17, 'herbs', 0)
   stamp = stamp + 10
   gather(0.255)
-  I.VisitSample(b, 0.25, 0.5, 17, true, 3)
-  I.VisitSample(b, 0.302, 0.5, 17, true, 1)
-  I.VisitSample(b, 0.29, 0.5, 17, true, 1)
-  I.VisitSample(b, 0.4, 0.5, 17, true, 1)
+  I.VisitSample(b, 0.25, 0.5, 17, 'herbs', 3)
+  I.VisitSample(b, 0.302, 0.5, 17, 'herbs', 1)
+  I.VisitSample(b, 0.29, 0.5, 17, 'herbs', 1)
+  I.VisitSample(b, 0.4, 0.5, 17, 'herbs', 1)
   assert(b.visits == 1 and not b.misses and log.sites[1].nearby == 3,
     'One cluster, one pass across the detection boundary, one successful cast')
   stamp = stamp + 50
-  I.VisitSample(b, 0.25, 0.5, 17, true, 0)
-  I.VisitSample(b, 0.4, 0.5, 17, true, 0)
+  I.VisitSample(b, 0.25, 0.5, 17, 'herbs', 0)
+  I.VisitSample(b, 0.4, 0.5, 17, 'herbs', 0)
   stamp = stamp + 60
-  I.VisitSample(b, 0.25, 0.5, 17, true, 1)
+  I.VisitSample(b, 0.25, 0.5, 17, 'herbs', 1)
   stamp = stamp + 10
   gather(0.25)
   I.EndVisits()
@@ -57,10 +59,27 @@ do
   gather(0.7)
   I.EndVisits()
   assert(log.sites[4].direct and log.sites[4].hit, 'Keep gathers without a sampled approach separate')
+  local vein = node(0.25, 10620)
+  vein.profession, vein.visit = 'mining', 5
+  I.VisitPickup(b, vein, 0)
+  I.VisitPickup(b, {profession = 'mining', visit = 5, gathered = true, firstAction = true, id = 12363}, 0)
+  I.EndVisits()
+  assert(#log.sites == 5 and log.sites[5].ids[12363] and b.byProfession.mining.visits == 1)
+  I.VisitSample(b, 0.25, 0.5, 17, 'mining', 0)
+  I.EndVisits()
+  assert(#log.sites == 6 and b.byProfession.mining.misses == 1 and b.byProfession.herbs.misses == 1)
+  assert(#I.SiteRows({mode = 'both'}) == 3, 'Co-located mineral and herb passes stay separate')
+  assert(I.SiteRows({mode = 'mining', herb = 12363})[1].right == '0/1 sampled (0%)')
+  assert(#I.SiteRows({mode = 'herbs', herb = 12363}) == 0)
+  local otherVein = node(0.256, 10620)
+  otherVein.profession, otherVein.visit = 'mining', 6
+  I.VisitPickup(b, otherVein, 0)
+  I.EndVisits()
+  assert(#I.SiteRows({mode = 'mining'}) == 2, 'Nearby deposits do not share a sampled site')
   m.sessions, m.log = {{pickups = {}}}, nil
   m.log = m.sessions[1]
   I.ResetSites()
-  I.VisitSample(b, 0.25, 0.5, 17, true, 0)
+  I.VisitSample(b, 0.25, 0.5, 17, 'herbs', 0)
   I.EndVisits()
   assert(not m.log.sites, 'Deleted sites cannot generate new visits')
 
@@ -92,6 +111,7 @@ do
   assert(#generate(true) == 2, 'Never prune below two eligible stops')
   assert(not H.MergeHerbStops(17, nil, nil, 2, nil, true), 'Do not relax the minimum gather count')
   I.ResetSites()
+  m.mode = oldMode
   m.sessions, m.log = sessions, current
   H.settings, H.MapYards, H.Price = settings, yards, price
   I.Enabled, I.Server = enabled, server

@@ -1,12 +1,24 @@
--- Keep one session clock and derive the herb view from the full pickup history.
+-- All views use the same active time and the same pickup history.
 local _, addonTable = ...
 local H = addonTable.Harvest
 local M = H.module
-local herbViews = {}
+local views = {}
+
+function H.Origin(entry, log)
+  if entry.profession then return entry.profession end
+  if entry.gathered or (log and not log.filtered and not log.allLoot and entry.id and entry.id ~= 0) then return "herbs" end
+end
+
+function H.Includes(entry, log, mode)
+  mode = mode or M.mode
+  if mode == "all" then return true end
+  local origin = H.Origin(entry, log)
+  return origin ~= nil and (mode == "both" or mode == origin)
+end
 
 function H.ReleaseHistory()
-  for log in pairs(herbViews) do
-    if log ~= M.log and not log.follow then herbViews[log] = nil end
+  for log in pairs(views) do
+    if log ~= M.log and not log.follow then views[log] = nil end
   end
 end
 
@@ -66,7 +78,7 @@ local function SaveTime()
   session.seconds = seconds
   local run = session.runs and session.runs[#session.runs]
   if run and not run.done then run.seconds = seconds - run.from end
-  local view = herbViews[session]
+  local view = views[session]
   if view then
     view.seconds = seconds
     ZoneStats(view, M.zone).seconds = zone.seconds
@@ -108,7 +120,7 @@ end
 
 function H.BeginLog()
   M.started = GetTime()
-  M.log = {start = time(), manualStart = true, allLoot = true, filtered = true, count = 0, nodes = 0,
+  M.log = {start = time(), manualStart = true, allLoot = true, filtered = true, count = 0, nodes = 0, actions = 0,
     value = 0, seconds = 0, pickups = {}, zones = {}}
   M.sessions[#M.sessions + 1] = M.log
   addonTable.Addon.db.char.herbSessionActive = true
@@ -133,10 +145,10 @@ local function SyncPause(reason)
   local paused = M.inCity ~= false or log.paused or reason ~= nil
   if paused == M.paused then return end
   if paused then
+    H.ClearGather()
     M.pausedAt, M.paused = GetTime(), true
     H.Routes.PauseTracking()
     SaveTime()
-    M.gathering, M.untilTime, M.newNode = false, 0, false
   else
     H.ResetActivity()
     M.started = M.started + GetTime() - M.pausedAt
@@ -146,6 +158,7 @@ local function SyncPause(reason)
 end
 
 function M:OnWorld()
+  H.ClearGather()
   H.Insights.Stop()
   H.StopRoute(true)
   H.DismissStart()
@@ -199,6 +212,7 @@ function M:Pause()
 end
 
 function H.CloseSession()
+  H.ClearGather()
   H.StopPauseChecks()
   H.Routes.EndRunTracking()
   H.DismissStart()
@@ -207,8 +221,7 @@ function H.CloseSession()
   H.StopRoute()
   SaveTime()
   M.log, M.session, M.pausedAt, M.zone = nil, nil, nil, nil
-  M.paused, M.newNode = false, false
-  M.gathering, M.untilTime = false, 0
+  M.paused = false
   M.started = nil
 end
 
@@ -216,7 +229,7 @@ function H.RouteRemoved(log)
   if log.follow ~= "pace" then H.ForgetGuide(log) end
   local w = M.playback
   if w and (w.log == log or w.analysis.other == log or w.analysis.all) then w:Hide() end
-  local view = herbViews[log]
+  local view = views[log]
   if view then
     for _, entry in ipairs(view.pickups) do entry.point = nil end
   end
@@ -228,7 +241,7 @@ function H.DeleteSession(index)
   local log = table.remove(M.sessions, index)
   if log.follow == "pace" then H.ForgetGuide(log) end
   H.RouteRemoved(log)
-  herbViews[log] = nil
+  views[log] = nil
   if log == M.log then M:Reset() end
   H.Insights.ResetSites()
   H.Insights.Start()
@@ -243,6 +256,14 @@ function H.LoadLog()
   M.paused = false
   if char.herbSessionActive then
     M.log = M.sessions[#M.sessions]
+    -- Only the active log can receive new loot. Mark its original herb-only entries first.
+    if not M.log.filtered then
+      if not M.log.allLoot then
+        for _, entry in ipairs(M.log.pickups) do if entry.id ~= 0 then entry.gathered = true end end
+      end
+      M.log.filtered, M.log.allLoot = true, true
+    end
+    M.log.actions = M.log.actions or M.log.nodes
     -- Older versions started on any loot. Keep that session, but require an explicit Resume.
     if not M.log.manualStart then M.log.paused = true end
     local now = GetTime()
@@ -263,15 +284,18 @@ end
 local function Add(target, entry, node)
   if entry.id ~= 0 then target.count = target.count + entry.count end
   if node then target.nodes = target.nodes + 1 end
+  if entry.firstAction or node then target.actions = (target.actions or 0) + 1 end
   if entry.price then target.value = target.value + entry.count * entry.price else target.missing = true end
 end
 
 local function Append(s, entry)
   local zone = ZoneStats(s, entry.zone)
   if not s.allLoot and entry.vendorOnly then
-    -- The herb view excludes NPC sell proceeds when there is no market estimate.
-    entry = {id = entry.id, name = entry.name, icon = entry.icon, count = entry.count,
-      node = entry.node, zone = entry.zone, elapsed = entry.elapsed, at = entry.at, point = entry.point}
+    -- Keep the original sell price for All loot without losing the gathering details.
+    local copy = {}
+    for key, value in pairs(entry) do copy[key] = value end
+    copy.price = nil
+    entry = copy
   end
   Add(s, entry, entry.node)
   Add(zone, entry, entry.node)
@@ -282,21 +306,42 @@ local function Append(s, entry)
   end
 end
 
--- Save each pickup once. Older sessions lack gathering tags, so keep their original view.
-function H.View(log)
-  if not log or not log.filtered or M.allLoot then return log end
-  local view = herbViews[log]
-  if not view then
+-- Keep at most one filtered view per loaded log. One-off archive summaries must not
+-- replace the active session's view or the pace guide's cursor.
+function H.View(log, mode)
+  mode = mode or M.mode
+  if not log or mode == "all" then return log end
+  local view = views[log]
+  if view and view.mode == mode then return view end
+  view = {mode = mode, start = log.start, seconds = log.seconds, count = 0, nodes = 0, actions = 0,
+    value = 0, pickups = {}, zones = {}}
+  if mode == M.mode then
     if log ~= M.log then H.ReleaseHistory() end
-    view = {start = log.start, count = 0, nodes = 0, value = 0, pickups = {}, zones = {}}
-    herbViews[log] = view
-    for _, entry in ipairs(log.pickups) do
-      if entry.gathered then Append(view, entry) end
-    end
-    view.seconds = log.seconds
-    for name, zone in pairs(log.zones) do ZoneStats(view, name).seconds = zone.seconds end
+    views[log] = view
   end
+  for _, entry in ipairs(log.pickups) do
+    if H.Includes(entry, log, mode) then Append(view, entry) end
+  end
+  for name, zone in pairs(log.zones) do ZoneStats(view, name).seconds = zone.seconds end
   return view
+end
+
+local emptyRun = {count = 0, value = 0}
+function H.RunStats(run, mode)
+  if mode == "all" then return run end
+  if mode == "both" then return run.both or run.herbs or emptyRun end
+  return run[mode] or emptyRun
+end
+
+local function AddYield(run, mode, entry)
+  local stats = run[mode]
+  if not stats then
+    stats = {value = 0, count = 0}
+    run[mode] = stats
+  end
+  stats.count = stats.count + entry.count
+  if entry.price and not entry.vendorOnly then stats.value = stats.value + entry.price * entry.count
+  else stats.missing = true end
 end
 
 local function Track(entry)
@@ -305,6 +350,10 @@ local function Track(entry)
     M.recentCash = M.recentCash + entry.price
   else
     M.quantity = M.quantity + entry.count
+    if H.Origin(entry, M.log) then
+      M.gatheredQuantity = M.gatheredQuantity + entry.count
+      M.gatheredCounts[entry.id] = (M.gatheredCounts[entry.id] or 0) + entry.count
+    end
     local key = entry.variant or entry.id
     M.counts[key] = (M.counts[key] or 0) + entry.count
     M.rollingCounts[key] = (M.rollingCounts[key] or 0) + entry.count
@@ -315,6 +364,7 @@ function H.Filter()
   M.session = H.View(M.log)
   M.quantity, M.cash, M.recentCash, M.firstRecent = 0, 0, 0, 1
   M.counts, M.rollingCounts, M.history = {}, {}, {}
+  M.gatheredCounts, M.gatheredQuantity = {}, 0
   if not M.session then return end
   local pickups = M.session.pickups
   for _, entry in ipairs(pickups) do Track(entry) end
@@ -327,7 +377,7 @@ function H.Record(entry, price)
   local pending = entry.at ~= nil
   entry.at, entry.zone, entry.elapsed = entry.at or time(), M.zone, M.log.seconds
   entry.price = price or nil
-  -- A herb gathered before consent has no recorded position. Don't use the player's later location.
+  -- Don't attach a later position or observation to loot gathered before consent.
   if not pending then H.RoutePickup(entry) end
   Append(M.log, entry)
   if not pending then
@@ -338,23 +388,22 @@ function H.Record(entry, price)
     end
     if entry.node then H.MeasureSighting(entry) end
   end
-  local herbs = herbViews[M.log]
-  if herbs and entry.gathered then Append(herbs, entry) end
+  local view = views[M.log]
+  if view and H.Includes(entry, M.log, view.mode) then Append(view, entry) end
   M.session = H.View(M.log)
   local runs = M.log.runs
   local run = runs and runs[#runs]
   if run and not run.done then
     Add(run, entry)
     if entry.gathered then
-      run.herbs.count = run.herbs.count + entry.count
-      if entry.price and not entry.vendorOnly then
-        run.herbs.value = run.herbs.value + entry.price * entry.count
-      else
-        run.herbs.missing = true
+      if not run.both and run.herbs then
+        run.both = {count = run.herbs.count, value = run.herbs.value, missing = run.herbs.missing}
       end
+      AddYield(run, "both", entry)
+      AddYield(run, H.Origin(entry), entry)
     end
   end
-  if not M.allLoot and not entry.gathered then return end
+  if not H.Includes(entry, M.log) then return end
   local visible = M.session.pickups[#M.session.pickups]
   Track(visible)
   table.insert(M.history, 1, visible)
@@ -367,7 +416,7 @@ function H.Clock(seconds)
 end
 
 function H.Rate(value, seconds, missing)
-  return seconds >= 1 and H.Money(value * 3600 / seconds, missing) or "—"
+  return seconds >= 1 and H.Money(value * 3600.0 / seconds, missing) or "—"
 end
 
 function H.UpdateStats(seconds)

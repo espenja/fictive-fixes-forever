@@ -69,7 +69,7 @@ local function DrawStats(w, index)
   local stats = w.totals[index]
   local last = w.pickups[index]
   w.value:SetText(Money(stats.value, stats.missing))
-  w.quantity:SetText(stats.count .. (w.all and " items" or " herbs") .. "   ·   " .. stats.nodes .. " nodes")
+  w.quantity:SetText(stats.count .. (w.all and " items" or M.mode == "herbs" and " herbs" or " materials") .. "   ·   " .. stats.nodes .. " nodes")
   w.zone:SetText(last and last.zone or "No pickups yet")
   for i, row in ipairs(w.recent) do
     local e = w.pickups[index + 1 - i]

@@ -19,15 +19,22 @@ local function Toggle(key, name, order, desc)
   }
 end
 
-Toggle("record", "Record outdoor farming insights", 51, "Record server time, zone, subzone and herb yields while the session is active. This does not control route recordings.")
-Toggle("positions", "Keep herb coordinates and map cells", 52, "Keep herb positions independently of the movement recording. Used for maps and site visits.")
+Toggle("record", "Record outdoor farming insights", 51, "Record server time, zone, subzone and gathering yields while the session is active. This does not control route recordings.")
+Toggle("positions", "Keep resource coordinates and map cells", 52, "Save gathering locations for maps and site visits even when you don't record movement.")
 Toggle("players", "Record anonymous player encounters", 53, "On by default. Store counts, faction and visible time, never names or player IDs.")
 Toggle("background", "Background player detection", 53.5, "Temporarily enable friendly player nameplates during outdoor tracking. Fade standard player plates if they were off. Custom plates may remain visible. Changes wait for combat to end.")
 args.insights_background.disabled = function() return not I.Enabled("record") or not I.Enabled("players") end
 Toggle("activity", "Measure travel, combat and gathering attempts", 54, "Record mounted and moving time, approximate speed, dry stretches, deaths and cast outcomes.")
-Toggle("visits", "Estimate site availability", 55, "Use known herb locations, tracking state and your configured range to count visits.")
-Toggle("prices", "Save periodic herb prices", 56, "Save available market estimates for gathered herbs every 30 minutes.")
+Toggle("visits", "Estimate site availability", 55, "Use known resource locations, tracking state and your configured range to count visits.")
+Toggle("prices", "Save periodic resource prices", 56, "Save available market estimates for gathered materials every 30 minutes.")
 Toggle("alerts", "Suggest alternatives when a run underperforms", 57, "Show an optional chat message after enough time and historical observations.")
+args.forgetResources = {
+  type = "execute", name = "Forget learned materials", order = 58, width = "full",
+  desc = "Forget which extra materials came from each profession. Keep pickups, observations and route sites.",
+  confirm = true, confirmText = "Forget learned materials for this character? Your history and routes will stay intact.",
+  disabled = function() return not addonTable.Addon.db.char.harvestResources end,
+  func = H.ForgetResources,
+}
 args.inspectInsights = {type = "execute", name = "Open farming insights", order = 59, func = I.Open}
 
 local storage = {}

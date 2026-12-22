@@ -25,7 +25,8 @@ do
     now=now+dt; epoch=epoch+dt; clock[2]()
   end
   local function gather()
-    m:OnCast(nil,'player',nil,2366)
+    m:OnCast('UNIT_SPELLCAST_SUCCEEDED','player',nil,2366)
+    m:OnLootOpened()
     m:OnLoot(nil,'You receive loot: |Hitem:13463|h[Dreamfoil]|h.')
   end
   local old={start=epoch-1800,seconds=15,route={{x=0.4,y=0.3,map=17,t=0}},pickups={{gathered=true,node=true,at=epoch-1800,point=1,id=13463,count=1,name='Dreamfoil'}}}
@@ -111,10 +112,27 @@ do
   m:Tick()
   assert(encounters.shown and encounters.total.text=='Player encounters: 0' and encounters.rate.text=='0.0 encounters/hr')
   assert(b.deaths==1 and b.failed==1 and b.attempts==2 and b.nodes==1)
+  local function mine(id, count, action, node)
+    local e = {id=id, count=count, price=5000, visit=99, profession='mining', gathered=true,
+      firstAction=action, node=node}
+    I.Pickup(e)
+    return e
+  end
+  I.Cast('UNIT_SPELLCAST_START','player','mine',2575)
+  local ore = mine(10620,2,true,true)
+  assert(not ore.tracking and not ore.skill, 'Find Herbs and Herbalism rank cannot describe a vein')
+  mine(10620,1,true); mine(12365,1); mine(10620,2,true)
+  local gem = mine(12363,1)
+  local mining = I.Metrics(b, 'mining')
+  assert(gem.location.x == ore.location.x and mining.nodes == 1 and mining.actions == 3 and mining.attempts == 3)
+  assert(mining.herbs[10620] == 5 and mining.herbs[12365] == 1 and mining.herbs[12363] == 1 and mining.value == 35000)
+  assert(I.Metrics(b, 'herbs').nodes == 1 and b.nodes == 2 and b.actions == 4 and b.watched == 2)
   x=0.6; hour=17; advance(2)
   assert(I.Bucket()~=b and I.Bucket().hour==17)
   for i=1,900 do advance(2) end
   assert(log.quotes[1].prices[13463]==5000 and log.quotes[1].hour==17)
+  assert(log.quotes[1].origins[10620]=='mining' and log.quotes[1].origins[13463]=='herbs')
+  assert(#I.Report('Prices', {mode='mining'}, {}) == 3 and #I.Report('Prices', {mode='herbs'}, {}) == 1)
   assert(I.Bucket().dry>0 and #log.observations<12)
   local seconds,entries=m:Seconds(),#log.pickups
   GetRealZoneText=function() return 'Thunder Bluff' end

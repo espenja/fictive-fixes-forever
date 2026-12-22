@@ -47,7 +47,8 @@ local function Draw(frame)
   end
   for i = count + 1, #frame.lines do frame.lines[i]:Hide() end
   for i = dots + 1, #frame.dots do frame.dots[i]:Hide() end
-  frame.summary:SetText((editing and "Editing" or "Preview") .. "  ·  " .. #points .. " points")
+  local legend = (route.spawns or route.trailSites) and "  ·  H: herbs   M: minerals   +: both" or ""
+  frame.summary:SetText((editing and "Editing" or "Preview") .. "  ·  " .. #points .. " points" .. legend)
   frame.undo:SetShown(editing and #frame.undoStack > 0)
   R.DrawCoverage(frame)
 end
@@ -183,7 +184,7 @@ local function Edit(frame, editing)
   frame.save:SetShown(editing)
   frame.cancel:SetShown(editing)
   frame.hint:SetText(editing and "Drag a point to move it. Shift-click a line to add. Right-click a point to remove."
-    or (frame.route.spawns and (frame.route.id and "Right-click a herb spot to exclude it. Green: covered. Red: missed." or "Yellow: waypoints. Green: covered. Red: missed.")
+    or (frame.route.spawns and (frame.route.id and "Right-click a site to exclude it. Green: covered. Red (!): missed." or "Yellow: waypoints. Green: covered. Red (!): missed.")
       or "Scroll to zoom. Drag the map to pan."))
   Draw(frame)
 end
@@ -202,6 +203,7 @@ local function CreatePreview()
   frame.map = H.CreateRouteMap(frame)
   frame.map.view:SetPoint("TOPLEFT", 18, -48)
   frame.lines, frame.dots, frame.incoming = {}, {}, {}
+  frame.sites = {used = 0}
   frame.redraw = function() Draw(frame) end
   R.CreatePlanning(frame, function() Edit(frame, true) end)
   frame.map.finishDrag = function() FinishDrag(frame) end

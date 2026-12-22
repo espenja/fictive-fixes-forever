@@ -24,9 +24,13 @@ local function Best(session)
   return entry and ("Best: " .. entry.name .. " x" .. entry.count .. "  ·  " .. H.Money(entry.count * entry.price)) or "Best: no quote"
 end
 
-local function Summary(data, allLoot)
-  local units = allLoot and " items" or (" herbs  ·  " .. data.nodes .. " nodes")
-  return H.Clock(data.seconds) .. "  ·  " .. data.count .. units .. "  ·  " .. H.Rate(data.value, data.seconds, data.missing) .. "/hr"
+local function Summary(data)
+  local units = M.allLoot and " items" or ((M.mode == "herbs" and " herbs" or " materials") .. "  ·  " .. data.nodes .. " nodes")
+  return H.Clock(data.seconds) .. "  ·  " .. data.count .. units
+end
+
+local function Rate(data)
+  return H.Rate(data.value, data.seconds, data.missing) .. "/hr"
 end
 
 local function Breakdown(session, tab, sortBy)
@@ -35,7 +39,7 @@ local function Breakdown(session, tab, sortBy)
   if tab == "Zones" then
     for name, z in pairs(session.zones) do
       list[#list + 1] = {left = name, right = H.Money(z.value, z.missing), value = z.value, count = z.count,
-        detail = Summary(z, session.allLoot)}
+        detail = Summary(z) .. "  ·  " .. Rate(z)}
     end
   else
     local items = {}
@@ -99,8 +103,8 @@ local function Slice(j, session, offset)
     local log = M.sessions[j.index]
     local runs = j.tab == "Runs" and log and log.runs
     local last = runs and runs[#runs]
-    if not j.report or j.reportMode ~= M.allLoot or last ~= j.lastRun or (last and last.done ~= j.finished) then
-      j.report, j.reportMode = H.Report(j), M.allLoot
+    if not j.report or j.reportMode ~= M.mode or last ~= j.lastRun or (last and last.done ~= j.finished) then
+      j.report, j.reportMode = H.Report(j), M.mode
       j.lastRun, j.finished = last, last and last.done
     end
     count = #j.report
@@ -116,7 +120,7 @@ local function Slice(j, session, offset)
       local s = H.Storage.Summary(log)
       local status = log == M.log and (M.paused and "Paused  ·  " or "Now  ·  ") or ""
       rows[#rows + 1] = {index = i, left = status .. H.FarmName(log), right = H.Money(s.value, s.missing),
-        detail = date("%Y-%m-%d %H:%M", s.start) .. "  ·  " .. Summary(s, s.allLoot)}
+        detail = date("%Y-%m-%d %H:%M", s.start) .. "  ·  " .. Summary(s), rate = Rate(s)}
     end
   else
     local list = j.tab == "Plan" and H.PlanRows() or Breakdown(session, j.tab, j.sortBy)
@@ -134,19 +138,18 @@ end
 
 local function CancelEdit(j)
   if not j.editing then return end
-  j.editing, j.deleting = nil, nil
+  j.editing = nil
   j.editor.box:ClearFocus()
   j.editor:Hide()
   j.context:Show()
-  j.insights:SetShown(j.tab == "Sessions")
+  j.actions:SetShown(j.tab == "Sessions" and #M.sessions > 0)
 end
 
-local function BeginEdit(j, index, deleting)
-  CancelEdit(j)
-  local log = M.sessions[index]
-  j.editing, j.deleting = log, deleting and index or nil
+local function BeginEdit(j, deleting)
+  local log = M.sessions[j.index]
+  j.editing = log
   j.context:Hide()
-  j.insights:Hide()
+  j.actions:Hide()
   local editor = j.editor
   editor.stamp:SetText(date("%Y-%m-%d %H:%M", log.start))
   editor.box:SetShown(not deleting)
@@ -174,10 +177,10 @@ function H.DrawJournal()
   local summaryOnly = all or j.tab == "Sessions" or j.tab == "Compare" or j.tab == "Farms"
   local readSession = summaryOnly and H.Storage.Summary or H.View
   local s = readSession(M.sessions[j.index])
-  local items = s and s.allLoot and "Items" or "Herbs"
+  local items = M.mode == "herbs" and "Herbs" or "Items"
   j.items:SetText(items)
   local heading = j.tab == "Herbs" and items or j.tab
-  if j.tab == "Sessions" then heading = "Sessions   ·   Select a session to inspect it"
+  if j.tab == "Sessions" then heading = "History   ·   " .. H.modeNames[M.mode]
   elseif all then heading = "Pickups   ·   All sessions"
   elseif j.tab == "Compare" then heading = "Compare   ·   " .. (j.second and "Session A and B" or j.first and "Select session B" or "Select session A")
   elseif j.tab == "Farms" then heading = "Farms   ·   " .. j.farms
@@ -188,7 +191,8 @@ function H.DrawJournal()
     marker:SetShown(name == j.tab)
   end
   local context = "Values at pickup"
-  if j.tab == "Runs" then context = "Dungeon visits in selected session  ·  Values at pickup"
+  if j.tab == "Sessions" then context = #M.sessions > 0 and "Double-click a session to see pickups." or ""
+  elseif j.tab == "Runs" then context = "Dungeon visits in selected session  ·  Values at pickup"
   elseif j.tab == "Compare" and j.second then
     context = "A: " .. date("%Y-%m-%d %H:%M", M.sessions[j.first].start) .. "   ·   B: " .. date("%Y-%m-%d %H:%M", M.sessions[j.second].start)
   elseif j.tab == "Compare" then context = j.first and ("A: " .. H.FarmName(M.sessions[j.first])) or "Select two sessions to compare their rates."
@@ -196,13 +200,21 @@ function H.DrawJournal()
   elseif j.tab == "Plan" then context = "Craft targets"
   elseif not all and j.tab ~= "Sessions" then context = s and Best(s) or "No harvests yet" end
   j.context:SetText(context)
-  j.insights:SetShown(j.tab == "Sessions" and not j.editing)
+  j.insights:SetShown(j.tab == "Sessions")
   j.reportAction:SetShown(j.tab == "Compare" or j.tab == "Farms")
   j.reportAction:SetText(j.tab == "Compare" and "Choose again" or farmActions[j.farms].label)
   j.sort:SetShown(j.tab == "Herbs" or j.tab == "Zones")
   j.sort:SetText(j.sortBy == "value" and "By value" or "By quantity")
   j.scope:SetShown(j.tab == "Pickups")
   j.scope:SetText(j.all and "Selected session" or "All sessions")
+  local sessions = j.tab == "Sessions"
+  j.actions:SetShown(sessions and not j.editing and #M.sessions > 0)
+  j.context:SetWidth(sessions and 245 or 356)
+  if sessions then j.all = false end
+  if sessions and #M.sessions > 0 then
+    j.index = math.max(1, math.min(j.index, #M.sessions))
+    j.page = math.floor((#M.sessions - j.index) / PAGE) + 1
+  end
   local rows, count = Slice(j, s, (j.page - 1) * PAGE)
   j.pages = math.max(1, math.ceil(count / PAGE))
   if j.page > j.pages then j.page = j.pages; H.DrawJournal(); return end
@@ -213,13 +225,19 @@ function H.DrawJournal()
     if row then
       button.index = row.index
       button:EnableMouse(row.index ~= nil)
-      button.rename:SetShown(j.tab == "Sessions")
-      button.delete:SetShown(j.tab == "Sessions")
-      button.playback:SetShown(j.tab == "Sessions")
-      button.right:SetPoint("TOPRIGHT", button, "TOPRIGHT", j.tab == "Sessions" and -79 or -9, -5)
-      button.detail:SetWidth(j.tab == "Sessions" and 352 or 470)
-      button.left:SetWidth(row.middle and 117 or j.tab == "Sessions" and 244 or 285)
-      button.right:SetWidth(row.middle and 168 or j.tab == "Sessions" and 156 or 180)
+      local selected = sessions and row.index == j.index
+      button.selection:SetShown(selected)
+      button.stripe:SetShown(selected)
+      if selected then
+        local accent = theme.accent
+        button.selection:SetColorTexture(accent[1], accent[2], accent[3], 0.14)
+        button.stripe:SetColorTexture(unpack(accent))
+      end
+      button.rate:SetShown(sessions)
+      if sessions then button.rate:SetText(row.rate) end
+      button.detail:SetWidth(sessions and 336 or 470)
+      button.left:SetWidth(row.middle and 117 or sessions and 336 or 285)
+      button.right:SetWidth(row.middle and 168 or sessions and 136 or 180)
       button.middle:SetShown(row.middle ~= nil)
       if row.middle then button.middle:SetText(row.middle) end
       button.left:SetText(row.left)
@@ -228,13 +246,16 @@ function H.DrawJournal()
       button.right:SetTextColor(unpack(theme.accent))
     end
   end
-  j.empty:SetText(emptyMessages[j.tab] or "No pickups yet.")
+  j.empty:SetText(sessions and "No saved sessions yet." or emptyMessages[j.tab] or "No pickups yet.")
   j.empty:SetShown(count == 0)
 end
 
 local function Page(j, delta)
+  local page = math.min(j.pages, math.max(1, j.page + delta))
+  if page == j.page then return end
   CancelEdit(j)
-  j.page = math.min(j.pages, math.max(1, j.page + delta))
+  j.page = page
+  if j.tab == "Sessions" then j.index = #M.sessions - (page - 1) * PAGE end
   H.DrawJournal()
 end
 
@@ -260,11 +281,10 @@ local function CreateEditor(j)
     H.DrawJournal()
   end
   local function Delete()
-    local index = j.deleting
+    local index = j.index
     CancelEdit(j)
     j.first, j.second, j.report, j.lastRun = nil, nil, nil, nil
-    if j.index >= index then j.index = math.max(1, j.index - 1) end
-    if #M.sessions == 1 then j.index = 0 end
+    j.index = math.min(index, #M.sessions - 1)
     H.DeleteSession(index)
     H.DrawJournal()
   end
@@ -278,6 +298,22 @@ local function CreateEditor(j)
   return editor
 end
 
+local function CreateActions(j)
+  local bar = CreateFrame("Frame", nil, j)
+  bar:SetSize(236, 23)
+  bar:SetPoint("TOPRIGHT", -12, -63)
+  bar.playback = H.UI.Button(bar, "Playback", -156, 80, function() H.OpenPlayback(M.sessions[j.index]) end, 0, "primary")
+  bar.rename = H.UI.Button(bar, "Rename", -80, 70, function() BeginEdit(j, false) end, 0)
+  bar.delete = H.UI.Button(bar, "Delete", 0, 62, function() BeginEdit(j, true) end, 0)
+  return bar
+end
+
+local function Inspect(j, row)
+  if j.tab ~= "Sessions" then return end
+  j.index, j.tab, j.page, j.all = row.index, "Pickups", 1, false
+  H.DrawJournal()
+end
+
 local function CreateJournal()
   local j = H.UI.Dialog(520, 466)
   j:EnableMouseWheel(true)
@@ -287,19 +323,23 @@ local function CreateJournal()
   H.UI.Button(j, "x", -9, 24, function() j:Hide() end, -8)
   j.markers = {}
   for i, tab in ipairs(tabs) do
-    local button = H.UI.Button(j, tab, -450 + (i - 1) * 63, 60, function()
+    local button = H.Action(j, tab, -450 + (i - 1) * 63, 60, function()
+      CancelEdit(j)
       j.tab, j.page, j.report = tab, 1, nil
       if tab == "Compare" then j.first, j.second = nil, nil end
       H.DrawJournal()
     end, -38)
+    H.UI.Highlight(button)
     local marker = button:CreateTexture(nil, "ARTWORK")
     marker:SetSize(52, 2)
     marker:SetPoint("BOTTOM")
     j.markers[tab] = marker
     if tab == "Herbs" then j.items = button end
+    if tab == "Pickups" then j.pickups = button end
   end
   j.context = Line(j, "TOPLEFT", 17, -70, 356, "GameFontHighlightSmall")
-  j.insights = H.UI.Button(j, "Insights", -12, 94, function() j:Hide(); H.Insights.Open() end, -63)
+  j.insights = H.UI.Button(j, "Insights", -41, 78, function() j:Hide(); H.Insights.Open() end, -8)
+  j.actions = CreateActions(j)
   j.editor = CreateEditor(j)
   j:SetScript("OnHide", function() CancelEdit(j); H.Storage.Release() end)
   j.sortBy = "value"
@@ -328,27 +368,26 @@ local function CreateJournal()
     local bg = row:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
     bg:SetColorTexture(1, 1, 1, i % 2 == 1 and 0.08 or 0.035)
+    row.selection = row:CreateTexture(nil, "BORDER")
+    row.selection:SetAllPoints()
+    row.stripe = row:CreateTexture(nil, "ARTWORK")
+    row.stripe:SetSize(3, 40)
+    row.stripe:SetPoint("LEFT")
+    row.rate = Line(row, "TOPRIGHT", -9, -22, 136, "GameFontHighlightSmall")
     row.left = Line(row, "TOPLEFT", 9, -5, 285)
     row.right = Line(row, "TOPRIGHT", -9, -5, 180)
     row.middle = Line(row, "TOPRIGHT", -187, -5, 176)
     row.detail = Line(row, "TOPLEFT", 9, -22, 470, "GameFontHighlightSmall")
     H.UI.Highlight(row)
-    row.playback = H.UI.Button(row, "Playback", -3, 72, function()
-      CancelEdit(j)
-      H.OpenPlayback(M.sessions[row.index])
-    end, -1, "primary")
-    row.rename = H.UI.Button(row, "Rename", -63, 63, function() BeginEdit(j, row.index, false) end, -21)
-    row.delete = H.UI.Button(row, "Delete", -3, 56, function() BeginEdit(j, row.index, true) end, -21, "danger")
-    row.playback:SetHeight(18)
-    row.rename:SetHeight(18)
-    row.delete:SetHeight(18)
+    row:SetScript("OnDoubleClick", function(button) Inspect(j, button) end)
     row:SetScript("OnClick", function(button)
       if not button.index then return end
       if j.tab == "Compare" then
         if j.first then j.second = button.index else j.first = button.index end
         j.page, j.report = 1, nil
       else
-        j.index, j.tab, j.page, j.all = button.index, "Pickups", 1, false
+        CancelEdit(j)
+        j.index = button.index
       end
       H.DrawJournal()
     end)

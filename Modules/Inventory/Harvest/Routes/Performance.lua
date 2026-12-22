@@ -71,6 +71,30 @@ function R.PauseTracking()
   run.last, run.x, run.y, run.next = nil, nil, nil, 1
 end
 
+local function Sample()
+  return {runs = 0, seconds = 0, nodes = 0, actions = 0, count = 0, value = 0.0, missing = 0, dry = 0, laps = 0, lapSeconds = 0}
+end
+
+local function Merge(t, g, finished)
+  t.runs = t.runs + 1
+  t.seconds = t.seconds + finished.seconds
+  t.actions = (t.actions or t.nodes) + g.actions
+  t.nodes = t.nodes + g.nodes
+  -- Older measured runs stored no quantities. Don't present a partial total.
+  if t.count then t.count = t.count + g.count end
+  t.value = t.value + g.value
+  t.missing = t.missing + g.missing
+  t.dry = t.dry + g.dry
+  t.laps = t.laps + finished.laps
+  t.lapSeconds = t.lapSeconds + finished.lapSeconds
+end
+
+function R.PerformanceView(stats, mode)
+  if not stats or mode == "both" or mode == "all" then return stats end
+  if stats.byProfession then return stats.byProfession[mode] end
+  if mode == "herbs" then return stats end
+end
+
 function R.EndRunTracking(route)
   if not run or (route and run.route ~= route) then return end
   local finished = run
@@ -83,17 +107,16 @@ function R.EndRunTracking(route)
   db.performance[id] = history
   local totals = history[revision]
   if not totals then
-    totals = {runs = 0, seconds = 0, nodes = 0, value = 0, missing = 0, dry = 0, laps = 0, lapSeconds = 0}
+    totals = Sample()
     history[revision] = totals
   end
-  totals.runs = totals.runs + 1
-  totals.seconds = totals.seconds + finished.seconds
-  totals.nodes = totals.nodes + finished.nodes
-  totals.value = totals.value + finished.value
-  totals.missing = totals.missing + finished.missing
-  totals.dry = totals.dry + finished.dry
-  totals.laps = totals.laps + finished.laps
-  totals.lapSeconds = totals.lapSeconds + finished.lapSeconds
+  if not totals.byProfession then
+    local herbs = {}
+    for key, value in pairs(totals) do herbs[key] = value end
+    totals.byProfession = {herbs = herbs, mining = Sample()}
+  end
+  for profession, g in pairs(finished.byProfession) do Merge(totals.byProfession[profession], g, finished) end
+  Merge(totals, finished, finished)
 end
 
 function R.ForgetPerformance(route)
@@ -117,10 +140,27 @@ function R.TrackPosition(x, y, map, seconds)
   run.last, run.delta = seconds, dt
   run.seconds = run.seconds + dt
   run.dry = run.dry + math.max(0, math.min(dt, run.seconds - run.lastNode - dryAfter))
+  for _, g in pairs(run.byProfession) do
+    g.dry = g.dry + math.max(0, math.min(dt, run.seconds - g.lastNode - dryAfter))
+  end
   if run.checkpoints then
     x, y = x * run.width, y * run.height
     Lap(x, y)
     run.x, run.y = x, y
+  end
+end
+
+local function AddYield(g, entry)
+  if entry.node then
+    g.nodes = g.nodes + 1
+    g.lastNode = run.seconds
+  end
+  if entry.firstAction or entry.node then g.actions = g.actions + 1 end
+  g.count = g.count + entry.count
+  if entry.price and not entry.vendorOnly then
+    g.value = g.value + entry.price * entry.count
+  else
+    g.missing = g.missing + 1
   end
 end
 
@@ -129,15 +169,8 @@ function R.TrackPickup(entry)
   -- sample for delayed loot, a missing position or a pickup before consent.
   if not run or M.log ~= run.log or M.paused or not entry.gathered or not entry.point
     or not run.last or run.last ~= entry.elapsed then return end
-  if entry.node then
-    run.nodes = run.nodes + 1
-    run.lastNode = run.seconds
-  end
-  if entry.price and not entry.vendorOnly then
-    run.value = run.value + entry.price * entry.count
-  else
-    run.missing = run.missing + 1
-  end
+  AddYield(run, entry)
+  AddYield(run.byProfession[H.Origin(entry, run.log)], entry)
 end
 
 function R.StartRunTracking(route)
@@ -152,8 +185,11 @@ function R.StartRunTracking(route)
   R.EndRunTracking()
   R.SetQuickChoice(map, route)
   local w, h = H.MapYards(map)
-  run = {route = route, revision = route.revision or 1, log = M.log, width = w, height = h, next = 1,
-    seconds = 0, nodes = 0, value = 0, missing = 0, dry = 0, lastNode = 0, laps = 0, lapSeconds = 0}
+  run = Sample()
+  run.route, run.revision, run.log = route, route.revision or 1, M.log
+  run.width, run.height, run.next, run.lastNode = w, h, 1, 0
+  run.byProfession = {herbs = Sample(), mining = Sample()}
+  run.byProfession.herbs.lastNode, run.byProfession.mining.lastNode = 0, 0
   if w then run.checkpoints, run.limit = Checkpoints(route, w, h) end
   R.TrackPosition(x, y, map, M:Seconds())
   return true

@@ -20,19 +20,27 @@ local function ObservationKey(b, before, pending)
   if not Due(b.at, tier, before, pending) then return end
   local cell = -1
   if b.x and b.y then cell = min(23, floor(b.x * 24)) + min(15, floor(b.y * 16)) * 24 end
-  return ("%d:%d:%d:%d:%d:%d:%d:%q%q%q"):format(b.date, b.day or 0, b.hour, b.map or -1,
-    cell, b.watched and (b.watched > 0 and 2 or 1) or 0, b.active and 1 or 0,
+  -- Unsplit legacy buckets describe Herbalism. Keep them separate from mixed data.
+  return ("%d:%d:%d:%d:%d:%d:%d:%d:%q%q%q"):format(b.date, b.day or 0, b.hour, b.map or -1,
+    cell, b.watched and (b.watched > 0 and 2 or 1) or 0, b.active and 1 or 0, b.byProfession and 1 or 0,
     b.zone or "", b.sub or "", b.route or "")
 end
 
 -- The impact map compares buckets to a mean that changes with the selected
 -- sessions. Only buckets with encounters can ever fall above that mean.
-local function AppendImpact(samples, b)
+local function AppendImpact(samples, mining, b)
   if b.impact then
     for _, v in ipairs(b.impact) do samples[#samples + 1] = v end
+    if mining then
+      for _, v in ipairs(b.miningImpact) do mining[#mining + 1] = v end
+    end
   elseif b.encounters and b.encounters > 0 then
     local n = #samples
     samples[n + 1], samples[n + 2], samples[n + 3] = b.watched, b.encounters, b.nodes
+    if mining then
+      local stats = b.byProfession.mining
+      mining[#mining + 1] = stats and stats.nodes or 0
+    end
   end
 end
 
@@ -40,23 +48,22 @@ local function MergeImpact(a, b)
   if not a.map or not a.x or not a.y or not a.watched or a.watched <= 0 then return end
   if not a.impact and not b.impact and (a.encounters or 0) * b.watched == (b.encounters or 0) * a.watched then return end
   if not a.impact then
-    local samples = {}
-    AppendImpact(samples, a)
-    a.impact = samples
+    local samples, mining = {}, a.byProfession and {}
+    AppendImpact(samples, mining, a)
+    a.impact, a.miningImpact = samples, mining
   end
-  AppendImpact(a.impact, b)
+  AppendImpact(a.impact, a.miningImpact, b)
 end
 
 local totals = {
-  seconds = true, nodes = true, visits = true, misses = true,
+  seconds = true, nodes = true, actions = true, visits = true, misses = true,
   active = true, moving = true, mounted = true, yards = true, dry = true, combat = true,
   attempts = true, failed = true, deaths = true, watched = true, visibleSeconds = true,
   encounters = true, friendly = true, hostile = true, repeatPlayers = true,
   gatherers = true, quietNodes = true,
 }
 
-local function MergeObservation(a, b)
-  MergeImpact(a, b)
+local function MergeTotals(a, b)
   for key, value in pairs(b) do
     if totals[key] then a[key] = (a[key] or 0) + value end
   end
@@ -73,6 +80,17 @@ local function MergeObservation(a, b)
       else a.herbValues[id] = 0.0 + (a.herbValues[id] or 0) + saved end
     end
   end
+end
+
+local function MergeObservation(a, b)
+  MergeImpact(a, b)
+  MergeTotals(a, b)
+  if b.byProfession then
+    for origin, stats in pairs(b.byProfession) do
+      local previous = a.byProfession[origin]
+      if previous then MergeTotals(previous, stats) else a.byProfession[origin] = stats end
+    end
+  end
   return a
 end
 
@@ -80,13 +98,20 @@ local function SiteKey(pass, before, pending)
   if pass.visits or Due(pass.at, "sites", before, pending) then return I.SiteKey(pass) end
 end
 
+local function SameYields(a, b)
+  if a == b then return true end
+  if not a or not b then return false end
+  for id in pairs(a) do if not b[id] then return false end end
+  for id in pairs(b) do if not a[id] then return false end end
+  return true
+end
+
 local function MergeSite(a, b)
-  -- Keep runs in order at each location. A different herb or route in the
-  -- middle counts toward the gap between gathers only if the filter includes it.
+  -- A different yield or route between visits can change filtered return times.
   if a.id ~= b.id or a.day ~= b.day or a.hour ~= b.hour or a.route ~= b.route
-    or a.zone ~= b.zone or a.sub ~= b.sub then return end
+    or a.zone ~= b.zone or a.sub ~= b.sub or not SameYields(a.ids, b.ids) then return end
   if not a.visits then
-    local s = {at = a.at, map = a.map, x = a.x, y = a.y, id = a.id,
+    local s = {at = a.at, map = a.map, x = a.x, y = a.y, id = a.id, profession = a.profession, ids = a.ids,
       day = a.day, hour = a.hour, zone = a.zone, sub = a.sub, route = a.route}
     I.AddPass(s, a)
     a = s
@@ -110,6 +135,12 @@ local function MergePrice(a, b)
   for id, price in pairs(b.prices) do
     local n, count = a.samples[id] or 0, b.samples[id]
     local old = a.prices[id] or 0
+    if a.origins or b.origins then
+      local previous = a.origins and a.origins[id] or "herbs"
+      local origin = b.origins and b.origins[id] or "herbs"
+      a.origins = a.origins or {}
+      a.origins[id] = n > 0 and previous ~= origin and "both" or origin
+    end
     a.samples[id] = n + count
     a.prices[id] = old + (price - old) * (count / (n + count))
   end

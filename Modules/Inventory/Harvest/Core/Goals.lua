@@ -58,7 +58,7 @@ local function UpdatePlan(settings)
       return
     end
     plan.counts[id] = owned
-    local need, picked = plan.required[id], M.counts[id] or 0
+    local need, picked = plan.required[id], M.gatheredCounts[id] or 0
     local left = need - owned
     total = total + need
     have = have + math.min(owned, need)
@@ -89,7 +89,7 @@ end
 
 function H.PlanRows()
   if not plan.list then
-    return {{left = "Choose a saved Herb Panel list", right = "Herb session options", detail = "Under Farming goals, select a list with saved craft quantities."}}
+    return {{left = "Choose a saved Herb Panel list", right = "Harvest options", detail = "Under Farming goals, select a list with saved craft quantities."}}
   end
   if #plan.ids == 0 then
     return {{left = plan.list.name, right = "No craft targets", detail = "Set craft quantities for this list in Herb Panel and save it."}}
@@ -105,7 +105,7 @@ function H.PlanRows()
     local left, price = need - owned, plan.costs[id]
     local status = left <= 0 and "|cff70efacComplete|r" or (left .. " left   ·   " .. H.Money(price or 0, not price))
     rows[#rows + 1] = {left = targets.Name(id), right = owned .. " / " .. need,
-      detail = "+" .. (M.counts[id] or 0) .. " this session   ·   " .. status}
+      detail = "+" .. (M.gatheredCounts[id] or 0) .. " this session   ·   " .. status}
   end
   return rows
 end
@@ -144,6 +144,16 @@ function H.CreateGoal(panel)
   bar.title:SetWordWrap(false)
   bar.amount = H.Label(bar, "GameFontHighlightSmall", "TOPRIGHT", 0, 0)
   bar.title:SetPoint("TOPRIGHT", bar.amount, "TOPLEFT", -6, 0)
+  bar:EnableMouse(true)
+  bar:SetScript("OnEnter", function(frame)
+    if not frame.title:IsTruncated() then return end
+    GameTooltip:SetOwner(frame, "ANCHOR_TOP")
+    GameTooltip:SetText(frame.title:GetText())
+    GameTooltip:Show()
+  end)
+  bar:SetScript("OnLeave", function(frame)
+    if GameTooltip:IsOwned(frame) then GameTooltip:Hide() end
+  end)
   bar.remaining = H.Label(bar, "GameFontHighlightSmall", "TOPLEFT", 0, -27)
   bar.eta = H.Label(bar, "GameFontHighlightSmall", "TOPRIGHT", 0, -27)
   bar.track = bar:CreateTexture(nil, "BACKGROUND")
@@ -185,8 +195,12 @@ function H.RefreshGoal()
     remaining = H.Money(math.max(0, goal - current)) .. " left"
   elseif settings.goal == "herb" then
     local id = settings.goalHerb or 13463
-    current, goal = M.counts[id] or 0, settings.goalCount or 100
+    current, goal = M.gatheredCounts[id] or 0, settings.goalCount or 100
     title = targets.Name(id)
+  elseif settings.goal == "nodes" then
+    current, goal, title = M.session and M.session.nodes or 0, settings.goalCount or 100, "Resource visits"
+  elseif settings.goal == "materials" then
+    current, goal, title = M.gatheredQuantity, settings.goalCount or 100, "Materials gathered"
   elseif settings.goal == "plan" and plan.list and not plan.unavailable and plan.total > 0 then
     current, goal, title, factor = plan.have, plan.total, plan.list.name, plan.eta
     remaining = (goal - current) .. " left   ·   " .. H.Money(plan.cost, plan.missing)
@@ -242,7 +256,16 @@ local function SetGoal(info, value)
   Refresh()
 end
 
-local function IsHerbGoal() return H.settings().goal == "herb" end
+local function MaterialNames()
+  -- Keep the old Herb Panel choices and saved target, including uncached items.
+  local names = targets.Herbs()
+  for id in pairs(addonTable.Resources.IDs("both")) do names[id] = true end
+  for id in pairs(M.gatheredCounts or {}) do names[id] = true end
+  names[H.settings().goalHerb or 13463] = true
+  for id in pairs(names) do names[id] = targets.Name(id) end
+  return names
+end
+
 local function ValidateAmount(_, value)
   if value:match("^%d+$") and tonumber(value) >= 1 and tonumber(value) <= 99999 then return true end
   return "Enter a whole number from 1 to 99999."
@@ -250,25 +273,21 @@ end
 
 M.options.args.goals = {type = "group", name = "Farming goals", order = 20, args = {
   goal = {type = "select", name = "Progress bar", order = 21,
-    values = {none = "Off", gold = "Session gold", herb = "Herb gathered", plan = "Herb Panel list"},
+    values = {none = "Off", gold = "Session gold", herb = "One material", nodes = "Resource visits",
+      materials = "Total materials", plan = "Herb Panel list"},
     get = function() return H.settings().goal or "none" end, set = SetGoal},
   goalGold = {type = "input", name = "Target gold", order = 22,
     hidden = function() return H.settings().goal ~= "gold" end,
     get = function() return tostring(H.settings().goalGold or 100) end, validate = ValidateAmount, set = SetGoal},
-  goalHerb = {type = "select", name = "Herb", order = 23,
-    hidden = function() return not IsHerbGoal() end,
-    values = function()
-      local herbs = targets.Herbs()
-      for id in pairs(M.counts or {}) do
-        if type(id) == "number" then herbs[id] = true end
-      end
-      herbs[H.settings().goalHerb or 13463] = true
-      for id in pairs(herbs) do herbs[id] = targets.Name(id) end
-      return herbs
-    end,
+  goalHerb = {type = "select", name = "Gathered material", order = 23, width = "double",
+    hidden = function() return H.settings().goal ~= "herb" end,
+    values = MaterialNames,
     get = function() return H.settings().goalHerb or 13463 end, set = SetGoal},
   goalCount = {type = "input", name = "Target quantity", order = 24,
-    hidden = function() return not IsHerbGoal() end,
+    hidden = function()
+      local goal = H.settings().goal
+      return goal ~= "herb" and goal ~= "nodes" and goal ~= "materials"
+    end,
     get = function() return tostring(H.settings().goalCount or 100) end, validate = ValidateAmount, set = SetGoal},
   goalList = {type = "select", name = "Saved Herb Panel list", order = 25, width = "double",
     values = targets.Lists, get = function() return H.settings().goalList or "none" end, set = SetGoal},
@@ -276,5 +295,5 @@ M.options.args.goals = {type = "group", name = "Farming goals", order = 20, args
     desc = "Use bags and banks on this realm from Syndicator instead of this character's bags.",
     get = function() return H.settings().goalRealm or false end, set = SetGoal},
   help = {type = "description", order = 27,
-    name = "The Plan tab shows herbs for saved craft quantities. Set these in Herb Panel first. Gold and single-herb goals count only this session's pickups."},
+    name = "Gold, visits and materials follow the current session view. Only gathered items count toward material goals, even in All loot. Mining the same vein several times in one visit counts once. The Plan tab uses craft quantities saved in Herb Panel."},
 }}

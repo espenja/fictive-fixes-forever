@@ -14,18 +14,18 @@ local function UpdateButtons(w)
   w.pace:SetShown(log ~= M.log)
   w.pace:SetText(log == target and "Stop pace" or "Pace only")
   local a = w.analysis
-  a.plan:SetText(a.mode == 9 and "Back to playback" or "Plan herb loop")
+  a.plan:SetText(a.mode == 9 and "Back to playback" or "Plan gathering loop")
 end
 
 local function SetTarget(log, paceOnly)
   if target then target.follow = nil end
   target, reference, totals, cursor, referencePickups = log, nil, nil, 0, nil
-  R.ghost = nil
+  R.ghost, R.ghostLog = nil, nil
   if log then
     log.follow = paceOnly and "pace" or true
     if not paceOnly then
       log.favorite = true
-      R.ghost = log.route
+      R.ghost, R.ghostLog = log.route, log
     end
   end
   R.RefreshMaps()
@@ -63,7 +63,7 @@ function H.RestoreGuide()
 end
 
 function H.StopGuide()
-  target, reference, totals, R.ghost, referencePickups = nil, nil, nil, nil, nil
+  target, reference, totals, R.ghost, R.ghostLog, referencePickups = nil, nil, nil, nil, nil, nil
   R.StopMaps()
 end
 

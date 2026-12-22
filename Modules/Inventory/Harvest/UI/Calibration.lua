@@ -1,4 +1,4 @@
--- Estimate herb detection distance from marked sightings and recorded approaches.
+-- Estimate the shared gathering range from marked sightings and recorded approaches.
 local _, addonTable = ...
 local H = addonTable.Harvest
 local M, R, Addon = H.module, H.Routes, addonTable.Addon
@@ -78,8 +78,9 @@ local function Collect()
   local marked, turns = {}, {}
   for i = #M.sessions, 1, -1 do
     local log = M.sessions[i]
-    for j = #log.pickups, 1, -1 do
-      local e = log.pickups[j]
+    local pickups = log.pickups
+    for j = #pickups, 1, -1 do
+      local e = pickups[j]
       if e.node then
         if e.sighting then
           if #marked < 50 then marked[#marked + 1] = e.sighting end
@@ -146,7 +147,7 @@ local function Refresh(scan)
   w.suggestion:SetText(w.recommended and (w.recommended .. " yd before route safety margins") or "Not enough evidence")
   local value = H.settings().detectionYards or 0
   w.current:SetText(value > 0 and (value .. " yd") or "Not set (Exact)")
-  w.key:SetText("Mark herb sighting: " .. (GetBindingKey("FFFHERBSIGHTING") or "Unbound"))
+  w.key:SetText("Mark gathering sighting: " .. (GetBindingKey("FFFHERBSIGHTING") or "Unbound"))
   w.cancel:SetShown(mark ~= nil)
 end
 
@@ -164,29 +165,29 @@ function H.ClearSighting()
   end
 end
 
-_G.BINDING_NAME_FFFHERBSIGHTING = "Mark herb sighting"
+_G.BINDING_NAME_FFFHERBSIGHTING = "Mark gathering sighting"
 function _G.FictiveFixesForever_HerbSighting()
   if not M:IsEnabled() then return end
-  if M.paused then Feedback("Resume the session before marking a herb."); return end
+  if M.paused then Feedback("Resume the session before marking a node."); return end
   local x, y, map = H.PlayerPosition()
   if not x or not H.MapYards(map) then
     H.ClearSighting()
-    Feedback("Cannot measure herb distance on this map.")
+    Feedback("Cannot measure gathering distance on this map.")
     return
   end
   H.ClearSighting()
-  mark = {x = x, y = y, map = map, time = GetTime()}
+  mark = {x = x, y = y, map = map, time = GetTime(), tracking = R.GatherTracking()}
   mark.timer = M:ScheduleTimer(function()
     mark = nil
-    Feedback("Herb sighting expired. Mark another herb to try again.")
+    Feedback("Sighting expired. Mark another node to try again.")
     Refresh(false)
   end, 45)
-  Feedback("Herb marked. Gather that herb within 45 seconds.")
+  Feedback("Node marked. Gather it within 45 seconds.")
   Refresh(false)
 end
 
 function H.MeasureSighting(entry)
-  if mark then
+  if mark and (not mark.tracking or mark.tracking == "both" or mark.tracking == H.Origin(entry, M.log)) then
     local start = mark
     M:CancelTimer(start.timer)
     mark = nil
@@ -200,7 +201,7 @@ function H.MeasureSighting(entry)
         Feedback(entry.name .. ": marked at about " .. entry.sighting .. " yd.")
       end
     end
-    if not entry.sighting then Feedback("Sighting expired or position changed too far. Mark another herb.") end
+    if not entry.sighting then Feedback("Sighting expired or position changed too far. Mark another node.") end
   end
   if not entry.sighting and entry.point then entry.turnYards = Turn(M.log.route, entry.point) end
   Refresh(true)
@@ -208,7 +209,7 @@ end
 
 local function CreateWindow()
   local w = H.UI.Dialog(535, 440)
-  w.title = H.Label(w, "GameFontNormalLarge", "TOPLEFT", 18, -16, "Herb detection range")
+  w.title = H.Label(w, "GameFontNormalLarge", "TOPLEFT", 18, -16, "Gathering detection range")
   H.UI.Window(w)
   H.UI.Section(w, -44, 104)
   H.UI.Section(w, -156, 80)
@@ -216,7 +217,7 @@ local function CreateWindow()
   H.UI.Button(w, "Close", -12, 58, function() w:Hide() end, -12)
   w.key = H.Label(w, "GameFontNormal", "TOPLEFT", 18, -53)
   H.Label(w, "GameFontHighlightSmall", "TOPLEFT", 18, -77, "Set the key in Key Bindings > AddOns > Fictive Fixes Forever.")
-  H.Label(w, "GameFontHighlightSmall", "TOPLEFT", 18, -96, "Press it when a dot first appears, then gather that herb. Works with this window closed.")
+  H.Label(w, "GameFontHighlightSmall", "TOPLEFT", 18, -96, "Press it when a dot appears, then gather that node. Both professions share one range.")
   w.status = H.Label(w, "GameFontNormalSmall", "TOPLEFT", 18, -127)
   w.cancel = H.UI.Button(w, "Cancel mark", -12, 102, H.ClearSighting, -120)
   local function Row(label, y)
@@ -250,7 +251,7 @@ function R.OpenCalibration()
   window:RegisterEvent("MINIMAP_UPDATE_ZOOM")
   window:RegisterEvent("UPDATE_BINDINGS")
   window:Show()
-  window.status:SetText(mark and "Gather the marked herb within 45 seconds." or "Analyzed saved gathering sessions.")
+  window.status:SetText(mark and "Gather the marked node within 45 seconds." or "Analyzed saved gathering sessions.")
   Refresh(true)
   return window
 end

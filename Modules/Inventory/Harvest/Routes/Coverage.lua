@@ -1,4 +1,4 @@
--- Shorten farming paths while keeping each known herb within the chosen radius.
+-- Shorten paths without moving the resource sites or copying their tags onto waypoints.
 local _, addonTable = ...
 local H = addonTable.Harvest
 local R = H.Routes

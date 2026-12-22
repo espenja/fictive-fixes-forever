@@ -1,5 +1,7 @@
 do
   local oldLog, oldSessions, oldPrice, oldInfo = m.log, m.sessions, H.Price, C_Item.GetItemInfo
+  local oldMode = m.mode
+  m.mode = 'herbs'
   local oldServer, oldBucket, oldNearby, oldEnabled, oldPrint = I.Server, I.Bucket, I.Nearby, I.Enabled, print
   local first, second, active = {}, {}, {}
   m.sessions, m.log = {first, second, active}, active
@@ -40,6 +42,33 @@ do
   assert(Find(rows, 'Loop v1').right == '12.0 sightings/hr' and Has(Find(rows, 'Loop v1').detail, '6.0 gatherers/hr'))
   assert(Has(rows[2].left, '0.50') and Has(rows[2].detail, '3 friendly') and Has(rows[2].detail, '1 hostile'))
   assert(Find(rows, 'Loop v2').right == 'Not observed', 'Unwatched time is not zero sightings')
+
+  -- Both professions share two hours of searching, but only one hour was watched.
+  local ore, crystal = 10620, 12363
+  quotes[ore], quotes[crystal] = 10000, 800000
+  herbNames[crystal] = 'Arcane Crystal'
+  local mixed = Bucket(first, 'Field', 3600, 2)
+  mixed.watched, mixed.encounters = 3600, 5
+  mixed.actions, mixed.value = 4, 1900000
+  mixed.herbs = {[dream] = 120, [ore] = 5, [crystal] = 1}
+  mixed.byProfession = {
+    herbs = {nodes = 1, actions = 1, value = 1100000, herbs = {[dream] = 120}},
+    mining = {nodes = 1, actions = 3, value = 800000, herbs = {[ore] = 5, [crystal] = 1},
+      herbValues = {[ore] = 50000, [crystal] = 750000}},
+  }
+  Bucket(first, 'Field', 3600, 0).byProfession = {}
+  rows = I.IntelRows('Schedule', {zone = 'Field', group = 'Profession', mode = 'both'})
+  assert(Find(rows, 'Herbalism').right == H.Money(600000) .. '/hr')
+  assert(Find(rows, 'Mining').right == H.Money(425000) .. '/hr')
+  assert(Find(rows, 'Shared observation time').right == '5.0 sightings/hr')
+  rows = I.IntelRows('Schedule', {zone = 'Field', mode = 'both'})
+  assert(rows[1].right == H.Money(1025000) .. '/hr' and Has(rows[1].detail, H.Money(950000)))
+  assert(Has(rows[2].left, '4 actions') and Has(rows[2].right, '63.000 materials/node'))
+  rows = I.IntelRows('Schedule', {zone = 'Field', mode = 'mining', group = 'Herb'})
+  local rare = Find(rows, 'Arcane Crystal')
+  assert(rare and Has(rare.detail, '0.5 materials/hr') and Has(rare.detail, H.Money(375000)))
+  assert(not Find(rows, 'Dreamfoil'))
+  assert(#I.IntelRows('Schedule', {zone = 'Valley', mode = 'mining'}) == 0, 'Legacy data lacks Mining coverage')
 
   first.observations = {}
   for _, log in ipairs({first, second}) do
@@ -90,6 +119,7 @@ do
   I.CheckAlert()
   I.CheckAlert()
   assert(#messages == 1 and Has(messages[1], 'Consider Peak'), 'Only one warning per slow session')
+  m.mode = oldMode
   m.log, m.sessions, H.Price, C_Item.GetItemInfo = oldLog, oldSessions, oldPrice, oldInfo
   I.Server, I.Bucket, I.Nearby, I.Enabled, print = oldServer, oldBucket, oldNearby, oldEnabled, oldPrint
 end

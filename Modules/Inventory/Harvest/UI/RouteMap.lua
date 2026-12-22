@@ -101,6 +101,47 @@ function H.RouteLine(parent, pool, index, x1, y1, x2, y2, r, g, b, a, thickness)
   return line
 end
 
+-- Keep site labels separate from the trail color and from editable waypoints.
+local letters = {herbs = "H", mining = "M", both = "+"}
+local function SiteLabel(parent)
+  local label = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  label:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
+  return label
+end
+
+local function Style(label, profession, missed)
+  if label.profession == profession and label.missed == missed then return end
+  label.profession, label.missed = profession, missed
+  label:SetText(letters[profession] .. (missed and "!" or ""))
+  if profession == "mining" then label:SetTextColor(1, 0.81, 0.2)
+  elseif profession == "both" then label:SetTextColor(1, 1, 1)
+  else label:SetTextColor(0.32, 1, 0.56) end
+end
+
+function H.MapSite(map, pool, index, x, y, profession, opacity, offset, missed)
+  local label = pool[index]
+  if not label then
+    label = SiteLabel(map)
+    pool[index] = label
+  end
+  Style(label, profession or "herbs", missed)
+  if label.opacity ~= opacity then
+    label.opacity = opacity
+    label:SetAlpha(opacity)
+  end
+  local left, top = map:GetWidth() * x, -map:GetHeight() * y + (offset or 0)
+  if label.left ~= left or label.top ~= top then
+    label.left, label.top = left, top
+    label:SetPoint("CENTER", map, "TOPLEFT", left, top)
+  end
+  label:Show()
+end
+
+function H.TrimMapSites(pool, count)
+  for i = count + 1, pool.used do pool[i]:Hide() end
+  pool.used = count
+end
+
 local function MapArt(frame, mapID)
   for _, tile in ipairs(frame.tiles) do tile:Hide() end
   if not C_Map.GetMapArtLayers or not C_Map.GetMapArtLayerTextures then return end
@@ -144,6 +185,7 @@ local function ShowPickup(pin)
   local entry, point = pin.entry, pin.point
   GameTooltip:SetOwner(pin, "ANCHOR_RIGHT")
   GameTooltip:SetText(entry.name .. " x" .. entry.count)
+  if pin.profession then GameTooltip:AddLine(H.modeNames[pin.profession], 1, 1, 1) end
   GameTooltip:AddLine(("%s  ·  %.1f, %.1f"):format(entry.zone, point.x * 100, point.y * 100), 1, 1, 1)
   GameTooltip:AddLine("Session time: " .. H.Clock(entry.elapsed), 1, 1, 1)
   if pin.since then GameTooltip:AddLine("Since previous node: " .. H.Clock(pin.since), 1, 1, 1) end
@@ -195,7 +237,7 @@ local function ClearPins(frame)
   frame.pinCount, frame.visible = 0, 0
 end
 
-local function PreparePins(frame, pickups)
+local function PreparePins(frame, log, pickups)
   ClearPins(frame)
   frame.pickups, frame.pickupCount = pickups, #pickups
   local previous
@@ -208,6 +250,15 @@ local function PreparePins(frame, pickups)
       pin.entry, pin.point = entry, point
       pin.since = entry.node and previous and entry.elapsed - previous
       pin.icon:SetTexture(entry.icon)
+      pin.profession = H.Origin(entry, log)
+      if pin.profession then
+        if not pin.site then
+          pin.site = SiteLabel(pin)
+          pin.site:SetPoint("BOTTOM", pin, "TOP", 0, 0)
+        end
+        Style(pin.site, pin.profession)
+        pin.site:Show()
+      elseif pin.site then pin.site:Hide() end
       local rare = H.RarePickup(entry)
       pin.glow:SetShown(rare)
       if rare then pin.border:SetColorTexture(1, 0.78, 0.16) else pin.border:SetColorTexture(0.2, 1, 0.55) end
@@ -324,7 +375,7 @@ function H.DrawRouteMap(frame, log, pickups, seconds, full, seek, hideTrail)
   end
   changed = changed or frame.route ~= route or frame.routeCount ~= #route
   if changed then PrepareRoute(frame, route, display) end
-  if changed or frame.pickups ~= pickups or frame.pickupCount ~= #pickups then PreparePins(frame, pickups) end
+  if changed or frame.pickups ~= pickups or frame.pickupCount ~= #pickups then PreparePins(frame, log, pickups) end
   frame.seek = seek
   Progress(frame, full and #route or index, full and math.huge or seconds)
   local nextLine = frame.lines[frame.elapsed + 1]

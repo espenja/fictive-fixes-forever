@@ -22,9 +22,11 @@ do
     pickups=Archive('pickups', {pickup,pickup}),
     observations=Archive('observations', {{watched=100},{seconds=50}}),
     route=Archive('route', {{x=0.1,y=0.3,t=0,map=17},{x=0.2,y=0.3,t=1,map=17}})}})
-  local live = {seconds=300,pickups={pickup},observations={{watched=25}},route={{x=0.1,y=0.2,t=0,map=17}}}
+  local live = {seconds=300,pickups={{id=2770, profession='mining', node=true, gathered=true, location=position}},
+    observations={{watched=25}},route={{x=0.1,y=0.2,t=0,map=17}}}
   m.sessions = {saved,live}
-  R.items = {Guard({trashed=true, archive={points=Archive('points', {position})}})}
+  R.items = {Guard({trashed=true, archive={points=Archive('points', {position}),
+    trailSites=Archive('trailSites', {{map=17,x=0.25,y=0.4,profession='mining'}})}})}
   R.db, S.db = {items=R.items}, {}
   options.activityDays.set(nil,0)
   options.encounterDays.set(nil,12)
@@ -43,7 +45,8 @@ do
   end
   local report = Report()
   assert(report['Soft budget'].right=='Unlimited')
-  assert(report['Recorded positions'].detail:find('1 distinct known herb sites',1,true))
+  assert(report['Saved routes and Trash'].detail:find('1 source positions',1,true))
+  assert(report['Recorded positions'].detail:find('2 distinct gathering sites',1,true))
   assert(report['Archived payloads'].right==('%d B saved / %d B raw'):format(printable,raw))
   local hourly = report['Estimated growth per farming hour'].right
   R.items[1].name = 'Stored route'

@@ -31,7 +31,7 @@ function R.LayerEnabled(route, map, gathering)
   if choice then return choice == route or choice == "all" end
   local mode = route.visibility
   return mode == "always" or (mode == "zone" and route.map == map)
-    or (mode == "gather" and gathering) or (mode == "manual" and route.enabled)
+    or (mode == "gather" and not not gathering) or (mode == "manual" and route.enabled)
 end
 
 function R.VisibleCount()
@@ -44,18 +44,25 @@ local function SetCount(count)
   R.UpdateCount()
 end
 
-local function Gathering()
+-- Read the client's active tracking spells. A mixed route never changes them.
+function R.GatherTracking()
   if not (C_Minimap and C_Minimap.GetNumTrackingTypes and C_Minimap.GetTrackingInfo) then return false end
   local spellName = C_Spell and C_Spell.GetSpellName
+  local active = false
   for i = 1, C_Minimap.GetNumTrackingTypes() do
     local info = C_Minimap.GetTrackingInfo(i)
     if info and info.active then
-      if info.spellID == 2383 or info.spellID == 2580 then return true end
-      if not info.spellID and spellName and info.name
-        and (info.name == spellName(2383) or info.name == spellName(2580)) then return true end
+      local lookup = not info.spellID and spellName and info.name
+      local profession
+      if info.spellID == 2383 or (lookup and info.name == spellName(2383)) then profession = "herbs"
+      elseif info.spellID == 2580 or (lookup and info.name == spellName(2580)) then profession = "mining" end
+      if profession then
+        if active and active ~= profession then return "both" end
+        active = profession
+      end
     end
   end
-  return false
+  return active
 end
 
 local function HideWorld()
@@ -79,6 +86,7 @@ local function DrawWorld(x, y, playerMap)
     overlay = CreateFrame("Frame", nil, canvas)
     overlay:EnableMouse(false)
     overlay.lines, overlay.used = {}, 0
+    overlay.sites = {used = 0}
   end
   if overlay.canvas ~= canvas then
     if overlay.canvas then
@@ -94,18 +102,27 @@ local function DrawWorld(x, y, playerMap)
   local level = levels and levels:GetValidFrameLevel("PIN_FRAME_LEVEL_AREA_POI") or canvas:GetFrameLevel() + 10
   if overlay:GetFrameLevel() ~= level then overlay:SetFrameLevel(level) end
   local cached = overlay.map == map and overlay.width == w and overlay.height == h
+    and (not ghost or overlay.mode == M.mode)
+  overlay.mode = M.mode
   overlay.map, overlay.width, overlay.height = map, w, h
   local visible = R.DrawWorldRange(overlay, showRange and x, y, playerMap)
   if cached then
-    overlay:SetShown(overlay.used > 0 or visible)
+    overlay:SetShown(overlay.used > 0 or overlay.sites.used > 0 or visible)
     return
   end
   worldCount, shared = 0, 0
-  local used = 0
+  local used, sites = 0, 0
   for _, route in ipairs(world) do
     if route.map == map then
       worldCount = worldCount + 1
       if map == zone and route.mini then shared = shared + 1 end
+      local locations = route.spawns or route.trailSites
+      if locations then
+        for _, p in ipairs(locations) do
+          sites = sites + 1
+          H.MapSite(overlay, overlay.sites, sites, p.x, p.y, p.profession, route.opacity)
+        end
+      end
       local points, color = route.points, route.color
       for i = 2, #points + (route.closed and 1 or 0) do
         local p, q = points[i - 1], points[i] or points[1]
@@ -119,11 +136,23 @@ local function DrawWorld(x, y, playerMap)
   end
   if ghost then
     used = H.DrawGhost(overlay, overlay.lines, ghost, map, 0.38, 0.87, 1, used)
+    local log = R.ghostLog
+    if log then
+      for _, entry in ipairs(log.pickups) do
+        local point = entry.node and ghost[entry.point]
+        local profession = point and point.map == map and H.Origin(entry, log)
+        if profession and H.Includes(entry, log) then
+          sites = sites + 1
+          H.MapSite(overlay, overlay.sites, sites, point.x, point.y, profession, 0.85)
+        end
+      end
+    end
   else
     for i = used + 1, overlay.used do overlay.lines[i]:Hide() end
   end
   overlay.used = used
-  overlay:SetShown(used > 0 or visible)
+  H.TrimMapSites(overlay.sites, sites)
+  overlay:SetShown(used > 0 or sites > 0 or visible)
 end
 
 local function ClearLayers()
@@ -217,7 +246,7 @@ function R.RefreshMaps(_, event)
     local onWorld = routesEnabled and db.world and route.world
     local onMini = routesEnabled and db.mini and route.mini and route.map == zone
     if not route.trashed and (onWorld or onMini) then
-      if mode == "gather" and gathering == nil then gathering = Gathering() end
+      if mode == "gather" and gathering == nil then gathering = R.GatherTracking() end
       if R.LayerEnabled(route, zone, gathering) then
         if onWorld then world[#world + 1] = route end
         if onMini then mini[#mini + 1] = route end

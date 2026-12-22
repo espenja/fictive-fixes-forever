@@ -22,7 +22,7 @@ local function RunRows(log)
   if not log or not log.runs then return rows end
   for i, run in ipairs(log.runs) do
     local key = run.name .. ":" .. (run.difficulty or 0)
-    local stats = M.allLoot and run or run.herbs
+    local stats = H.RunStats(run, M.mode)
     local group = groups[key]
     if not group then
       group = {name = run.name, count = 0, seconds = 0, value = 0, slow = 0, fast = math.huge}
@@ -50,7 +50,7 @@ local function RunRows(log)
   end
   for i = #log.runs, 1, -1 do
     local run = log.runs[i]
-    local stats = M.allLoot and run or run.herbs
+    local stats = H.RunStats(run, M.mode)
     local last = previous[i]
     rows[#rows + 1] = {left = "#" .. i .. "  " .. run.name .. (run.done and "" or "  ·  Active"),
       run = run, stats = stats, stamp = date("%m-%d %H:%M", run.at),
@@ -71,7 +71,7 @@ local function Reprice(entry, prices, quote)
   local price = prices[key]
   if price == nil then
     price = quote(entry.id, entry.variant)
-    prices[key] = price
+    prices[key] = price or false
   end
   return price and price * entry.count or 0, not price
 end
@@ -89,29 +89,35 @@ local function CompareRows(j)
     end
     return rows
   end
-  local prices = {herbs = {}, all = {}}
-  for i, label in ipairs({"Session", "Time", "Quantity", "Coins + quests", "At pickup", "At pickup /hr", "Today", "Today /hr"}) do
+  local prices = {}
+  for i, label in ipairs({"Session", "Time", "Quantity", "Coins + quests", "At pickup", "At pickup /hr", "Today", "Today /hr",
+      "Nodes / actions", "Nodes /hr", "At pickup /node", "Materials /node"}) do
     rows[i] = {left = label, detail = ""}
   end
   for _, index in ipairs({j.first, j.second}) do
     local log = M.sessions[index]
     local s = H.View(log)
     local current, cash = {value = 0}, 0
-    local quote = s.allLoot and H.LootPrice or H.Price
-    local cache = s.allLoot and prices.all or prices.herbs
+    local quote = M.allLoot and H.LootPrice or H.Price
     for _, entry in ipairs(s.pickups) do
-      Total(current, Reprice(entry, cache, quote))
+      Total(current, Reprice(entry, prices, quote))
       if entry.id == 0 then cash = cash + entry.price end
     end
     local column = index == j.first and "middle" or "right"
     rows[1][column] = H.FarmName(log)
     rows[2][column] = Clock(s.seconds)
-    rows[3][column] = s.count .. (s.allLoot and " items" or " herbs")
+    rows[3][column] = s.count .. (M.allLoot and " items" or M.mode == "herbs" and " herbs" or " materials")
     rows[4][column] = Money(cash)
     rows[5][column] = Money(s.value, s.missing)
     rows[6][column] = Rate(s.value, s.seconds, s.missing)
     rows[7][column] = Money(current.value, current.missing)
     rows[8][column] = Rate(current.value, s.seconds, current.missing)
+    local gathered = M.allLoot and H.View(log, "both") or s
+    local n = gathered.nodes
+    rows[9][column] = n .. " / " .. (gathered.actions or n)
+    rows[10][column] = s.seconds >= 1 and ("%.1f"):format(n * 3600.0 / s.seconds) or "—"
+    rows[11][column] = n > 0 and Money(gathered.value / n, gathered.missing) or "—"
+    rows[12][column] = n > 0 and ("%.2f"):format(gathered.count / n) or "—"
   end
   return rows
 end

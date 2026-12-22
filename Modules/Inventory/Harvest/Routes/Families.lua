@@ -130,37 +130,50 @@ end
 
 function R.Discover(log, e)
   local p = e.location or (e.point and log.route and log.route[e.point])
-  if not p or not R.items or not R.items[1] then return end
+  local kind = H.Origin(e, log)
+  if not kind or not p or not R.items or not R.items[1] then return end
   local map = p.map
-  local grid = index[map]
+  local grid = index[map] and index[map][kind]
   if not grid then
     local relevant = false
     for _, route in ipairs(R.items) do
-      if route.map == map and not route.trashed then relevant = true; break end
+      if route.map == map and not route.trashed and (route.profession == "both" or R.Profession(route) == kind) then
+        relevant = true
+        break
+      end
     end
     if not relevant then return end
     grid = {}
-    index[map] = grid
+    index[map] = index[map] or {}
+    index[map][kind] = grid
     R.EachHerb(map, nil, function(entry, point)
-      if entry ~= e then Add(grid, entry.id, point) end
-    end)
+      if entry ~= e then
+        Add(grid, entry.id, point)
+        Add(grid, "sites", point)
+      end
+    end, kind)
+  end
+  if e.visit then
+    if grid.visit == e.visit and grid.log == log then p = grid.anchor
+    else grid.visit, grid.log, grid.anchor = e.visit, log, p end
   end
   local summary = summaries[map] or {new = 0, revisited = 0, affected = {}}
   summaries[map] = summary
-  if not Add(grid, e.id, p) then
-    if e.node then summary.revisited = summary.revisited + 1 end
-    return
-  end
-  summary.new = summary.new + 1
+  local newSite = Add(grid, "sites", p)
+  if newSite then summary.new = summary.new + 1
+  elseif e.node then summary.revisited = summary.revisited + 1 end
+  if not Add(grid, e.id, p) then return end
+  local affected = false
   for _, route in ipairs(R.items) do
-    if route.map == map and not route.trashed and (not route.herbs or route.rule or route.herbs[e.id])
+    if route.map == map and not route.trashed and (route.profession == "both" or R.Profession(route) == kind)
+        and (not route.herbs or route.rule or route.herbs[e.id])
         and not R.IsExcluded(route, p) then
-      summary.affected[route] = true
+      affected, summary.affected[route] = true, true
       route.pendingUpdate = true
     end
   end
-  if next(summary.affected) and not H.settings().calm then
-    addonTable.Addon:Print("New herb location: " .. e.name .. " · " .. R.ZoneName(map) .. ". Review it in Routes.")
+  if affected and newSite and not H.settings().calm then
+    addonTable.Addon:Print("New " .. R.ProfessionName(kind) .. " site: " .. e.name .. " · " .. R.ZoneName(map) .. ". Review it in Routes.")
   end
 end
 

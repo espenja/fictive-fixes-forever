@@ -7,8 +7,9 @@ H.Insights = I
 local floor, min, max = math.floor, math.min, math.max
 local bucket, timer, lastSample, lastNode, lastAlert, nextPrices, lastPrune
 local sampleInterval, dryAfter, alertInterval, quoteInterval = 2, 90, 300, 1800
-local windowStart, cells, herbs = nil, {}, {}
+local windowStart, cells, origins = nil, {}, {}
 local playerWatch, pendingAttempt, failedCast
+local lastVisit, location
 
 function I.Enabled(key)
   local flags = H.settings().insights
@@ -54,28 +55,47 @@ end
 
 function I.Bucket() return bucket end
 
-local function Tracking()
-  if not C_Minimap or not C_Minimap.GetNumTrackingTypes or not C_Minimap.GetTrackingInfo then return end
-  for i = 1, C_Minimap.GetNumTrackingTypes() do
-    local tracking = C_Minimap.GetTrackingInfo(i)
-    if tracking and tracking.active and tracking.spellID == 2383 then return true end
-  end
-  return false
+-- Time, travel and sightings belong to the bucket, never to a profession.
+-- Older observations only recorded Herbalism.
+local empty = {nodes = 0, value = 0, actions = 0}
+function I.Metrics(b, mode)
+  mode = mode or M.mode
+  if mode == "both" or mode == "all" then return b end
+  if b.byProfession then return b.byProfession[mode] or empty end
+  return mode == "mining" and empty or b
 end
 
-local function Skill()
+local function Group(b, profession)
+  local groups = b.byProfession
+  if not groups then groups = {}; b.byProfession = groups end
+  local group = groups[profession]
+  if not group then
+    group = {nodes = 0, actions = 0, value = 0}
+    groups[profession] = group
+  end
+  return group
+end
+
+function I.AddMetric(b, profession, key)
+  local group = Group(b, profession)
+  b[key] = (b[key] or 0) + 1
+  group[key] = (group[key] or 0) + 1
+end
+
+local function Skill(profession)
+  local skill = profession == "mining" and 186 or 182
   if GetProfessions and GetProfessionInfo then
     local first, second = GetProfessions()
     for i = 1, 2 do
       local slot = i == 1 and first or second
       if slot then
         local _, _, rank, _, _, _, id = GetProfessionInfo(slot)
-        if id == 182 then return rank end
+        if id == skill then return rank end
       end
     end
   end
   if GetNumSkillLines and GetSkillLineInfo then
-    local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(2366)
+    local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(profession == "mining" and 2575 or 2366)
     for i = 1, GetNumSkillLines() do
       local label, header, _, rank = GetSkillLineInfo(i)
       if not header and label == name then return rank end
@@ -119,7 +139,8 @@ local function SelectBucket(t, day, hour, stamp, x, y, map, tracking)
   local b = cells[key]
   if not b then
     b = {at = t, day = day, hour = hour, date = stamp, zone = zone, sub = sub, map = map, route = route,
-      x = col and (col + 0.5) / 24, y = row and (row + 0.5) / 16, seconds = 0, nodes = 0, value = 0}
+      x = col and (col + 0.5) / 24, y = row and (row + 0.5) / 16, seconds = 0, nodes = 0, value = 0,
+      actions = 0, byProfession = {}}
     local log = M.log
     if not log.observations then log.observations = {} end
     log.observations[#log.observations + 1] = b
@@ -153,20 +174,25 @@ local function Accrue(now)
   end
 end
 
+local function Remember(id, profession)
+  if origins[id] and origins[id] ~= profession then profession = "both" end
+  origins[id] = profession
+end
+
 local function Snapshot(t)
-  if not I.Enabled("prices") or not next(herbs) then return end
-  local prices
-  for id in pairs(herbs) do
+  if not I.Enabled("prices") or not next(origins) then return end
+  local prices, sources
+  for id, profession in pairs(origins) do
     local price = H.Price(id)
     if price then
-      prices = prices or {}
-      prices[id] = price
+      if not prices then prices, sources = {}, {} end
+      prices[id], sources[id] = price, profession
     end
   end
   if prices then
     local log = M.log
     log.quotes = log.quotes or {}
-    log.quotes[#log.quotes + 1] = {at = t, prices = prices, date = bucket.date, day = bucket.day,
+    log.quotes[#log.quotes + 1] = {at = t, prices = prices, origins = sources, date = bucket.date, day = bucket.day,
       hour = bucket.hour, zone = bucket.zone, sub = bucket.sub, route = bucket.route}
   end
 end
@@ -179,7 +205,7 @@ local function Sample()
   if not day then return end
   local x, y, map
   if I.Enabled("positions") then x, y, map = H.PlayerPosition() end
-  local tracking = Tracking()
+  local tracking = R.GatherTracking()
   bucket = SelectBucket(t, day, hour, stamp, x, y, map, tracking)
   if I.Enabled("visits") then I.VisitSample(bucket, x, y, map, tracking, I.Nearby()) end
   if now >= nextPrices then
@@ -199,7 +225,7 @@ local function RecordYield(b, e)
   Add(b.herbs, e.id, e.count)
 
   -- A vendor fallback isn't a market quote. Keep the missing-price flag
-  -- even if a later stack of the same herb has a quote.
+  -- even if a later stack of the same material has a quote.
   if e.vendorOnly or not e.price then
     b.missing, b.herbValues[e.id] = true, false
     return
@@ -215,30 +241,42 @@ function I.Pickup(e)
   local b = bucket
   if not b then return end
   e.serverAt, e.serverDay, e.serverHour, e.subzone = t, b.day, b.hour, b.sub
-  e.tracking, e.skill, e.routeTag = tracking, Skill(), b.route
-  if x then e.location = {x = x, y = y, map = map} end
-  herbs[e.id] = true
-  RecordYield(b, e)
-  -- One gathering cast may award several stacks but counts as one node.
+  local profession = H.Origin(e, M.log)
+  e.tracking, e.skill, e.routeTag = tracking == profession or tracking == "both", Skill(profession), b.route
+  if e.node then
+    lastVisit, location = e.visit, x and {x = x, y = y, map = map}
+    e.location = location
+  elseif e.visit and e.visit == lastVisit then
+    e.location = location
+  end
+  Remember(e.id, profession)
+  if e.firstAction or e.node then
+    I.AddMetric(b, profession, "actions")
+    if I.Enabled("activity") and pendingAttempt ~= profession then I.AddMetric(b, profession, "attempts") end
+    pendingAttempt = nil
+  end
+  local nearby = I.Nearby()
   if e.node then
     lastNode = GetTime()
-    b.nodes = b.nodes + 1
-    if I.Enabled("activity") and not pendingAttempt then Add(b, "attempts", 1) end
-    pendingAttempt = nil
-    if playerWatch and I.Nearby() == 0 then Add(b, "quietNodes", 1) end
+    I.AddMetric(b, profession, "nodes")
+    if playerWatch and nearby == 0 then I.AddMetric(b, profession, "quietNodes") end
   end
-  if x then I.VisitPickup(b, e, I.Nearby()) end
+  RecordYield(b, e)
+  RecordYield(Group(b, profession), e)
+  I.VisitPickup(b, e, nearby)
 end
 
 function I.Cast(event, unit, cast, spell)
   if not bucket or not I.Enabled("activity") or (issecretvalue and (issecretvalue(unit) or issecretvalue(cast))) then return end
-  if unit ~= "player" or not H.GatherSpell(spell) then return end
+  if unit ~= "player" or (issecretvalue and issecretvalue(spell)) then return end
+  local profession = H.GatherSpell(spell)
+  if not profession then return end
   if event == "UNIT_SPELLCAST_START" then
-    Add(bucket, "attempts", 1)
-    pendingAttempt, failedCast = true, nil
+    I.AddMetric(bucket, profession, "attempts")
+    pendingAttempt, failedCast = profession, nil
   elseif not cast or failedCast ~= cast then
-    if not pendingAttempt then Add(bucket, "attempts", 1) end
-    Add(bucket, "failed", 1)
+    if pendingAttempt ~= profession then I.AddMetric(bucket, profession, "attempts") end
+    I.AddMetric(bucket, profession, "failed")
     pendingAttempt, failedCast = nil, cast
   end
 end
@@ -251,11 +289,12 @@ function I.Stop()
   if not timer then return end
   Accrue(GetTime())
   if playerWatch then I.StopEncounters() end
-  I.EndVisits()
+  I.EndVisits(true)
   M:CancelTimer(timer)
   timer, bucket, pendingAttempt, failedCast, playerWatch, windowStart = nil, nil, nil, nil, nil, nil
   wipe(cells)
-  wipe(herbs)
+  lastVisit, location = nil, nil
+  wipe(origins)
 end
 
 function I.Start()
@@ -265,7 +304,10 @@ function I.Start()
   lastNode, lastAlert, nextPrices = lastSample, lastSample, lastSample + quoteInterval
   playerWatch = I.Enabled("players")
   if I.Enabled("prices") then
-    for _, e in ipairs(M.log.pickups) do if e.gathered then herbs[e.id] = true end end
+    for _, e in ipairs(M.log.pickups) do
+      local profession = H.Origin(e, M.log)
+      if profession then Remember(e.id, profession) end
+    end
   end
   Sample()
   if playerWatch then I.StartEncounters() end

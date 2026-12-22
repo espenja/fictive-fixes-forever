@@ -50,6 +50,52 @@ assert(R.ApplyProposals(updates)==2 and #separate.points==3 and not child.pendin
 assert(not R.SourceSet(child) and #child.points==4 and #master.points==5)
 R.Trash(master); R.Delete(master)
 assert(not child.parentID and #child.points==4 and not child.trashed)
+
+-- One evening, two professions, one co-located herb and vein. The old route
+-- has no item pins; it must not acquire the mineral sites during a rebuild.
+local mixed = {name='Mixed farm', start=4000, filtered=true, allLoot=true, pickups={herb(0.1),herb(0.3)}}
+local function mineral(x, visit, action, id, first)
+  local e=herb(x)
+  e.profession,e.visit,e.action,e.node='mining',visit,action,first
+  e.id,e.name,e.firstAction=id or 10620,id and 'Arcane Crystal' or 'Thorium Ore',true
+  mixed.pickups[#mixed.pickups+1]=e
+end
+mineral(0.1,3,3,nil,true)
+mineral(0.1,3,4)
+mineral(0.1,3,5,12363)
+mineral(0.6,4,6,nil,true)
+mineral(0.6,4,7,12363)
+local drop=herb(0.9)
+drop.id,drop.gathered,drop.node=12363,nil,nil
+mixed.pickups[#mixed.pickups+1]=drop
+m.sessions={mixed}
+local chosen={[mixed]=true}
+mixed.route={}
+for i,e in ipairs(mixed.pickups) do mixed.route[i],e.point=e.location,i end
+local trail=assert(R.Generate(17,chosen,nil,1,true))
+assert(#trail.trailSites==3 and trail.trailSites[1].profession=='both' and not trail.spawns)
+local loops=H.BuildHerbLoops(mixed,'mining')
+local loop=R.LoopDrafts(mixed,loops,false,'mining')[17]
+assert(loop.profession=='mining' and #loop.spawns==2 and loop.spawns[1].profession=='mining')
+local combined=R.Save(assert(R.Generate(17,chosen,nil,1,false,'Exact',0)))
+assert(combined.profession=='both' and #combined.spawns==3 and combined.spawns[1].profession=='both')
+assert(not combined.points[1].profession, 'A waypoint is not a resource site')
+local minerals=R.LinkedCopy(combined)
+local old=R.Duplicate(combined)
+old.profession=nil
+local oldDraft=assert(R.Propose(old))
+assert(oldDraft.profession=='herbs' and #oldDraft.spawns==2 and oldDraft.spawns[1].profession=='herbs')
+local mine=assert(R.Generate(17,chosen,{[12363]=true},1,false,'Exact',0,false,minerals,nil,'mining'))
+assert(#mine.spawns==2 and mine.spawns[1].profession=='mining')
+assert(R.ApplyFilters(minerals,mine) and minerals.profession=='mining' and combined.profession=='both')
+assert(not R.Generate(17,chosen,nil,2,false,'Exact',0,false,minerals), 'Repeated casts are not visits')
+local detached=R.KeepKnowledge(mixed)
+m.sessions={}
+local retained=next(R.SourceSet(minerals))
+assert(retained.routeSourceID==detached and retained.pickups[5].profession=='mining')
+assert(retained.pickups[5].visit==3 and retained.pickups[5].action==5 and retained.pickups[5].firstAction)
+assert(#R.Propose(minerals).spawns==2 and #R.Propose(combined).spawns==3 and #R.Propose(old).spawns==2)
+R.ResetDiscoveryIndex()
 R.CloseTools()
 if not busy then H.Storage.Stop() end
 m.sessions, R.db, R.items = sessions, db, items

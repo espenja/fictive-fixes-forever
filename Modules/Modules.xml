@@ -1,6 +1,7 @@
 <Ui xmlns="http://www.blizzard.com/wow/ui/">
   <Script file="Economy\Pricing.lua"/>
   <Script file="Economy\Inventory.lua"/>
+  <Script file="Economy\Resources.lua"/>
   <Script file="Economy\MerchantPrices.lua"/>
   <Script file="Economy\TooltipPriceDifference.lua"/>
   <Script file="Interface\CombatNotifications.lua"/>

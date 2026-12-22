@@ -48,6 +48,7 @@ do
   assert(not bucket.gatherers)
   emit('UNIT_SPELLCAST_START', 'nameplate2', nil, 2575)
   emit('UNIT_SPELLCAST_SUCCEEDED', 'nameplate2', nil, 2575)
+  emit('UNIT_SPELLCAST_SUCCEEDED', 'nameplate2', nil, 2366)
   emit('UNIT_SPELLCAST_SUCCEEDED', 'mouseover', nil, 11993)
   assert(bucket.gatherers == 2 and bucket.hostile == 1 and bucket.encounters == 2 and bucket.peak == 2)
   clock = 101.5

@@ -3,7 +3,7 @@ local _, addonTable = ...
 local H = addonTable.Harvest
 local R, S = H.Routes, H.Storage
 local LIMIT, BYTES = 5, 256 * 1024
-local fields = {"name", "herbs", "minVisits", "sources", "allSources", "rule", "exclusions",
+local fields = {"name", "profession", "herbs", "minVisits", "sources", "allSources", "rule", "exclusions",
   "adaptive", "mode", "radius", "closed", "recorded", "legacy", "color", "opacity", "thickness"}
 
 -- The storage worker already compressed most saved geometry. Reuse its immutable
@@ -16,15 +16,19 @@ local function PackGeometry(route, key)
 end
 
 local function Size(version)
-  return #version.settings + #version.points + (version.spawns and #version.spawns or 0) + #version.reason
+  return #version.settings + #version.points + (version.spawns and #version.spawns or 0)
+    + (version.trailSites and #version.trailSites or 0) + #version.reason
 end
 
 function R.Remember(route, reason)
   local settings = {map = route.map, pointsCount = S.Count(route, "points"), spawnsCount = S.Count(route, "spawns")}
   for _, key in ipairs(fields) do settings[key] = route[key] end
-  local version = {revision = route.revision or 1, at = time(), reason = reason,
-    settings = S.Pack("catalog", {settings}), points = PackGeometry(route, "points"), spawns = PackGeometry(route, "spawns")}
-  if not version.settings or not version.points or (S.Has(route, "spawns") and not version.spawns) then
+  settings.trailSiteCount = S.Count(route, "trailSites")
+  local version = {revision = route.revision or 1, at = time(), reason = reason, profession = route.profession,
+    settings = S.Pack("catalog", {settings}), points = PackGeometry(route, "points"),
+    spawns = PackGeometry(route, "spawns"), trailSites = PackGeometry(route, "trailSites")}
+  if not version.settings or not version.points or (S.Has(route, "spawns") and not version.spawns)
+      or (S.Has(route, "trailSites") and not version.trailSites) then
     return nil, "Could not save the current route to history."
   end
   local bytes = Size(version)
@@ -61,8 +65,10 @@ function R.ReadRevision(version)
   if draft then
     draft.points = UnpackGeometry("points", version.points, draft.pointsCount)
     draft.spawns = UnpackGeometry("spawns", version.spawns, draft.spawnsCount)
-    if draft.points and (draft.spawns or draft.spawnsCount == 0 and not version.spawns) then
-      draft.pointsCount, draft.spawnsCount = nil, nil
+    draft.trailSites = UnpackGeometry("trailSites", version.trailSites, draft.trailSiteCount)
+    if draft.points and (draft.spawns or draft.spawnsCount == 0 and not version.spawns)
+        and (draft.trailSites or (draft.trailSiteCount or 0) == 0 and not version.trailSites) then
+      draft.pointsCount, draft.spawnsCount, draft.trailSiteCount = nil, nil, nil
       return draft
     end
   end
@@ -75,7 +81,7 @@ function R.RestoreRevision(route, version)
   local saved, problem = R.Remember(route, "Restore version " .. version.revision)
   if not saved then return nil, problem end
   for _, key in ipairs(fields) do route[key] = draft[key] end
-  route.points, route.spawns = draft.points, draft.spawns
+  route.points, route.spawns, route.trailSites = draft.points, draft.spawns, draft.trailSites
   R.Touch(route)
   S.Optimize()
   R.Changed()

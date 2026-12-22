@@ -1,5 +1,5 @@
 -- Render the main tracker, recent pickups and floating loot notices.
-local _, addonTable = ...
+local addonName, addonTable = ...
 local H = addonTable.Harvest
 local Module, SettingsForProfile, Money = H.module, H.settings, H.Money
 
@@ -75,7 +75,7 @@ function Module:Notify(entry, price)
     if not other:IsShown() then
       row = other
     elseif shift > 0 then
-      -- Move the whole stack together when a node yields several herbs.
+      -- Move the whole stack together when a node yields several items.
       Animate(other, shift)
     end
   end
@@ -122,14 +122,14 @@ local function ToggleBreakdown(panel)
   local debugFrame = panel.valueDebug
   if debugFrame and debugFrame:IsShown() then debugFrame:Hide(); return end
   if not debugFrame then
-    debugFrame = addonTable.ValueDebug.Create(panel, "Harvest  ·  Bag herbs", function() Module:Refresh() end)
+    debugFrame = addonTable.ValueDebug.Create(panel, "Harvest", function() Module:Refresh() end)
     panel.valueDebug = debugFrame
   end
   addonTable.ValueDebug.Anchor(debugFrame)
   debugFrame:Show()
   -- Inspect the displayed total without replacing a stale quote before it can be compared.
   if Module.allLoot or panel.isCompact then Module:Refresh()
-  else H.DisplayBagHerbs(debugFrame, Module) end
+  else H.DisplayBagResources(debugFrame, Module) end
 end
 
 local function AnchorSettings(panel)
@@ -141,6 +141,12 @@ local function AnchorSettings(panel)
     menu:SetPoint("TOPLEFT", panel, "TOPRIGHT", 6, 0)
   else
     menu:SetPoint("TOPRIGHT", panel, "TOPLEFT", -6, 0)
+  end
+end
+
+local function RefreshFullSettings()
+  if Module.settingsPanel and Module.settingsPanel:IsVisible() then
+    LibStub("AceConfigRegistry-3.0"):NotifyChange(addonName .. "_" .. Module:GetName())
   end
 end
 
@@ -156,8 +162,10 @@ local function CreateQuickSettings(panel)
   local main = CreateFrame("Frame", nil, menu)
   main:SetAllPoints(menu)
   local controls = {}
-  local goal, theme = pages.goals.args.goal, tracker.theme
+  local goal, theme, mode = pages.goals.args.goal, tracker.theme, tracker.mode
   local function Draw()
+    menu.mode:SetText("Tracking: " .. mode.values[mode.get()])
+    menu.stats.caption = Module.allLoot and "15m/hr · items · bags" or "15m/hr · nodes · bags"
     menu.goal:SetText("Session goal: " .. goal.values[goal.get()])
     menu.theme:SetText("Theme: " .. theme.values[theme.get()])
     for _, control in ipairs(controls) do
@@ -176,8 +184,9 @@ local function CreateQuickSettings(panel)
         value = not value
       end
       option.set(nil, value)
+      RefreshFullSettings()
       Draw()
-    end, -39 - #controls * 28)
+    end, -65 - #controls * 26)
     button.caption, button.option = caption, option
     controls[#controls + 1] = button
     menu[key] = button
@@ -190,10 +199,10 @@ local function CreateQuickSettings(panel)
   Add("world", "World map", rings.showWorldHerbRange)
   Add("facing", "Facing line", rings.showHerbFacing)
   Add("encounters", "Player encounters", tracker.showEncounters)
-  Add("stats", "15m/hr · nodes · bags", tracker.showStats)
+  Add("stats", nil, tracker.showStats)
 
   local function Back()
-    if menu.picker then menu.picker:Hide() end
+    if menu.picker then menu.picker:Hide(); menu.picker = nil end
     menu.title:SetText("Quick settings")
     main:Show()
     Draw()
@@ -205,15 +214,16 @@ local function CreateQuickSettings(panel)
     end
   end
   local function Picker(key, title, option, keys, y)
-    menu[key] = ui.Button(main, "", -10, 224, function()
+    local function Open()
       local picker = menu[key .. "Picker"]
       if not picker then
         picker = CreateFrame("Frame", nil, menu)
         picker:SetAllPoints(menu)
-        picker.choices = {}
+        picker.choices, picker.option = {}, option
         for index, value in ipairs(keys) do
           picker.choices[value] = ui.Button(picker, option.values[value], -10, 224, function()
             option.set({key}, value)
+            RefreshFullSettings()
             if key == "theme" then MarkSelection(picker, option) else Back() end
           end, -39 - (index - 1) * 28, nil, key == "theme" and value or nil)
         end
@@ -225,32 +235,39 @@ local function CreateQuickSettings(panel)
       menu.title:SetText(title)
       main:Hide()
       picker:Show()
-    end, y)
+    end
+    menu[key] = ui.Button(main, "", -10, 224, Open, y)
+    return Open
   end
   local keys = {}
   for key in pairs(theme.values) do keys[#keys + 1] = key end
   table.sort(keys, function(a, b) return theme.values[a] < theme.values[b] end)
-  Picker("goal", "Session goal", goal, {"none", "gold", "herb", "plan"}, -291)
-  Picker("theme", "Theme", theme, keys, -319)
-  menu.breakdown = ui.Button(main, "Bag herb breakdown", -10, 224, function() ToggleBreakdown(panel) end, -359)
+  menu.openMode = Picker("mode", "Tracking", mode, H.modeOrder, -39)
+  Picker("goal", "Session goal", goal, {"none", "gold", "herb", "nodes", "materials", "plan"}, -299)
+  Picker("theme", "Theme", theme, keys, -325)
+  menu.breakdown = ui.Button(main, "Bag value breakdown", -10, 224, function() ToggleBreakdown(panel) end, -359)
   menu.options = ui.Button(main, "All settings", -10, 224, function()
     menu:Hide()
     Settings.OpenToCategory(Module.settingsCategoryID)
   end, -387, "primary")
-  menu.refresh = Back
+  menu.back = Back
+  menu.refresh = function()
+    if menu.picker then MarkSelection(menu.picker, menu.picker.option) else Draw() end
+  end
   return menu
 end
 
-local function ToggleSettings(panel)
+local function ToggleSettings(panel, tracking)
   local menu = panel.quickSettings
-  if menu and menu:IsShown() then menu:Hide(); return end
+  if not tracking and menu and menu:IsShown() then menu:Hide(); return end
   if panel.valueDebug then panel.valueDebug:Hide() end
   if not menu then
     menu = CreateQuickSettings(panel)
     panel.quickSettings = menu
   end
   AnchorSettings(panel)
-  menu.refresh()
+  menu.back()
+  if tracking then menu.openMode() end
   menu:Show()
 end
 
@@ -274,7 +291,7 @@ local function CreatePriceRefresh(panel)
     GameTooltip:SetText("Refresh prices")
     GameTooltip:AddLine("Click to refresh market values and vendor ceilings.", 1, 1, 1)
     GameTooltip:AddLine("Right-click for quick settings.", 1, 1, 1)
-    GameTooltip:AddLine("Shift-right-click for the bag herb breakdown.", 1, 1, 1)
+    GameTooltip:AddLine("Shift-right-click for the bag value breakdown.", 1, 1, 1)
     GameTooltip:Show()
 
     -- Measure after layout. The tooltip and tracker can use different UI scales.
@@ -392,7 +409,19 @@ function Module:CreatePanel()
   panel.lights = H.CreateLights(panel)
   panel.refreshPrices = CreatePriceRefresh(panel)
   AllowDrag(panel.refreshPrices)
-  panel.mode = Action(panel, "", -248, 70, function() H.SetMode(not self.allLoot) end)
+  panel.mode = Action(panel, "", -248, 70, function(_, mouse)
+    if mouse == "RightButton" then return ToggleSettings(panel, true) end
+    H.SetMode(self.allLoot and "herbs" or "all")
+    RefreshFullSettings()
+  end)
+  panel.mode:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  panel.mode:SetScript("OnEnter", function(button)
+    GameTooltip:SetOwner(button, "ANCHOR_TOP")
+    GameTooltip:SetText("Tracking: " .. H.modeNames[self.mode])
+    GameTooltip:AddLine("Right-click to choose any tracking view.", 1, 1, 1)
+    GameTooltip:Show()
+  end)
+  panel.mode:SetScript("OnLeave", function() GameTooltip:Hide() end)
   panel.title = Label(panel, "GameFontNormalSmall", "TOPLEFT", 76, -10)
   panel.pause = Action(panel, "Pause", -72, 58, function() self:Pause() end)
   panel.session = Action(panel, "Start", -26, 46, function()
@@ -405,7 +434,11 @@ function Module:CreatePanel()
   panel.rate = Label(panel, "GameFontNormal", "TOPRIGHT", -12, -49)
   panel.total = Label(panel, "GameFontHighlightSmall", "TOPLEFT", 12, -81)
   panel.clock = Label(panel, "GameFontHighlightSmall", "TOPRIGHT", -12, -81)
+  panel.total:SetPoint("TOPRIGHT", panel.clock, "TOPLEFT", -5, 0)
+  panel.total:SetJustifyH("LEFT")
+  panel.total:SetWordWrap(false)
   H.CreateGoal(panel)
+  AllowDrag(panel.goal)
   H.CreateGuidePanel(panel)
   local encounters = CreateFrame("Frame", nil, panel)
   encounters:SetSize(322, 19)
@@ -506,6 +539,8 @@ function Module:Tick()
   end
 end
 
+local bagLabels = {herbs = "Herbs in bags", mining = "Minerals in bags", both = "Materials in bags", all = "Gold received"}
+
 function Module:Refresh()
   local panel = self.panel
   if not panel:IsShown() then return end
@@ -528,7 +563,9 @@ function Module:Refresh()
   panel.header:SetColorTexture(accent[1], accent[2], accent[3], 0.09)
   panel.title:SetTextColor(unpack(accent))
   panel.clock:SetTextColor(unpack(accent))
-  local all = self.allLoot
+  local all, mode = self.allLoot, self.mode
+  local unit = all and "items" or mode == "herbs" and "herbs" or "materials"
+  if panel.quickSettings and panel.quickSettings:IsShown() then panel.quickSettings.refresh() end
   local compact = SettingsForProfile().compact or false
   panel.isCompact = compact
   local settings = SettingsForProfile()
@@ -542,10 +579,10 @@ function Module:Refresh()
   panel.compact:SetText(compact and "Expand" or "Compact")
   panel.total:SetShown(not compact)
   panel.clock:SetShown(not compact)
-  panel.title:SetText(all and "All loot" or "Herbs")
+  panel.title:SetText(mode == "both" and "Herbs + Mining" or H.modeNames[mode])
   panel.mode:SetText(all and "Show herbs" or "Show all")
-  panel.bagLabel:SetText(compact and "Session value" or all and "Gold received" or "Herbs in bags")
-  panel.items:SetText(all and "Items" or "Herbs")
+  panel.bagLabel:SetText(compact and "Session value" or bagLabels[mode])
+  panel.items:SetText(mode == "herbs" and "Herbs" or "Items")
   panel.session:SetText(not self.log and "Start" or self.paused and "Finish" or "Stop")
   panel.session:SetShown(self.log ~= nil or not self.inCity)
   if self.inCity == "loading" then
@@ -555,7 +592,7 @@ function Module:Refresh()
   elseif not self.log then
     panel.empty:SetText("Click Start to record a session.")
   else
-    panel.empty:SetText(all and "No loot yet." or "No herbs gathered yet.")
+    panel.empty:SetText(all and "No loot yet." or "No " .. unit .. " gathered yet.")
   end
   local bags, unknown, free = H.RefreshValues(self, compact)
   local prices = self.prices
@@ -568,7 +605,7 @@ function Module:Refresh()
   panel.pause:SetText(self.paused and "Resume" or "Pause")
   local reason = self.log and self.log.autoPause
   panel.pause:SetShown(self.started ~= nil and not self.inCity and (not reason or reason == "Idle"))
-  panel.total:SetText("Session: " .. self.quantity .. (all and " items" or " herbs") .. "   ·   " .. Money(self.value, self.missing))
+  panel.total:SetText("Session: " .. self.quantity .. " " .. unit .. "   ·   " .. Money(self.value, self.missing))
   panel.bags:SetText(compact and Money(self.value, self.missing) or Money(all and self.cash or bags, unknown))
   local extra = H.RefreshGoal()
   if compact then panel.goal:Hide(); extra = 0 end

@@ -535,7 +535,7 @@ local function SetRowView(row, index, herbsView)
     row:SetScript("OnEnter", nil)
     row:SetScript("OnLeave", nil)
   else
-    row.background:SetColorTexture(1, 1, 1, index % 2 == 0 and 0.045 or 0.02)
+    row.background:SetColorTexture(1, 1, 1, index % 2 == 0 and 0.14 or 0.02)
     row.icon:SetSize(20, 20)
     row.cost:Show()
     row.profit:Show()

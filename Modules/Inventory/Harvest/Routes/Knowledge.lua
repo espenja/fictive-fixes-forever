@@ -1,5 +1,5 @@
 -- Active and archived sessions already contain mapped pickups. Store a separate, compact
--- herb-only record when that history goes away, never another copy of the full trail.
+-- discovery record when that history goes away, never another copy of the full trail.
 local _, addonTable = ...
 local H = addonTable.Harvest
 local R = H.Routes
@@ -51,53 +51,62 @@ function R.Sources()
   return list
 end
 
-local function Walk(log, map, callback)
-  local cast
+-- A visit may span several actions. Anchor all its mapped yields to its first
+-- known position, not the player's position on each loot message.
+function R.WalkGathered(log, map, callback, profession)
+  local visit, origin, point
   for _, e in ipairs(log.pickups) do
-    if e.node then cast = e end
-    if e.gathered then
-      local p = e.location or (e.point and log.route and log.route[e.point])
-      if p and (not map or p.map == map) then callback(e, p, log, cast or e) end
+    local kind = H.Origin(e, log)
+    if kind and (not profession or profession == "both" or profession == kind) then
+      if not visit or kind ~= origin or e.node or e.visit ~= visit.visit or not e.visit and not visit.node then
+        visit, origin, point = e, kind, nil
+      end
+      point = point or e.location or (e.point and log.route and log.route[e.point])
+      if point and (not map or point.map == map) then callback(e, point, log, visit) end
     end
   end
 end
 
-function R.EachHerb(map, selected, callback)
+function R.EachHerb(map, selected, callback, profession)
   for _, log in ipairs(R.Sources()) do
-    if not selected or selected[log] then Walk(log, map, callback) end
+    if not selected or selected[log] then R.WalkGathered(log, map, callback, profession) end
   end
 end
 
 function R.KeepKnowledge(log)
   local rows, last = {}, nil
-  Walk(log, nil, function(e, p, _, cast)
+  R.WalkGathered(log, nil, function(e, p, _, visit)
     rows[#rows + 1] = {id = e.id, name = e.name, at = e.at, count = e.count,
-      node = cast ~= last or nil, gathered = true, location = {map = p.map, x = p.x, y = p.y}}
-    last = cast
+      profession = H.Origin(e, log), visit = e.visit, action = e.action, firstAction = e.firstAction,
+      node = visit ~= last or nil, gathered = true, location = {map = p.map, x = p.x, y = p.y}}
+    last = visit
   end)
   return Store(log, rows)
 end
 
 function R.MergeKnowledge(map, rows)
-  local grids, additions = {}, {}
-  local function Include(id, point)
-    local grid = grids[id]
+  local grids, additions = {herbs = {}, mining = {}}, {}
+  local function Include(id, point, profession)
+    local grid = grids[profession][id]
     if not grid then
       grid = R.NewZone(map)
       grid.points = {}
-      grids[id] = grid
+      grids[profession][id] = grid
     end
     local index = #grid.points + 1
     grid.points[index] = point
     if R.AddStop(grid, grid.points, index) then return true end
     grid.points[index] = nil
   end
-  R.EachHerb(map, nil, function(e, point) Include(e.id, point) end)
-  local now = time()
+  R.EachHerb(map, nil, function(e, point, log) Include(e.id, point, H.Origin(e, log)) end)
+  local now, lastSite, lastKind = time()
   for _, row in ipairs(rows) do
-    if Include(row.id, row) then
-      additions[#additions + 1] = {id = row.id, name = C_Item.GetItemInfo(row.id) or ("Herb #" .. row.id),
-        count = 1, at = now, node = true, gathered = true, location = {x = row.x, y = row.y, map = map}}
+    local kind = row.profession or "herbs"
+    if Include(row.id, row, kind) then
+      local first = not row.site or row.site ~= lastSite or kind ~= lastKind
+      additions[#additions + 1] = {id = row.id, name = C_Item.GetItemInfo(row.id) or ("Item #" .. row.id),
+        profession = kind, node = first or nil, gathered = true, location = {x = row.x, y = row.y, map = map}}
+      lastSite, lastKind = row.site, kind
     end
   end
   return Store({start = now, imported = true}, additions)

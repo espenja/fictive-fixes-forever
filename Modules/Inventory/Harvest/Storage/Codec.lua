@@ -4,7 +4,7 @@ local H = addonTable.Harvest
 local S = H.Storage
 local floor, byte, char, concat = math.floor, string.byte, string.char, table.concat
 local version = 1
-local kinds = {route = 1, points = 2, spawns = 3, pickups = 4, observations = 5, sites = 6, quotes = 7, catalog = 8}
+local kinds = {route = 1, points = 2, spawns = 3, pickups = 4, observations = 5, sites = 6, quotes = 7, catalog = 8, trailSites = 9}
 local fast, deep = {level = 1}, {level = 6}
 local bytes = {}
 for i = 0, 255 do bytes[i] = char(i) end

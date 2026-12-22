@@ -1,8 +1,9 @@
--- Build a draft from selected zones, sessions, herb types and visit thresholds.
+-- Build a draft from selected sessions, observed yields and visit thresholds.
 local _, addonTable = ...
 local H = addonTable.Harvest
 local R = H.Routes
 local PAGE = 6
+local nextProfession = {both = "herbs", herbs = "mining", mining = "both"}
 local sorts = {"Name", "Value", "Frequency", "Locations"}
 local sortFields = {nil, "price", "visits", "locations"}
 local ruleFields = {"minUnit", "minNode", "top", "low"}
@@ -34,7 +35,7 @@ local function Zones(route)
       end
     end
     for _, entry in ipairs(log.pickups) do
-      local point = entry.gathered and (entry.location or (log.route and log.route[entry.point]))
+      local point = H.Origin(entry, log) and (entry.location or (log.route and log.route[entry.point]))
       if point and (not route or route.map == point.map) then Include(log, point.map) end
     end
   end
@@ -73,13 +74,15 @@ local function DrawList(list)
         end
         row.detail:SetText(date("%Y-%m-%d  %H:%M:%S", item.start) .. (item.knowledge and "  ·  Saved" or ""))
       else
-        local _, icon = H.IsHerb(item.id)
+        local _, icon = addonTable.Resources.Matches(item.id, item.profession)
         row.icon:SetTexture(icon or 134400)
         row.icon:SetDesaturated(H.settings().greyscale or false)
         row.price:SetText(item.price and H.Money(item.price) or "No price")
-        row.detail:SetText(("%d %s  ·  %d gathered  ·  %d %s  ·  %d %s"):format(
-          item.locations, item.locations == 1 and "location" or "locations", item.count,
-          item.visits, item.visits == 1 and "visit" or "visits", item.sessions, item.sessions == 1 and "session" or "sessions"))
+        local kind = item.profession == "both" and "Both" or R.ProfessionName(item.profession)
+        local samples = item.visits > 0 and ("%d gathered · %d %s · %d %s"):format(item.count,
+          item.visits, item.visits == 1 and "visit" or "visits", item.sessions, item.sessions == 1 and "session" or "sessions")
+          or "Imported sites only"
+        row.detail:SetText(("%s · %d %s · %s"):format(kind, item.locations, item.locations == 1 and "site" or "sites", samples))
       end
       local mark = checked and "[x]  " or auto and "[auto]  " or not list.selected and not list.matches and "[all]  " or "[ ]  "
       row.label:SetText(mark .. (name or "Recorded path"))
@@ -87,7 +90,7 @@ local function DrawList(list)
   end
 end
 
--- Search only changes the visible rows. It never changes the saved herb choices.
+-- Search only changes the visible rows. It never changes the saved resource choices.
 local function ShowHerbs(b)
   local list = b.herbs
   local query = b.search:GetText():lower()
@@ -149,8 +152,8 @@ local function Summary(b)
   if err then b.summary:SetText(err); return end
   local herbs, logs = 0, {}
   for _, row in ipairs(list.stats) do if not matches or matches[row.id] then herbs = herbs + 1 end end
-  local spots = R.CountStops(zone.id, selected, matches, visits, b.editing, logs)
-  b.summary:SetText(("Herbs: %d/%d   ·   Locations: %d/%d   ·   Excluded: %d   ·   Matching sessions: %d/%d"):format(
+  local spots = R.CountStops(zone.id, selected, matches, visits, b.editing, logs, b.profession)
+  b.summary:SetText(("Yields: %d/%d   ·   Locations: %d/%d   ·   Excluded: %d   ·   Matching sessions: %d/%d"):format(
     herbs, #list.stats, spots, zone.total, math.max(0, zone.total - spots), Size(logs), #zone.sessions))
 end
 
@@ -158,7 +161,9 @@ local function Changed(b, sourcesChanged)
   if b.loading or not b.zones then return end
   b.draft = nil
   if b.sessions.count ~= 1 then b.recorded = false end
-  b.mode:SetText(b.recorded and "Use herb spots" or "Use recorded path")
+  b.mode:SetText(b.recorded and "Use resource sites" or "Use recorded path")
+  b.professionButton:SetShown(not b.recorded)
+  b.professionButton:SetText(R.ProfessionName(b.profession))
   b.mode:SetShown(not b.editing)
   b.herbs:SetShown(not b.recorded)
   b.rules:SetShown(not b.recorded)
@@ -169,22 +174,22 @@ local function Changed(b, sourcesChanged)
   b.planning:SetShown(not b.recorded and b.zone ~= nil)
   if sourcesChanged then
     DrawList(b.sessions)
-    b.herbs.stats = b.zone and R.HerbStats(b.zone.id, b.sessions.selected, b.editing) or {}
+    b.herbs.stats = b.zone and R.HerbStats(b.zone.id, b.sessions.selected, b.editing, b.profession) or {}
     ShowHerbs(b)
   end
   Summary(b)
   if b.editing and not b.zone then
-    b.status:SetText("No mapped herbs remain in this zone. The saved route is unchanged.")
+    b.status:SetText("No mapped resources remain in this zone. The saved route is unchanged.")
   elseif b.editing and b.sessions.count == 0 and b.sessions.selected then
     b.status:SetText(b.sessions.locked and "No sources remain. Edit the master route first." or "Choose replacement sessions or click Use all.")
   elseif b.editing then
-    b.status:SetText("Saving rebuilds the loop from mapped herbs and replaces manual waypoints.")
+    b.status:SetText("Preview before saving. Rebuilding replaces manual waypoints. Observed yields are not guaranteed.")
   elseif not b.zone then
     b.status:SetText("No recorded sessions. Turn on Record farming routes and start a session.")
   elseif b.recorded then
     b.status:SetText("Preview or save the path you took in this zone.")
   else
-    b.status:SetText("Select rows to narrow the loop, or select one session to use its recorded path.")
+    b.status:SetText("Select observed yields to find sites, not guaranteed drops. Select one session to use its recorded path.")
   end
 end
 
@@ -203,6 +208,7 @@ local function ChooseZone(b, delta)
   sessions.locked = route and route.parentID ~= nil
   sessions.selected = route and R.SourceSet(route) or nil
   sessions.count = Size(sessions.selected)
+  b.selections = {}
   herbs.selected = nil
   if route and route.herbs then
     herbs.selected = {}
@@ -230,7 +236,7 @@ function R.CloseBuilder()
   ClearFocus(b)
   b:Hide()
   b.zones, b.zone, b.draft = nil, nil, nil
-  b.editing, b.style = nil, nil
+  b.editing, b.style, b.selections = nil, nil, nil
   b.sessions.items, b.sessions.selected = nil, nil
   b.herbs.items, b.herbs.selected, b.herbs.stats, b.herbs.matches = nil, nil, nil, nil
 end
@@ -270,12 +276,14 @@ local function Build(b, preview)
     local rule, err
     if not b.recorded then rule, err = ReadRule(b) end
     if err then b.status:SetText(err); return end
-    if herbs and not next(herbs) and not rule then b.status:SetText("Select herbs or use a rule."); return end
+    if herbs and not next(herbs) and not rule then b.status:SetText("Select resources or use a rule."); return end
     local mode, radius = b.planning:Get()
     if not b.recorded and not radius then b.status:SetText("Enter a detection range in yards."); return end
-    local draft, reason = R.Generate(b.zone.id, b.sessions.selected, herbs, visits, b.recorded, mode, radius, b.weighted, b.editing, rule)
+    local draft, reason = R.Generate(b.zone.id, b.sessions.selected, herbs, visits, b.recorded, mode, radius,
+      b.weighted, b.editing, rule, b.profession)
     if not draft then b.status:SetText(reason); return end
     b.draft = draft
+    if b.editing then preview = true end
   end
   b.draft.name = name
   if preview then
@@ -336,9 +344,9 @@ local function CreateList(b, x, sessions)
       list.selected, list.count = nil, 0
       Changed(b, true)
     end, 0)
-    H.Label(list, "GameFontHighlightSmall", "TOPLEFT", 4, -34, "Saved discoveries keep herbs, not paths.")
+    H.Label(list, "GameFontHighlightSmall", "TOPLEFT", 4, -34, "Saved discoveries keep sites, not paths.")
   else
-    H.Label(list, "GameFontNormal", "TOPLEFT", 0, -5, "Find herb")
+    H.Label(list, "GameFontNormal", "TOPLEFT", 0, -5, "Find yield")
     b.search = H.UI.Input(list, 77, 0, 197)
     b.search:SetScript("OnTextChanged", function() if not b.loading and list.stats then ShowHerbs(b) end end)
     b.sort = H.UI.Button(list, "", 0, 148, function()
@@ -402,7 +410,7 @@ local function CreateRules(b)
   frame:SetPoint("TOPLEFT", 16, -421)
   frame:SetSize(716, 52)
   H.Label(frame, "GameFontHighlightSmall", "TOPLEFT", 0, 0,
-    "Optional rules: match all filled fields. Checked herbs are always included. Plan and inventory use Harvest goals.")
+    "Match all filled fields. Checked resources are always included. Plan and inventory use Harvest goals.")
   local function Field(key, label, x, offset, width, numeric)
     H.Label(frame, "GameFontNormalSmall", "TOPLEFT", x, -28, label)
     local box = H.UI.Input(frame, x + offset, -22, width)
@@ -441,7 +449,14 @@ local function CreateBuilder()
   b.visits:SetMaxLetters(5)
   b.visits:SetScript("OnTextChanged", function() Changed(b) end)
   H.Label(b, "GameFontNormal", "TOPLEFT", 16, -84, "Route name")
-  b.name = H.UI.Input(b, 105, -78, 432)
+  b.name = H.UI.Input(b, 105, -78, 268)
+  b.professionButton = H.UI.Button(b, "", -210, 154, function()
+    b.selections[b.profession] = b.herbs.selected
+    b.profession = nextProfession[b.profession]
+    b.herbs.selected = b.selections[b.profession]
+    b.herbs.count = Size(b.herbs.selected)
+    Changed(b, true)
+  end, -78)
   b.mode = H.UI.Button(b, "", -16, 171, function()
     if not b.zone then return end
     if b.sessions.count ~= 1 or not next(b.sessions.selected).route then
@@ -454,7 +469,7 @@ local function CreateBuilder()
   b.herbs = CreateList(b, 302, false)
   b.rules = CreateRules(b)
   b.explanation = H.Label(b, "GameFontHighlight", "TOPLEFT", 322, -150,
-    "Recorded path\n\nKeep the original path in this zone. Herb and visit filters only apply to loops.")
+    "Recorded path\n\nKeep the original path in this zone. Resource and visit filters only apply to loops.")
   b.explanation:SetWidth(370)
   b.summary = Line(b, 16, -475, 716)
   b.status = H.Label(b, "GameFontNormal", "TOPLEFT", 16, -498)
@@ -477,6 +492,7 @@ function R.CreateWindow(route, style)
   if not R.builder then R.builder = CreateBuilder() end
   local b = R.builder
   b.editing, b.style = route, style
+  b.profession = R.Profession(route)
   b.zones, b.index, b.defaultName = Zones(route), 1, nil
   b.title:SetText(route and "Edit route filters" or "Create a farming route")
   b.save:SetText(route and "Save filters" or "Save route")
@@ -500,9 +516,9 @@ function R.CreateWindow(route, style)
       if missing > 0 or master.sources and Size(master.sources) ~= b.sessions.count then
         b.status:SetText("Some saved sources are missing. Review both lists before rebuilding.")
       elseif not master.sources and not master.allSources then
-        b.status:SetText("Older route: choose source sessions or use all mapped herbs in this zone.")
+        b.status:SetText("Older route: choose source sessions or use all mapped resources in this zone.")
       elseif route.recorded then
-        b.status:SetText("Saving replaces this recorded path with a loop through the selected herbs.")
+        b.status:SetText("Saving replaces this recorded path with a loop through the selected resource sites.")
       end
     end
   end

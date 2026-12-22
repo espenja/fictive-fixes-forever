@@ -149,17 +149,33 @@ No merchant or player names are saved. Refresh the panels after shopping.
 Crafting costs also consider Auctionator's vendor list. A vendor listing alone
 doesn't establish unlimited supply and won't cap inventory valuations.
 
-Herb session
-------------
+Harvest
+-------
 Open /fffharvest and click Start to record a session. Drag the tracker to move
 it. Close it with x to keep tracking in the background. Stop ends the session
 and keeps it in History. Deleting the active session ends it without saving it.
 Loot, gold rewards and dungeon visits never start a session on their own.
 
-Gathering a herb while stopped offers to start a session. Click Start to include
-those herbs, or Not now to discard the offer. It expires after 30 seconds.
-No route or player observations are recorded before you accept. Turn off
-"Ask to start when gathering a herb" in Options to use only the Start button.
+A gather that matches your view can offer to start a session. Click Start to
+include the pending yields once, or Not now to discard the offer. It expires
+after 30 seconds. Harvest doesn't record a trail or player sightings before
+you accept. Turn off "Ask to start when gathering" to start only by hand.
+
+Harvest uses the quantity in your personal loot message, including bonus
+items, even when auto-loot closes the window before the message arrives.
+A Marefoil node can give both Dreamfoil and Marefoil. A Demonsage node can
+also give Mountain Silversage. If a second loot window shows another stack
+from the same node, Harvest counts that stack without adding a visit.
+For Demonsage and Marefoil, Harvest also counts different stack sizes of
+the same paired herb in loot chat. Harvest counts equal stacks only when
+the loot window confirms more of that herb.
+Herbalism includes Death Lotus, Frilled Lichen, Stranglevine,
+Rosecap and herb seeds. Mining includes Heavy Thorium Ore, Pyrite, Bauxite
+and Pitchblende. Smelted bars don't count as mining yields.
+
+If a material is missing, type /fffharvest miss just after looting it. Chat
+shows the most recent unmatched material since reload. An ordinary creature
+drop can also appear here. The command doesn't change your session.
 
 Open Options and choose a Harvest tab: Tracker and appearance, Automatic
 pauses, Route recording and detection, Map rings, Fairy and harvest effects,
@@ -190,14 +206,23 @@ Resume are available only outside cities. Reloads and logins retain
 sessions you started, without counting offline time. An active session from
 an older version waits for you to click Resume or Stop.
 
-Click Show all at the top left to see all loot and gold. Click Show herbs to
-return to Herbs only (the default). See Options > Tracker and appearance.
-Both views show the same session and use the same clock. Switch to
-All loot + gold to see everything you picked up while the herb filter was on.
-Switch back to see only herbs from gathering casts. The filter also applies to
-history. Older sessions without gathering details keep their original view.
+Right-click the crest and choose Tracking, or right-click the top-left
+shortcut. You can also use Options > Tracker and appearance. Left-click
+Show all or Show herbs to switch directly. One session records all personal
+loot, even when your view hides it. Switching never starts a session.
 
-All loot + gold counts personal item drops, your share of coins and quest gold.
+  Herbalism (default) shows your gathered herbs and their byproducts.
+  Mining shows your mined ore, stone, gems and other vein yields.
+  Herbalism + Mining shows both professions without other loot or cash.
+  All loot includes personal drops, gathered materials, coins and quest gold.
+
+A gem from a creature is loot, not a Mining result. Harvest matches your
+successful gathering spell with personal loot from the node. If the
+source is unclear, check All loot. All views use the same active time, even
+when you gathered nothing for one profession. A two-hour run worth 120g in
+herbs and 85g in minerals shows 60g/hr, 42g 50s/hr and 102g 50s/hr combined.
+History and playback follow your view. Older sessions show only what they
+recorded. Old gathered pickups count as Herbalism, not Mining.
 Gold received shows coins and quest gold alone. Gold per hour adds the estimated
 value of your drops. It ignores spending, trades, mail and vendor payments so
 selling a drop won't count it twice. It uses vendor prices for grey items,
@@ -205,8 +230,9 @@ bind-on-pickup items and quest items. Other items use market prices or a
 vendor price if no quote is available. Items shows the breakdown. Items per
 hour replaces nodes per hour.
 
-"48 free" beside the bag icon means 48 empty slots, not space in partial stacks. Herbs
-counts regular bags and herb bags. All loot counts only regular bags. The
+"48 free" means 48 empty slots, not space in partial stacks. Gathering views
+include regular bags and compatible specialty bags, counting each bag once.
+All loot counts only regular bags. The
 label turns red at three free slots or fewer and says "Bags full" at zero.
 
 During a session the expanded tracker shows player encounters and encounters
@@ -227,29 +253,31 @@ player encounters and the 15m/hr, nodes or items per hour and bag space row
 independently. Hiding a row doesn't stop recording. Compact keeps its clock.
 Each theme button previews its colors and crest before you select it.
 Theme changes apply immediately. Try several, then click Back to return to Quick settings.
-Pick a theme or switch the session goal between Off, Session gold, Herb
-gathered and Herb Panel list. Use Farming goals to set amounts, the herb
-or the list. Switching goals keeps those choices. Click either
+Choose a session goal or turn it off. Use Farming goals to set amounts,
+the material or the list. Switching goals keeps those choices. Click either
 map button to cycle through Off, Visible when farming and Always visible.
 Choose All settings for the full Harvest options. Right-click again to close.
 
-Choose Bag herb breakdown or Shift-right-click the crest to toggle the
-Harvest debug panel. It lists carried
-herbs by item ID, with the quantity, unit quote and full value of each item.
-In the expanded herb view it opens on the prices already displayed. Left-click
-the crest to refresh. In Compact or All loot it still shows carried herbs.
+Choose Bag value breakdown or Shift-right-click the crest to inspect carried
+materials by ID. The report follows your profession view. All loot shows both
+professions in the inspector. Left-click the crest to refresh prices.
 
-In Herbs only, the tracker counts herbs from your own gathering casts.
 The last ten pickups show quantity and stack value, newest first. The bag total
-includes herbs you already owned. The hourly rate uses all herbs gathered this
+includes materials you already owned, bought or looted from creatures. It counts
+shared materials only once. The hourly rate includes all matching pickups this
 session, even if you sold them. The 15m rate uses the last 15 active minutes,
 or the session so far if shorter. Both use current market prices before fees.
 Harvest and Herb Panel include the backpack, regular bags and the equipped
 reagent bag. Harvest excludes the bank. Its debug report shows the bag IDs scanned.
 It retries items when the client finishes loading their item type. No price
 means no known value. A total marked + ? omits unpriced or unidentified items.
-Multiple drops from one gathering cast count as one node. A red warning appears
-when three or fewer slots remain in your regular bags and herb bags combined.
+Nodes count visits, actions count successful gathers with loot, and materials
+count individual items. Three casts on one vein that give five ore, one stone
+and one crystal count as one visit, three actions and seven items. Harvest uses
+the loot source when available. Without it, repeat casts must be within one
+yard and 20 seconds, without starting to move. Close deposits can look alike;
+movement, missing coordinates or a long wait can split one visit. The planner's
+15-yard grouping is separate. The bag warning turns red at three free slots.
 
 Compact mode
   Click Compact at the bottom right to hide pickup rows and the goal bar.
@@ -269,10 +297,12 @@ Dungeon runs
   the previous one. Switch to Show all for coins and non-herb drops.
 
 History and pickups
-  History compares sessions. Select one to see its best find and pickups.
-  Click Delete beside Rename, then check the name and date above the list.
+  Click a session to highlight it. Playback, Rename and Delete above the
+  list apply to that session. Double-click a row or choose Pickups to see
+  its best find and pickups. Totals and hourly rates use prices at pickup.
+  Click Delete, then check the name and date above the list.
   Click Delete again to permanently remove the session, its pickups and runs
-  from both views and all reports. Cancel keeps it. Deleting the active session
+  from all views and reports. Cancel keeps it. Deleting the active session
   also resets the tracker. Deleting a past session leaves active tracking alone.
   Pickups on the tracker shows every pickup across this character's sessions.
   Each line shows local date and time, zone, quantity and value at pickup.
@@ -282,7 +312,7 @@ History and pickups
   Zones includes travel time unless you pause. The log grows with each pickup.
 
 Session playback
-  Click History > Playback beside a session. Play or pause, drag the timeline,
+  In History, select a session and click Playback. Play or pause, drag the timeline,
   click a pickup or use Previous and Next. Click Speed to cycle through 1x,
   5x, 10x, 30x and 60x. The totals use prices at pickup and the selected
   tracker filter. Reopen playback to include new pickups from a live session.
@@ -304,9 +334,10 @@ Session playback
   Restoring it creates a saved trail, not a replay. Trashing a live recording
   stops new position samples for that session. Your pickups are still tracked.
 
-Plan an herb loop
-  Choose History > Playback > Plan herb loop. Green dots mark herbs you
-  gathered. The gold line suggests a shorter trip between them. The planner
+Plan a gathering loop
+  Choose History > Playback > Plan gathering loop. H marks herbs, M marks
+  minerals, and + marks mixed sites. A ! marks a site outside estimated
+  coverage. The gold line suggests a shorter trip between sites. The planner
   merges spots within about 15 yards, skips other loot and makes a separate
   trail for each zone. Two spots make a single leg. Three or more make a loop.
   The lines don't account for cliffs, water or other obstacles.
@@ -317,22 +348,22 @@ Plan an herb loop
 Saved routes
   Click Routes on the tracker or type /fffroutes. The library belongs to this
   character. Previously saved loops appear here automatically. Saved routes
-  survive session deletion, recording cleanup and changes to the herb filter.
+  survive session deletion, recording cleanup and changes to the tracker view.
   Search by name or zone. View previews the path without changing either map.
   Edit changes the name, color, opacity and thickness. Duplicate makes an
   independent copy with Manual visibility switched off.
 
   To make a specialized loop from an evening's route, click Duplicate. On
-  the copy choose Edit > Edit filters. Select the herbs and sessions to use,
+  the copy choose Edit > Edit filters. Select the resources and sessions to use,
   then set minimum visits, adaptive routing, planning mode and detection range.
   Preview the result and click Save filters to rebuild the copy in place.
   Cancel leaves the route unchanged. The copy starts with Manual visibility
   off. Turn it on when you're ready to follow it.
 
-  Rebuilding replaces manual waypoints or a recorded trail with a herb loop.
+  Rebuilding replaces manual waypoints or a recorded trail with a gathering loop.
   It needs at least two distinct matching spots. Harvest now keeps mapped
   discoveries when you delete a session or lose a trail to retention. Saved
-  discoveries retain herb IDs, names, locations, quantities and gathering times,
+  discoveries retain professions, item IDs, names, locations, quantities and gathering times,
   not the deleted trail, player observations or the session name. Locations
   lost before this change can't be recovered from unlabelled waypoints.
   New routes remember selected sessions. For older routes, select the evening's
@@ -346,22 +377,25 @@ Saved routes
   both maps. Cancel or Close discards unsaved moves. Editing a preview in
   Create route changes the draft only. Click Save route to keep it.
 
-  Click Create route and choose a zone. By default the planner uses all
-  recorded sessions and herbs in the zone. Click one or more rows to restrict
-  either list. Use all clears that selection. Minimum visits counts gathering
-  casts, not stack size. Select one session and click Use recorded path to
+  Click Create route and choose a zone. Choose All resources, Herbalism or
+  Mining independently of the tracker. Older routes stay Herbalism-only until
+  you change them. Pick yields or sessions to narrow the lists. A yield marks
+  where you found it: Arcane Crystal isn't a separate deposit or a guaranteed
+  drop. Minimum visits counts visits, not casts or stacks.
+  Select one session and click Use recorded path to
   keep the path you actually took instead of calculating a loop.
   Preview, then Save route. Update from history adds matching stops from all
   retained sessions in the zone, keeps earlier stops and reorders the loop.
-  It keeps the original herb and visit filters. Recorded paths do not change.
+  Review the preview before applying. It keeps the original profession,
+  resource and visit filters. Recorded paths do not change.
 
 Route families and discoveries
-  Open Routes > Tools beside a saved route. Check the source, herb selection,
+  Open Routes > Tools beside a saved route. Check the source, resource selection,
   discovery dates, point count, estimated coverage and travel time. Travel
   assumes 14 yards per second without gathering, terrain or loading delays.
 
   Use Create linked copy to share the master's source sessions. A linked copy
-  has its own herb filters, planning settings, waypoints and appearance. Change
+  has its own profession, filters, planning settings, waypoints and appearance. Change
   source sessions on the master. Duplicate still makes an independent copy.
   Deleting the master permanently makes its linked copies independent.
 
@@ -379,22 +413,22 @@ Route families and discoveries
   keeps map visibility, links and measured runs. Shared exclusions aren't
   affected by restoring one route.
 
-Selecting and excluding herbs
+Selecting and excluding resources
   In Create route or Edit filters, search by name and click Sort to cycle
-  through name, market price, frequency and location count. Each herb shows
-  its locations, quantity, gathering casts, sessions and current unit value.
-  Select All, None, Invert or high-value herbs (50 silver or more). The live
+  through name, market price, frequency and location count. Each yield shows
+  locations, quantity, visits, sessions and current unit value.
+  Select All, None, Invert or high-value materials (50 silver or more). The live
   summary counts matches before adaptive routing. Preview compares distance,
   travel time and coverage against your saved route.
 
   Optional rules intersect: set a minimum unit price or average value per
   gathering cast in silver, choose the top N by price, set a stock threshold,
   or select missing ingredients from your Harvest goal's Alchemy list. The
-  inventory scope follows Harvest goals. Check individual herbs to include
+  inventory scope follows Harvest goals. Check individual materials to include
   them even when they miss the thresholds. Rules run on rebuild, not while
   riding. Price filters skip missing quotes.
 
-  In View, right-click a herb location outside point editing. Choose a reason
+  In View, right-click a resource site outside point editing. Choose a reason
   and scope: Route, Family (master and linked copies), or Zone. Rebuilding
   ignores locations within 15 yards. Tools > Exclusions lets you cycle through
   reasons already saved for each scope and remove them. These are skipped
@@ -416,11 +450,12 @@ Quick switching and measured runs
 Sharing routes
   Choose Tools > Export and copy the selected text. On another character,
   open /fffroutes > Import, paste the text and click Preview map. Save to keep
-  the route inactive. Merging herb sites is optional. Each new imported site
-  counts as one discovery, not as the sender's yield. Repeating a merge does
-  not add the same herb twice at a location. Imports check Trash as well as
-  active routes for duplicate paths. Shares contain map geometry, planning
-  settings and herb IDs, not names, encounter records or session statistics.
+  the route inactive. Older herb shares still work. Mining and mixed shares
+  need the updated addon. Merging sites is optional. An imported site is a
+  discovery, not a measured yield. Repeating a merge doesn't add the same
+  resource twice. Imports check Trash and active routes for duplicates.
+  Shares contain map geometry, planning settings, professions and resource
+  IDs, not names, player sightings or session statistics.
 
   Trash hides a route immediately. Open Trash and click Restore to bring it
   back with its previous settings. Only Delete permanently in Trash erases a
@@ -430,7 +465,9 @@ Farming insights
   Open History > Insights or type /fffinsights. Click filters or scroll over
   them to change the selection. Times use the server clock. Click Refresh for
   a new snapshot. All retained history is the default. Use 7 or 30 days to
-  compare recent results. The main tracker and its herb filter are unchanged.
+  compare recent results. Group by profession or observed yield to compare
+  actions, visits and value. Both professions share observation time and
+  sightings. Rates use observed time, not time spent paused or offline.
 
   Harvest removes old city observations, site visits and price snapshots from
   Farming insights. It keeps outdoor data from the same sessions, pickups,
@@ -438,10 +475,10 @@ Farming insights
   Options > Data & Privacy controls outdoor recording. Recording starts with
   an active session and stops while paused, offline or inside an instance.
   Pause when doing something else: the reports count time without pickups.
-  New herb pickups retain coordinates separately from movement recordings.
+  New gathering pickups retain coordinates separately from movement recordings.
   Where possible, the tracker recovers old pickup locations from retained
   trails once. It cannot reconstruct player encounters or old observation time.
-  A pickup can also record server time, subzone, tracking state, herbalism
+  A pickup can also record server time, subzone, tracking state, profession
   skill when available, and the visible route and its revision. With several
   visible routes, the tracker does not guess which one you followed.
 
@@ -465,35 +502,37 @@ Farming insights
   game settings. Pausing, leaving outdoor tracking or disabling the option
   restores temporary settings. Nameplate setting changes wait for combat to end.
 
-  Best zones ranks historical herb yields at current market prices for
+  Best zones ranks historical yields at current market prices for
   similar server hours (one hour either side) on weekdays or weekends. Set
   Day and Server hour to override this. The current session is excluded.
   Ranking needs an hour of observations, harvests in at least two sessions
-  on two dates, 20 minutes within 30 days, and prices for all matching herbs.
+  on two dates, 20 minutes within 30 days, and prices for all matching materials.
   Confidence describes your sample, not guaranteed future earnings.
   Schedule and Competition group by zone, subzone, weekday, hour, route or
-  herb. Individual herb rates include time spent looking without a pickup.
+  yield. Individual rates include time spent looking without a pickup.
   Live compares the active zone against previous sessions. Optional alerts
   warn once per session after at least 20 minutes of slow gathering.
   Activity shows movement, dry travel, combat, deaths and gathering attempts.
-  Prices lists periodic herb quotes, not actual sales. Sites shows sampled
+  Prices lists periodic material quotes, not actual sales. Sites shows sampled
   success, time between visits and gathers, and peak nearby player counts.
 
   In Playback, open Player maps for encounters, gathering casts, factions,
   quiet gathers, competition impact and missed visits. Hover for rates.
   Impact compares gathering rates during busier and quieter observations.
   It cannot prove that other players caused a difference. Unobserved areas
-  are not treated as quiet. A pass without a gather doesn't prove the herb
+  are not treated as quiet. A pass without a gather doesn't prove the node
   was absent or reveal its respawn timer.
 
-  Use Find Herbs and set your detection range to record passes near known
+  Use Find Herbs or Find Minerals and set your range to record passes near known
   locations. In Routes > Create route, Adaptive is optional. It weighs the
   chance of gathering and estimated value per pass. After five sampled passes
   it can skip low-value stops with at most 25% success. Direct gathers without
   a sampled approach don't raise that rate. At least two stops are kept.
 
   Clear observations requires a second click. It removes Insights data for
-  this character, not pickups, existing movement recordings or saved routes.
+  this character, not learned materials, pickups, recordings or saved routes.
+  Data & Privacy > Forget learned materials clears extra item associations
+  without changing the profession saved on any pickup or removing sites.
   Deleting a session also removes its observations. Turning off a recording
   switch stops new observations of that type; it doesn't erase previous ones.
 
@@ -526,16 +565,16 @@ Harvest storage
   than deleting favorites, saved routes or Trash. The addon bundles LibDeflate
   by Haoqian He under the zlib license.
 
-Calibrate herb detection
+Calibrate gathering detection
   Open /fffroutes > Calibrate range. The tracker analyzes recorded turns on
   the way to successful gathers. It also checks new gathers while you farm.
   A turn can mean terrain or a familiar spawn, not necessarily a sighting.
-  The addon cannot read the exact moment a new herb dot appears.
+  The addon cannot read the exact moment a new resource dot appears.
 
-  For better measurements, assign Mark herb sighting in Key Bindings > AddOns
-  > Fictive Fixes Forever. Zoom out and enable Find Herbs. Press the key when
-  a new dot appears, then gather that herb within 45 seconds. The next
-  successful herb gather counts. A new mark replaces the old one. Pausing,
+  Assign Mark gathering sighting in Key Bindings > AddOns > Fictive Fixes
+  Forever. Zoom out and enable Find Herbs or Find Minerals. Press the key when
+  a new dot appears, then gather that node within 45 seconds. The next matching
+  gather counts. A new mark replaces the old one. Pausing,
   resetting or changing zones cancels it. No need to keep the window open.
   The key works without movement recording if the zone has map coordinates.
 
@@ -548,17 +587,19 @@ Calibrate herb detection
   the visible radius comes from zoom settings. Apply to new routes sets the
   default without changing saved routes.
 
-  For an existing herb route, zoom out and choose Routes > View > Use
+  For an existing gathering route, zoom out and choose Routes > View > Use
   recommended. This checks the latest measurements and minimap range. Exact
   switches to Balanced. Other modes keep their safety margin. Check coverage,
   then click Save points to keep your path with the new radius. To optimize
-  the path again from its herb locations, click Recalculate before saving.
+  the path again from its resource sites, click Recalculate before saving.
   Cancel discards the preview. Neither choice changes other routes or the
   default. Recorded paths don't have a detection radius.
 
-Herb detection and coverage
-  Use Options > Route recording and detection to set the distance at which
-  Find Herbs reveals a node. Minimap zoom is not a measurement of that range.
+Gathering detection and coverage
+  Use Options > Route recording and detection to set the shared detection
+  distance. Minimap zoom doesn't measure it. Herbalism + Mining records both
+  professions. It doesn't change your tracking spell or let you use Find Herbs
+  and Find Minerals at the same time.
 
   Under Options > Map rings, set Minimap ring and World map ring independently.
   Off hides the ring. Visible when farming shows it only during a running
@@ -571,15 +612,15 @@ Herb detection and coverage
   (solid) to 100% (invisible). Each profile remembers your choices.
   The rings scale with zoom and don't need a route. Zoom out if the boundary
   is outside the map.
-  Turn on Show facing line on minimap to aim at a herb. Turn your character
+  Turn on Show facing line on minimap to aim at a node. Turn your character
   until the line crosses its icon. The line points straight up on a rotating
   minimap. It follows the ring's visibility, color and transparency, stopping
   at the map edge if you zoom in past the ring. It never selects a target.
-  The circle is a distance guide, not a guarantee that Find Herbs will
+  The circle is a distance guide, not a guarantee that tracking will
   reveal every node inside it. It doesn't change route detection settings.
-  Try approaching a visible herb from outside tracking range. Note how far
+  Try approaching a visible node from outside tracking range. Note how far
   away it is when its icon appears. Repeat and pick a conservative distance.
-  A value of 0 keeps new routes Exact. Once you set a range, new herb routes
+  A value of 0 keeps new routes Exact. Once you set a range, new loops
   default to Balanced on maps with a known scale. Saved paths don't change.
 
   In Create route, click the mode name to cycle through the choices. Set the
@@ -624,13 +665,13 @@ Map visibility
 
 Route analysis and guidance
   In Playback, click Overlay to cycle between the route, nodes, gold, travel
-  time, gold per minute, dry stretches, a specific herb and route comparison.
+  time, gold per minute, dry stretches, a specific material and route comparison.
   Drag the timeline to a different zone to see its map. Heatmaps use a whole
   session or all retained sessions on that map. Red means higher values.
   Hover for details. Travel time includes recorded stops. Gold per minute
   uses known pickup values and time in each cell, not the whole session.
   Dry stretches turn red after 90 seconds without a pickup in your filter.
-  Click the herb name to cycle through recorded herbs. Compare draws a second
+  Click the material name to cycle through recorded yields. Compare draws a second
   route in blue. Click its name to switch routes. The stats cover both whole
   sessions, not just the displayed zone.
 
@@ -643,7 +684,7 @@ Route analysis and guidance
   trail without changing your saved route selections.
 
 Compare farms
-  In History, click Rename on a past or ongoing session. Edit the name above
+  In History, select a past or ongoing session and click Rename. Edit the name above
   the list. Press Enter or click Save. Escape or Cancel discards the change.
   Save an empty name to restore the automatic name. You can also use
   /fffharvest name East route for the current session. Reuse the same name
@@ -659,8 +700,9 @@ Compare farms
   These reports use saved prices. Click Farms again to refresh the snapshot.
 
 Farming goals
-  In Options, choose session gold, a herb and quantity, or a saved Herb Panel
-  craft list. The bar estimates the time left from your current gathering rate.
+  Choose session gold, one gathered material, resource visits, total gathered
+  materials or a saved Herb Panel craft list. Material goals exclude ordinary
+  loot, even in All loot. The bar estimates time left at your gathering rate.
   It waits for a pickup of each missing herb before estimating a whole list.
   Save craft amounts in /fffherbs, then select the list in Herb session options.
   Open Plan to see your stock, session pickups and what the missing herbs cost.
@@ -715,15 +757,16 @@ The last result remains until Refresh is clicked again (or the UI is reloaded).
 
 Bags, Bank and Combined show item counts and vendor, market and best values.
 Without a bank snapshot, Bank and Combined show -- instead of assuming zero.
-The line below the rows splits bag market value into herbs and other items.
-Compare bag herbs with Harvest's Herbs in bags, not the entire Bags row.
+Compare the bag herb, mineral or material totals with the matching Harvest
+view, not the entire Bags row. Materials counts shared items only once.
 Click Refresh here and the crest on Harvest to compare current quotes.
 Both panels scan live bags and price tradeable materials by item ID. Gear
 variants use their item links. Bound stacks don't count toward market value.
 
 Click Debug on the expanded panel to inspect the last successful Refresh.
 It opens on Bag herbs and Market. Click those buttons to cycle through
-Bag herbs, Bags, Bank and Combined, or Market, Vendor sell and Best. Switching
+Bag herbs, Bag minerals, Bag materials, Bags, Bank and Combined, or through
+Market, Vendor sell and Best. Switching
 views never changes the snapshot. Refresh updates it while Debug is open.
 
 Open both debug panels to compare item IDs, counts, unit prices and totals.
@@ -898,9 +941,11 @@ a guide to see only its ranks. Rings and trinkets show the weaker of the two
 positions. Both must be in the top four. Only BiS counts as complete.
 Progress shows equipped BiS picks from the guides. Rings and trinkets need
 both positions filled. Weapon slots follow the equipped weapon type.
-Bags uses your current inventory. Bank uses Syndicator's cached data for this
-character. Visit the bank to refresh it. Compare with equipped shows positions
-in the same guide and slot, not a predicted DPS or healing change.
+Gear cards have an orange border for equipped items and a blue border for
+items you own but aren't wearing. Bags uses your current inventory. Bank uses
+Syndicator's cached data for this character. Visit the bank to refresh it.
+Compare with equipped shows positions in the same guide and slot, not a
+predicted DPS or healing change.
 
 Click Export IDs in the header to get one comma-separated line for the
 class/spec you are browsing, including alternatives from all its guides.
@@ -915,6 +960,9 @@ Split weapon lists keep their positions from WoWTBC's combined list. Shared
 picks appear once in All guides. Rows show one primary rank. Click a row to see
 red Wowhead and blue WoWTBC rankings in How to Get It. Wowhead items
 on the same guide row share its number and keep its rank.
+For Balance, choose Wowhead, then use Slot rankings to switch to Active BiS
+for raids or Pre-Raid BiS. WoWTBC.gg keeps separate T1, Pre-Raid, and Realistic
+lists. The guides can recommend different gear for the same slot.
 For Feral DPS, choose Wowhead, then use Slot rankings to switch to Recommended
 BiS, T0.5 BiS, True BiS, or Hybrid BiS. The sets preserve Wowhead's exact picks
 for each slot, including Ring 1/2 and Trinket 1/2. All guides also includes
@@ -1187,6 +1235,7 @@ With Node.js, the local Auctionator addon, and an existing Fengari installation:
 To audit the Wowhead snapshot, save the guide's page source (HTML) and run the
 BiS test with `--guide <path-to-html>` after the Fengari path. It checks every
 ranked row, source, ID, name, faction, paired reference, and Reals price.
+The Balance audit also checks the Active BiS and Pre-Raid BiS sets.
 For WoWTBC.gg, save the published data from
 https://wowtbc.gg/page-data/warcraftforever/bis-list/balance-druid/page-data.json
 and use `--wowtbc <path-to-json>` instead. It checks Pre-Raid and Realistic

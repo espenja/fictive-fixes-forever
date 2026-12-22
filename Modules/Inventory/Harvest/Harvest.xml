@@ -1,5 +1,6 @@
 <Ui xmlns="http://www.blizzard.com/wow/ui/">
   <Script file="Core\Session.lua"/>
+  <Script file="Core\Gather.lua"/>
   <Script file="Core\AutoPause.lua"/>
   <Script file="Core\Values.lua"/>
   <Script file="UI\Tracker.lua"/>

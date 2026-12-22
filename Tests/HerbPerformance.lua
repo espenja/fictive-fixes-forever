@@ -1,5 +1,7 @@
 do
   local oldDB, oldItems = R.db, R.items
+  local oldMode, oldAll = m.mode, m.allLoot
+  m.mode, m.allLoot = 'herbs', false
   local log, started, paused, pausedAt = m.log, m.started, m.paused, m.pausedAt
   local position, yards = H.PlayerPosition, H.MapYards
   local settings = H.settings()
@@ -62,9 +64,37 @@ do
   local rows = R.performance.rows
   assert(rows[1].gold.text=='Missing prices' and rows[2].gold.text=='103.85g')
   assert(rows[2].lap.text=='00:00:04' and rows[2].dry.text=='9.6%' and rows[3].sample.text=='Not measured')
+  b.revision = 3
+  assert(R.StartRunTracking(b))
+  R.TrackPosition(0.2,0.2,17,4)
+  R.TrackPickup({elapsed=4,point=1,gathered=true,profession='herbs',node=true,firstAction=true,price=1200000,count=1})
+  local function mine(count, price, action, node)
+    R.TrackPickup({elapsed=4,point=1,gathered=true,profession='mining',node=node,firstAction=action,price=price,count=count})
+  end
+  mine(2,10000,true,true); mine(1,10000,true); mine(1,5000); mine(2,10000,true); mine(1,795000)
+  R.EndRunTracking()
+  local mixed = R.db.performance[b.id][3]
+  local mining, herbs = R.PerformanceView(mixed,'mining'), R.PerformanceView(mixed,'herbs')
+  assert(mixed.nodes == 2 and mixed.actions == 4 and mixed.count == 8 and mixed.value == 2050000)
+  assert(mining.nodes == 1 and mining.actions == 3 and mining.count == 7 and mining.value == 850000)
+  assert(herbs.seconds == mining.seconds and herbs.value == 1200000 and herbs.nodes == 1)
+  R.ShowPerformance(b)
+  R.performance.mode.scripts.OnClick()
+  assert(rows[1].sample.text:find('3 actions') and rows[1].perNode.text:find('7.00 materials/node', 1, true))
+  assert(rows[2].gold.text == '0.00g', 'Missing herb prices do not affect the Mining sample')
+  local legacy = {runs=1, seconds=60, nodes=1, value=2500, missing=0, dry=0, laps=0, lapSeconds=0}
+  assert(not R.PerformanceView(legacy, 'mining'))
+  R.db.performance[b.id][3] = legacy
+  assert(R.StartRunTracking(b))
+  R.TrackPosition(0.2,0.2,17,4)
+  mine(2,10000,true,true)
+  R.EndRunTracking()
+  assert(legacy.byProfession.mining.seconds == 4 and legacy.byProfession.herbs.seconds == 64)
+  assert(legacy.value == 22500 and not legacy.count and not legacy.byProfession.herbs.count)
   R.ForgetPerformance(b)
   assert(not R.db.performance[b.id])
   R.CloseQuickRoutes()
+  m.mode, m.allLoot = oldMode, oldAll
   R.db, R.items = oldDB, oldItems
   H.PlayerPosition, H.MapYards = position, yards
   settings.recordRoute = recording

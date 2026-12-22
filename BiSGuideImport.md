@@ -1,11 +1,10 @@
 # Importing a WoW Forever BiS guide
 
-Use this procedure when given a guide URL for another spec, such as Feral Druid
-or Retribution Paladin. The input is one or more **WoW Forever pre-raid gear**
-guides for the same class and spec. A second source is optional. Do not mix in
-raid phases, lower-level lists, enchants, or gear from another WoW client.
-The December 10 Restoration Phase 1 import is an explicit exception: keep it in
-its own browsing view instead of mixing it into a pre-raid pack's tracked items.
+Use this procedure to import one or more **WoW Forever BiS gear** guides for
+one class and spec. Import pre-raid by default. When a request includes raids,
+keep the published raid and pre-raid lists in separate views. See Balance and
+Restoration below for examples. Exclude unrelated raid phases, lower-level
+lists, enchants, and gear from other WoW clients.
 
 For an omp-assisted import, start omp in `FictiveFixesForever` (or launch it
 from `AddOns` with `omp --cwd FictiveFixesForever`), then invoke
@@ -24,8 +23,8 @@ the new guide publishes and do not invent what it doesn't.
 
 | Source | Snapshot | What was captured |
 | --- | --- | --- |
-| [Wowhead: Balance Druid BiS](https://www.wowhead.com/forever/guide/classes/druid/balance/bis-gear) | DrWonder, updated 2026-12-03, patch 1.60.1 | 78 item picks across 16 gear slots; four Undermine Reals prices. Original slot and row order, rank labels, source cells, faction variants, and paired-item references. |
-| [WoWTBC.gg: Balance Druid](https://wowtbc.gg/warcraftforever/bis-list/balance-druid/) and its [published page-data JSON](https://wowtbc.gg/page-data/warcraftforever/bis-list/balance-druid/page-data.json) | Pre-Raid and Pre-Raid Realistic | 335 placements across both lists, representing 186 distinct items. Included all expanded alternatives, item/source metadata, and the order for each placement. |
+| [Wowhead: Balance Druid BiS](https://www.wowhead.com/forever/guide/classes/druid/balance/bis-gear) | DrWonder, updated 2026-12-17, patch 1.60.1 | 105 ranked picks across 16 gear slots, 34 picks in Active BiS and Pre-Raid BiS (including faction variants), and four Undermine Reals prices. |
+| [WoWTBC.gg: Balance Druid](https://wowtbc.gg/warcraftforever/bis-list/balance-druid/) and its [published page-data JSON](https://wowtbc.gg/page-data/warcraftforever/bis-list/balance-druid/page-data.json) | Pre-Raid, Realistic, and T1 | 168 Pre-Raid, 167 Realistic, and 157 T1 placements, representing 269 distinct items. Includes expanded alternatives and the published source for each item. |
 
 Wowhead is the primary list in **All guides**. A Wowhead row has its own tier
 (`BiS`, `Great`, `Good`, or `Option`); items sharing a row share its position.
@@ -34,6 +33,13 @@ to omit epics and BoE world drops; it was imported as published, not derived by
 filtering Pre-Raid. A WoWTBC.gg number is a position in one list, not a measured
 DPS rank. Ring 1/2 and Trinket 1/2 are independent placements; a combined weapon
 list retains its original numbers even when displayed in 1H and 2H slots.
+
+The December 17 Wowhead update keeps the full sets separate from its ranked
+slot tables. T1 has no offhand list because its main pick is a two-handed staff.
+For raid routes, [Method’s loot tables](https://www.method.gg/wow-forever/all-wow-forever-phase-1-raid-loot-hyjal-summit-the-barrow-deeps-and-onyxias-lair)
+fill in several sources marked `TBC`. [Warcraft Maps](https://warcraftmaps.com/raids/hyjal-summit/the-wild-king)
+confirms that Valdrus Blackthorne and The Wild King are the same encounter.
+Destructive Bindings has no confirmed boss source.
 
 ### 1. Capture the original data
 

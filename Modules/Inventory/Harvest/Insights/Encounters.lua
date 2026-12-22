@@ -24,8 +24,6 @@ function I.EncounterTotals()
   return encounters, watched
 end
 
-local mining = {[2575] = true, [2576] = true, [3564] = true, [10248] = true}
-
 local function Secret(value)
   return issecretvalue and issecretvalue(value)
 end
@@ -129,7 +127,7 @@ local function OnEvent(_, event, unit, _, spellID)
     return
   end
   local cast = event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_SUCCEEDED"
-  if cast and (not units[unit] or Secret(spellID) or not (mining[spellID] or H.GatherSpell(spellID))) then return end
+  if cast and (not units[unit] or Secret(spellID) or not H.GatherSpell(spellID)) then return end
   local b = I.Bucket()
   if not b then return end
   local entry = Observe(b, unit, GetTime())

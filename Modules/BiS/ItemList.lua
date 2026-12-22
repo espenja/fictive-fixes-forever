@@ -8,6 +8,8 @@ local FindItems = BiS.Catalog.FindItems
 local Widgets = BiS.Widgets
 local COLOR, RANK_COLOR = Widgets.COLOR, Widgets.RANK_COLOR
 local CHECK_COLORS = {COLOR.equipped, {0.80, 0.56, 1}, {0.38, 0.76, 1}, {1, 0.72, 0.30}}
+local OWNED_BORDER_COLOR = {0.38, 0.70, 1}
+local CARD_BORDER_WIDTH = 2
 local Paint, Text, Action = Widgets.Paint, Widgets.Text, Widgets.Action
 local CreateScroll, UpdateScroll = Widgets.CreateScroll, Widgets.UpdateScroll
 local CreateSelectionButton, SetSelected = Widgets.CreateSelectionButton, Widgets.SetSelected
@@ -77,6 +79,11 @@ function Module:RefreshEquipped()
       card.equipped = link
       card.equippedLabel:SetText(owned or "")
       card.equippedLabel:SetShown(not not owned)
+      local color = link and COLOR.accent or owned and OWNED_BORDER_COLOR or COLOR.card
+      if card.borderColor ~= color then
+        card.border:SetColorTexture(unpack(color))
+        card.borderColor = color
+      end
       card = card.nextMatch
     end
   end
@@ -96,12 +103,22 @@ function Module:HighlightSelection()
   for _, card in ipairs(self.cards) do card.selected:SetShown(card.entry == selected) end
 end
 
+local function InsetCardTexture(texture)
+  texture:ClearAllPoints()
+  texture:SetPoint("TOPLEFT", CARD_BORDER_WIDTH, -CARD_BORDER_WIDTH)
+  texture:SetPoint("BOTTOMRIGHT", -CARD_BORDER_WIDTH, CARD_BORDER_WIDTH)
+end
+
 local function CreateCard(module)
   local card = CreateFrame("Button", nil, module.content)
-  Paint(card, COLOR.card)
-  Paint(card, COLOR.hover, "HIGHLIGHT")
+  card.border = Paint(card, COLOR.card)
+  card.borderColor = COLOR.card
+  local fill = card:CreateTexture(nil, "BACKGROUND", nil, 1)
+  fill:SetColorTexture(unpack(COLOR.card))
+  InsetCardTexture(fill)
+  InsetCardTexture(Paint(card, COLOR.hover, "HIGHLIGHT"))
   card.selected = Widgets.Art(card, "Fade", "BORDER")
-  card.selected:SetAllPoints()
+  InsetCardTexture(card.selected)
   card.selected:SetVertexColor(1, 0.65, 0.24, 0.26)
   card.glow = Widgets.Art(card, "Glow", "BORDER")
   card.glow:SetSize(58, 58)

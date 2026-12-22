@@ -51,7 +51,7 @@ assert(S.busy and dashboard.optimize.shown)
 run(worker)
 assert(dashboard.pageText.text=='1 / 2' and dashboard.rows[1].left.text=='Estimated saved data')
 dashboard.scripts.OnMouseWheel(dashboard,-1)
-assert(dashboard.rows[1].left.text=='Pickups and herb coordinates')
+assert(dashboard.rows[1].left.text=='Pickups and gathering coordinates')
 I.Close()
 assert(not S.db.problem,S.db.problem)
 assert(S.db.lastOptimized==stamp and not active.archive and rawget(active,'route'))
@@ -64,7 +64,7 @@ setmetatable(saved,nil);setmetatable(route,nil); S.Release()
 local reads=0
 S.Unpack=function(...) reads=reads+1; return unpackRows(...) end
 H.LoadLog(); R.Load(); H.TrimRoutes()
-m.allLoot=false
+m.mode,m.allLoot='herbs',false
 assert(H.FarmName(saved)=='Field' and S.Summary(saved).value==65*350 and S.Summary(saved).total==65)
 assert(S.Count(route,'points')==2 and S.Has(saved,'route') and reads==0)
 local filtered=H.View(saved)
@@ -75,6 +75,13 @@ assert(route.points[2].x==0.43 and not rawget(route,'points'))
 S.Unpack=unpackRows
 S.Release()
 assert(not rawget(saved,'route') and not rawget(saved,'pickups'))
+-- A broken second page must not publish or cache the first page alone.
+local block=saved.archive.pickups
+local complete=block.data
+block.data=complete:sub(1,complete:find(':'))..'!'
+assert(not pcall(function() return saved.pickups end) and S.db.problem and not rawget(saved,'pickups'))
+block.data=complete
+assert(saved.pickups[65].id==13463)
 local catalog=saved.archive.catalog
 local intact=catalog.data
 catalog.data='!'
@@ -127,5 +134,56 @@ S.ClearObservations()
 run(S.Optimize())
 assert(S.UniqueCount()==0 and not saved.pickups[1].location and saved.pickups[1].name=='Dreamfoil')
 assert(not saved.archive.catalog and route.trashed and #route.points==2)
+
+-- Load an old herb-only archive alongside a paused mixed session. Neither the
+-- ordinary gem nor a vendor-only fallback belongs in the mining market value.
+local legacy=session(1)
+legacy.filtered,legacy.allLoot,legacy.pickups[1].gathered=nil,nil,nil
+legacy.archive={pickups=archived('pickups',legacy.pickups)}
+legacy.pickups,legacy.herbSummary,legacy.herbNames=nil,{total=0,nodes=0,count=0,value=0},{}
+local mixed=session(1)
+mixed.count,mixed.value,mixed.nodes,mixed.actions=9,900,2,4
+local location=mixed.pickups[1].location
+local function yield(id,qty,price,action,first,visitStart)
+  local i=#mixed.pickups+1
+  mixed.pickups[i]={id=id,name='Material '..id,count=qty,price=price,zone='Field',at=mixed.start+i,elapsed=i,
+    gathered=true,profession='mining',visit=2,action=action,firstAction=first,node=visitStart,location=location}
+end
+yield(10620,2,10,2,true,true)
+yield(10620,1,10,3,true)
+yield(12365,1,20,3)
+mixed.pickups[4].vendorOnly=true
+yield(10620,2,10,4,true)
+yield(12363,1,240,4)
+mixed.pickups[7]={id=12363,name='Ordinary gem',count=1,price=240,zone='Field',at=mixed.start+7,elapsed=7}
+addon.db.char.herbSessions={legacy,mixed}
+H.LoadLog()
+assert(m.log==mixed and m.paused and H.View(mixed,'mining').actions==3)
+assert(S.Summary(legacy,'both').value==350 and S.Summary(legacy,'mining').count==0)
+run(S.Optimize())
+assert(not mixed.archive and mixed.pickups[5].action==4)
+table.insert(m.sessions,active)
+H.LoadLog()
+run(S.Optimize())
+assert(not S.db.problem,S.db.problem)
+setmetatable(mixed,nil); setmetatable(legacy,nil); S.Release()
+reads=0
+S.Unpack=function(...) reads=reads+1; return unpackRows(...) end
+H.LoadLog()
+local mining,both=S.Summary(mixed,'mining'),S.Summary(mixed,'both')
+assert(mining.count==7 and mining.total==5 and mining.nodes==1 and mining.actions==3 and mining.seconds==3600)
+assert(mining.value==290 and mining.missing and both.value==640 and both.count==8 and both.actions==4 and both.nodes==2)
+assert(S.Summary(mixed,'herbs').value==350 and S.Summary(mixed,'all').value==900)
+assert(not S.HerbNames(mixed,'herbs')[12363] and S.HerbNames(mixed,'mining')[12363]=='Material 12363')
+assert(S.Summary(legacy,'herbs').count==1 and S.Summary(legacy,'mining').total==0 and reads==0)
+S.Unpack=unpackRows
+local sites=S.Catalog(mixed)
+assert(#sites==2 and sites[2].profession=='mining' and sites[2].visits==1 and sites[2].ids[12363] and sites[2].ids[12365])
+assert(mixed.pickups[5].visit==2 and mixed.pickups[5].action==4 and mixed.pickups[6].price==240)
+assert(mixed.pickups[6].at==mixed.start+6 and mixed.pickups[6].location.x==location.x)
+assert(H.View(mixed,'mining').value==290 and H.View(legacy,'both').count==1)
+assert(S.HerbNames(legacy,'herbs')[13463]=='Dreamfoil' and not S.HerbNames(legacy,'mining')[13463])
+addon.db.char.herbSessions={saved,active}
+H.LoadLog()
 S.Stop()
 InCombatLockdown=combat

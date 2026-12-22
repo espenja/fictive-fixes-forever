@@ -12,7 +12,8 @@ end
 
 local function Stats(key)
   return {key = key, seconds = 0, watched = 0, encounters = 0, friendly = 0, hostile = 0,
-    repeats = 0, gatherers = 0, visible = 0, peak = 0, yield = 0, saved = 0.0, value = 0.0}
+    repeats = 0, gatherers = 0, visible = 0, peak = 0, yield = 0, saved = 0.0, value = 0.0,
+    nodes = 0, actions = 0, materials = 0}
 end
 
 local function Observe(g, b)
@@ -31,23 +32,29 @@ end
 -- Read each quote once per report, including missing quotes. Never mix today's
 -- prices and pickup prices into a single estimate.
 local function Quote(g, prices, id, count)
-  if prices[id] == nil then prices[id] = H.Price(id) end
+  if prices[id] == nil then prices[id] = H.Price(id) or false end
   if prices[id] then g.value = g.value + prices[id] * count
   else g.unpriced = true end
 end
 
 local function Gather(g, b, prices, herb)
+  g.nodes = g.nodes + b.nodes
+  g.actions = g.actions + (b.actions or b.nodes)
   local herbs = b.herbs or empty
   local count = herb and (herbs[herb] or 0) or b.nodes
   g.yield = g.yield + count
   if herb then
     if count > 0 then
+      g.materials = g.materials + count
       Quote(g, prices, herb, count)
       local saved = b.herbValues and b.herbValues[herb]
       if saved then g.saved = g.saved + saved else g.missing = true end
     end
   else
-    for id, quantity in pairs(herbs) do Quote(g, prices, id, quantity) end
+    for id, quantity in pairs(herbs) do
+      g.materials = g.materials + quantity
+      Quote(g, prices, id, quantity)
+    end
     g.saved = g.saved + b.value
     g.missing = g.missing or b.missing
   end
@@ -59,7 +66,7 @@ local function Rate(amount, seconds)
 end
 
 local function Yield(g, seconds, herb)
-  return Rate(g.yield, seconds) .. (herb and " herbs/hr" or " nodes/hr")
+  return Rate(g.yield, seconds) .. (not herb and " nodes/hr" or g.minerals and " materials/hr" or " herbs/hr")
 end
 
 local function Gold(g, seconds)
@@ -75,15 +82,24 @@ local function Encounters(g)
   return Rate(g.encounters, g.watched) .. " sightings/hr"
 end
 
-local function Competition(g)
+local function Traffic(g)
   if g.watched < minimum then return "Unknown" end
   local rate = g.encounters * 3600.0 / g.watched
   return rate < 10 and "Low" or rate < 25 and "Moderate" or "High"
 end
 
-local function Summary(rows, name, g, t, herb)
-  Row(rows, name, Gold(g, t.seconds), H.Clock(t.seconds) .. "  ·  " .. Yield(g, t.seconds, herb)
-    .. "  ·  " .. Encounters(t) .. "  ·  " .. Saved(g, t.seconds))
+local function Summary(rows, name, g, t, herb, shared)
+  local sightings = shared and "" or "  ·  " .. Encounters(t)
+  local sample = t.seconds < minimum and "Short sample: " or ""
+  Row(rows, name, Gold(g, t.seconds), sample .. H.Clock(t.seconds) .. "  ·  " .. Yield(g, t.seconds, herb)
+    .. sightings .. "  ·  " .. Saved(g, t.seconds))
+  local n = t.nodes
+  if n > 0 then
+    local current = g.unpriced and "—" or H.Money(g.value / n)
+    local saved = g.missing and "—" or H.Money(g.saved / n)
+    Row(rows, ("%d nodes  ·  %d actions  ·  %d materials"):format(n, t.actions, g.materials),
+      ("%.3f materials/node"):format(g.materials / n), "Per node: today " .. current .. "  ·  At pickup " .. saved)
+  end
 end
 
 local function PlayerRows(rows, name, g, yield)
@@ -92,7 +108,7 @@ local function PlayerRows(rows, name, g, yield)
     return
   end
   Row(rows, name, Encounters(g), ("Watched %s of %s  ·  %d sightings  ·  %s gatherers/hr  ·  %s"):format(
-    H.Clock(g.watched), H.Clock(g.seconds), g.encounters, Rate(g.gatherers, g.watched), Competition(g)))
+    H.Clock(g.watched), H.Clock(g.seconds), g.encounters, Rate(g.gatherers, g.watched), Traffic(g) .. " traffic"))
   Row(rows, ("Average visible: %.2f  ·  Peak: %d"):format(g.visible / g.watched, g.peak), yield or "",
     ("%d friendly  ·  %d hostile  ·  %d repeats  ·  %d gathering  ·  %s player-time"):format(
       g.friendly, g.hostile, g.repeats, g.gatherers, H.Clock(g.visible)))
@@ -110,6 +126,7 @@ local function GroupName(key, group)
   if group == "Hour" then return ("%02d:00–%02d:00"):format(key, (key + 1) % 24) end
   if group == "Weekday" then return days[key] end
   if group == "Herb" then return C_Item.GetItemInfo(key) or "Item " .. key end
+  if group == "Profession" then return H.modeNames[key] end
   return key
 end
 
@@ -123,29 +140,55 @@ local function Schedule(filter, players)
     end
     return groups[key]
   end
-  -- All herbs share the full search time, including buckets with no pickups.
-  -- Player sightings cannot be attributed to one herb in a mixed bucket.
-  local shared = group == "Herb" and Stats()
+  local mode = filter.mode or M.mode
+  local byYield, byProfession = group == "Herb", group == "Profession"
+  local shared = (byYield or byProfession) and Stats()
+  local function Collect(g, b, profession)
+    local metrics = I.Metrics(b, profession)
+    g.minerals = profession ~= "herbs"
+    if players and not shared then
+      g.yield = g.yield + (filter.herb and ((metrics.herbs or empty)[filter.herb] or 0) or metrics.nodes)
+    else
+      Gather(g, metrics, prices, filter.herb)
+    end
+  end
   I.Each(function(b)
-    if not I.Match(b, filter) then return end
-    if shared then
-      Observe(shared, b)
-      if filter.herb then Gather(Get(filter.herb), b, prices, filter.herb)
-      else for id in pairs(b.herbs or empty) do Gather(Get(id), b, prices, id) end end
+    if not I.Match(b, filter) or mode == "mining" and not b.byProfession then return end
+    if shared then Observe(shared, b) end
+    if byYield then
+      -- Rare yields use all observed nodes, not just the lucky finds.
+      local metrics = I.Metrics(b, mode)
+      shared.nodes = shared.nodes + metrics.nodes
+      shared.actions = shared.actions + (metrics.actions or metrics.nodes)
+      if filter.herb then Gather(Get(filter.herb), metrics, prices, filter.herb)
+      else for id in pairs(metrics.herbs or empty) do Gather(Get(id), metrics, prices, id) end end
+    elseif byProfession then
+      if mode ~= "mining" then
+        local g = Get("herbs")
+        g.seconds = g.seconds + b.seconds
+        Collect(g, b, "herbs")
+      end
+      if mode ~= "herbs" and b.byProfession then
+        local g = Get("mining")
+        g.seconds = g.seconds + b.seconds
+        Collect(g, b, "mining")
+      end
     else
       local g = Get(GroupKey(b, group))
       Observe(g, b)
-      if players then
-        g.yield = g.yield + (filter.herb and ((b.herbs or empty)[filter.herb] or 0) or b.nodes)
-      else Gather(g, b, prices, filter.herb) end
+      Collect(g, b, mode)
     end
   end)
-  if players and shared and shared.seconds > 0 then PlayerRows(rows, "All herbs share the same search time", shared) end
+  if shared and shared.seconds > 0 then
+    if players then PlayerRows(rows, "Shared observation time", shared)
+    else Row(rows, "Shared observation time", Encounters(shared), "Sightings are not specific to a profession or yield.") end
+  end
   table.sort(keys)
   for _, key in ipairs(keys) do
     local g, name = groups[key], GroupName(key, group)
+    if byYield then g.minerals = mode ~= "herbs" end
     if players and not shared then PlayerRows(rows, name, g, Yield(g, g.seconds, filter.herb))
-    else Summary(rows, name, g, shared or g, shared or filter.herb) end
+    else Summary(rows, name, g, byYield and shared or g, byYield or filter.herb, shared) end
   end
   return rows
 end
@@ -164,28 +207,32 @@ end
 local function History(filter, live, now, day, hour)
   local zones, prices, active = {}, {}, live and Stats(live.zone)
   local recent = now - 30 * 86400
+  local mode = filter.mode or M.mode
+  if active then active.minerals = mode ~= "herbs" end
   I.Each(function(b, log)
     if not filter.day and DayType(b.day) ~= DayType(day) then return end
     local delta = math.abs(hour - b.hour)
     if not filter.hour and delta > 1 and delta ~= 23 then return end
-    if not I.Match(b, filter) then return end
+    if not I.Match(b, filter) or mode == "mining" and not b.byProfession then return end
+    local metrics = I.Metrics(b, mode)
     if log == M.log then
       if active and b.zone == live.zone then
         Observe(active, b)
-        Gather(active, b, prices, filter.herb)
+        Gather(active, metrics, prices, filter.herb)
       end
       return
     end
     local g = zones[b.zone]
     if not g then
       g = Stats(b.zone)
+      g.minerals = mode ~= "herbs"
       g.logs, g.dates, g.sessions, g.days, g.recent = {}, {}, 0, 0, 0
       zones[b.zone] = g
     end
     Observe(g, b)
     if b.at >= recent then g.recent = g.recent + b.seconds end
     -- Dry time counts toward rates, but cannot turn one lucky find into a trend.
-    if Gather(g, b, prices, filter.herb) > 0 then
+    if Gather(g, metrics, prices, filter.herb) > 0 then
       if not g.logs[log] then g.logs[log], g.sessions = true, g.sessions + 1 end
       if not g.dates[b.date] then g.dates[b.date], g.days = true, g.days + 1 end
     end
@@ -221,7 +268,7 @@ local function Best(zones, filter, context)
   for rank, g in ipairs(list) do
     local label = g.rate and ("#" .. rank .. "  " .. g.key) or ("Not ranked: " .. g.key)
     Row(rows, label, Gold(g, g.seconds), Yield(g, g.seconds, filter.herb) .. "  ·  " .. Saved(g, g.seconds)
-      .. "  ·  " .. Encounters(g) .. "  ·  " .. Competition(g) .. " competition")
+      .. "  ·  " .. Encounters(g) .. "  ·  " .. Traffic(g) .. " traffic")
     Row(rows, (g.confidence or "Low") .. " confidence", g.rate and "" or g.unpriced and "Missing quotes" or "Need more data", Evidence(g))
   end
   return rows
@@ -251,7 +298,7 @@ local function Assess(active, past, zones)
     if not past.unpriced and past.value < past.saved * 0.75 then
       return "Gathering is on pace, but today's prices are lower for previous finds."
     end
-    return "Gathering is on pace. Lower value may reflect prices or the herb mix."
+    return "Gathering is on pace. Lower value may reflect prices or the mix of materials."
   end
   return high and "More sightings than usual, but gathering is on pace." or "Gathering is on pace."
 end
@@ -262,7 +309,7 @@ local function Live(rows, active, zones, filter, context)
   Row(rows, active.key, "Live comparison", context)
   Summary(rows, "Active session", active, active, filter.herb)
   local nearby = I.Nearby()
-  Row(rows, nearby and ("Visible now: " .. nearby) or "Nearby players unknown", Competition(active) .. " competition",
+  Row(rows, nearby and ("Visible now: " .. nearby) or "Nearby players unknown", Traffic(active) .. " traffic",
     "Watching players: " .. H.Clock(active.watched) .. " this session, " .. (past and H.Clock(past.watched) or "no data") .. " in other sessions.")
   if past then
     Summary(rows, "Other sessions at today's prices", past, past, filter.herb)

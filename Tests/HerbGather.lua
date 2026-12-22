@@ -1,0 +1,238 @@
+local H, m, ns, options = ...
+local db, catalog = ns.Addon.db, ns.Resources
+local oldChar, oldProfile = db.char, db.profile
+local clock, position, spells, items, auction, bags = GetTime, H.PlayerPosition, C_Spell, C_Item, Auctionator, C_Container
+local now, x, slots, source, requested, loaded = 100, 0.2, {}, nil, nil, false
+local ore, stone, crystal, herb, unknown = 10620, 12365, 12363, 13463, 900001
+local prices = {[ore]=100000, [stone]=50000, [crystal]=300000, [herb]=400000, [unknown]=1234}
+GetTime = function() return now end
+H.PlayerPosition = function() if x then return x,0.3,17 end end
+C_Spell = {GetSpellName=function(id)
+  if id == 2575 or id == 900 then return 'Bergbau' end
+  if id == 2366 or id == 901 then return 'Kräuterkunde' end
+end}
+C_Item = setmetatable({
+  GetItemInfoInstant=function(id)
+    if id == unknown and not loaded then return end
+    return id,nil,nil,nil,1,7,id == herb and 9 or 7
+  end,
+  RequestLoadItemDataByID=function(id) requested=id end,
+  GetItemInfo=function(id) if id ~= unknown or loaded then return 'Material',nil,1,nil,nil,nil,nil,nil,nil,nil,0,7 end end,
+}, {__index=items})
+Auctionator={API={v1={GetAuctionPriceByItemID=function(_,id) if id~=unknown or loaded then return prices[id] end end}}}
+C_Container={GetContainerNumSlots=function() return 0 end, GetContainerNumFreeSlots=function() return 5,0 end}
+GetNumLootItems=function() return #slots end
+GetLootSlotLink=function(i) if not slots[i].uncached then return '|Hitem:'..slots[i][1]..'|h[Material]|h' end end
+GetLootSlotInfo=function(i) return nil,nil,slots[i][2] end
+GetLootSourceInfo=function(i) return source,slots[i][2] end
+local function loot(id, n)
+  m:OnLoot(nil,'You receive loot: |Hitem:'..id..'|h[Material]|h'..(n and 'x'..n or '')..'.')
+end
+local function window(guid, rows)
+  source, slots = guid, rows
+  m:OnLootOpened('LOOT_READY')
+  m:OnLootOpened('LOOT_OPENED')
+end
+local function cast(spell, guid, rows)
+  now = now + 4
+  m:OnCast('UNIT_SPELLCAST_SUCCEEDED','player','gather',spell)
+  window(guid, rows)
+end
+local vein, other, mob = 'GameObject-0-1-2-3-175404-1', 'GameObject-0-1-2-3-175404-2', 'Creature-0-1-2-3-1-1'
+db.char,db.profile={}, {herbSession={allLoot=true}}
+m:OnEnable()
+assert(m.mode=='all' and not m.log)
+for _, id in ipairs({2575,2576,3564,10248,900}) do assert(H.GatherSpell(id)=='mining') end
+assert(H.GatherSpell(901)=='herbs' and not H.GatherSpell(2580) and not H.GatherSpell(2383))
+assert(catalog.IsHerb(249274) and catalog.IsHerb(249424) and not catalog.IsHerb(ore))
+assert(not catalog.Matches(12359,'both') and not catalog.Matches(900002,'mining',3,0))
+assert(catalog.Kind(2452,'herbs')=='herbByproduct' and catalog.Kind(crystal,'mining')=='gem')
+loot(crystal); m:OnMoney(nil,'You loot 1 Gold.')
+assert(not m.pendingHerbs and not m.log)
+H.SetMode('herbs')
+local plant = 'GameObject-0-1-2-3-176584-1'
+local function autoLoot(spell, guid, rows)
+  m:OnCast('UNIT_SPELLCAST_START','player','gather',spell)
+  now = now + 4.9
+  m:OnCast('UNIT_SPELLCAST_SUCCEEDED','player','gather',spell)
+  source, slots = guid, rows
+  m:OnLootOpened('LOOT_READY')
+  now = now + 0.14
+  m:OnLootClosed(); m:OnLootClosed()
+end
+do
+  local mare, demon, lotus, heavy, pitch = 248823, 248821, 248822, 248815, 249426
+  local plants, ores = catalog.IDs('herbs'), catalog.IDs('mining')
+  for _,id in ipairs({mare,demon,lotus,249274,249399,249424,268415,268416,268417,268418}) do
+    assert(plants[id] and not ores[id] and catalog.Matches(id,'herbs',7,7) and not catalog.Matches(id,'mining'))
+  end
+  for _,id in ipairs({2770,2771,2772,2775,2776,3858,7911,10620,11370,heavy,249391,249425,pitch,3340,4278,5833,22202,22203}) do
+    assert(ores[id] and not plants[id] and catalog.Matches(id,'mining') and not catalog.Matches(id,'herbs',7,9))
+  end
+  for _,id in ipairs({249726,251290,251291}) do assert(not catalog.Matches(id,'both')) end
+  local rare = 'GameObject-0-1-2-3-566788-1'
+  local deposit = 'GameObject-0-1-2-3-566779-2'
+  prices[mare],prices[heavy],prices[pitch]=1000,200,300
+  autoLoot(11993,rare,{{herb,2},{mare,2}}); loot(herb,2); loot(mare,2)
+  assert(m.startPrompt.shown and #m.pendingHerbs==2)
+  m:StartSession()
+  autoLoot(11993,rare,{{herb,2,uncached=true},{mare,1,uncached=true}}); loot(herb,6); loot(mare,3)
+  assert(m.counts[mare]==5)
+  assert(m.quantity==13 and m.value==3205000 and m.session.nodes==2 and m.session.actions==2)
+  assert(m.counts[herb]==8 and m.history[1].id==mare and m.panel.rows[1].amount.text=='+3')
+  autoLoot(11993,'GameObject-0-1-2-3-566786-1',{{demon,1},{13465,2},{lotus,1}})
+  loot(lotus); loot(demon); loot(13465,2)
+  assert(m.quantity==17 and m.session.nodes==3 and m.gatheredCounts[lotus]==1)
+  autoLoot(10248,deposit,{{heavy,2},{pitch,1,uncached=true}}); loot(pitch); loot(heavy,4)
+  H.SetMode('mining')
+  assert(m.quantity==5 and m.value==1100 and m.session.nodes==1 and m.counts[heavy]==4)
+  autoLoot(10248,rare,{{heavy,1}}); loot(heavy)
+  autoLoot(11993,mob,{{mare,1}}); loot(mare)
+  H.SetMode('both'); assert(m.quantity==22 and m.session.nodes==4 and m.counts[mare]==5)
+  H.SetMode('all'); assert(m.quantity==24)
+  H.SetMode('herbs'); assert(m.quantity==17 and m.counts[mare]==5)
+  m:Reset()
+end
+do
+  local sage, silver, demon = 'GameObject-0-1-2-3-566786-1', 13465, 248821
+  prices[silver],prices[demon]=445,10000
+  m:StartSession()
+  autoLoot(11993,sage,{{silver,3}}); loot(silver,3); loot(demon,2)
+  m:OnCast('UNIT_SPELLCAST_SUCCEEDED','player','gather',11993)
+  source,slots=sage,{{demon,1}}
+  m:OnLootOpened('LOOT_READY'); m:OnLootOpened('LOOT_READY')
+  m:OnLootClosed(); m:OnLootClosed(); loot(silver,5); loot(demon)
+  assert(m.session.nodes==2 and m.session.actions==2 and m.quantity==11 and m.value==33560)
+  assert(m.history[1].id==demon and m.history[2].count==5 and m.history[3].count==2 and m.history[4].count==3)
+  loot(demon); assert(m.quantity==11)
+  ns.Addon.fffharvest('miss'); assert(ns.Addon.lastMessage:find('248821 x1: slot already consumed',1,true))
+  autoLoot(11993,plant,{{silver,3}}); loot(silver,3); loot(demon)
+  autoLoot(11993,mob,{{demon,2}}); loot(demon,2)
+  ns.Addon.fffharvest('miss'); assert(ns.Addon.lastMessage:find('invalid or mixed loot source',1,true))
+  H.SetMode('all'); assert(m.quantity==18)
+  H.SetMode('herbs'); assert(m.quantity==14 and m.counts[demon]==3 and m.counts[silver]==11)
+  autoLoot(11993,'GameObject-0-1-2-3-566788-1',{{herb,3}}); loot(248823,2); loot(herb,3)
+  assert(m.quantity==19 and m.counts[248823]==2 and m.session.nodes==4)
+  m:Reset()
+  m:StartSession()
+  autoLoot(11993,sage,{{demon,1},{silver,3}}); loot(demon); loot(silver,3)
+  window(sage,{{demon,3}}); m:OnLootClosed(); loot(demon,3)
+  assert(m.quantity==7 and m.counts[demon]==4 and m.counts[silver]==3 and m.value==41335)
+  assert(m.session.nodes==1 and m.session.actions==1 and m.history[1].count==3 and m.history[1].id==demon)
+  loot(demon,3); loot(silver,3)
+  assert(m.quantity==7, 'A second window must not reset consumed slots or paired yields')
+  window('GameObject-0-1-2-3-566786-2',{{demon,3}}); loot(demon,3)
+  assert(m.quantity==7, 'A different plant of the same type needs its own cast')
+  autoLoot(11993,sage,{{demon,1}}); loot(demon); now=now+1.1
+  window(sage,{{demon,3}}); loot(demon,3)
+  assert(m.quantity==8, 'A late window cannot revive a closed gather')
+  m:Reset()
+  m:StartSession()
+  autoLoot(11993,sage,{{demon,5},{silver,3}}); loot(demon,5); loot(silver,3); loot(silver,2)
+  assert(m.quantity==10 and m.counts[demon]==5 and m.counts[silver]==5 and m.value==52225)
+  assert(m.session.nodes==1 and m.session.actions==1 and m.history[1].id==silver and m.history[1].count==2)
+  loot(silver,3); loot(silver,2); loot(demon,5)
+  assert(m.quantity==10, 'Repeated stack sizes need another slot')
+  autoLoot(11993,sage,{{silver,3}}); loot(demon); loot(silver,3); loot(demon,3)
+  assert(m.quantity==17 and m.counts[demon]==9 and m.counts[silver]==8 and m.session.nodes==2)
+  autoLoot(11993,sage,{{silver,4}}); loot(silver,2); loot(silver,2); loot(silver,2)
+  assert(m.quantity==21 and m.counts[silver]==12, 'Explicit quantity allows two equal stacks, not three')
+  m:Reset()
+end
+-- Forever closes twice without LOOT_OPENED. Chat can award more than the source count.
+local silver, ice, vine = 13465, 13467, 249274
+prices[silver], prices[ice], prices[vine] = 500, 1022, 253
+autoLoot(11993,plant,{{silver,2}}); loot(silver,4)
+assert(m.pendingHerbs and m.pendingHerbs[1].count==4 and m.startPrompt.shown and not m.log)
+m:StartSession()
+assert(m.quantity==4 and m.value==2000 and m.session.nodes==1)
+m:Reset(); m:StartSession()
+m:OnCast('UNIT_SPELLCAST_FAILED','player','combat',9835)
+autoLoot(11993,plant,{{ice,2},{vine,1}})
+now=now+0.01
+loot(vine); loot(ice,5)
+for _,mode in ipairs({'herbs','all','herbs','both','herbs'}) do
+  H.SetMode(mode)
+  assert(m.quantity==6 and m.value==5363 and m.session.nodes==1 and m.session.actions==1)
+  assert(m.history[1].id==ice and m.history[2].id==vine and #m.history==2)
+  assert(m.panel.rows[1].amount.text=='+5' and m.panel.rows[2].amount.text=='+1' and not m.panel.empty.shown)
+end
+loot(ice); loot(herb)
+assert(m.quantity==6 and m.log.count==8, 'Consumed and unrelated IDs must remain ordinary loot')
+autoLoot(11993,plant,{{ice,2}})
+now=now+0.8; m:OnLootClosed(); now=now+0.3; loot(ice,5)
+assert(m.quantity==6, 'Another close must not extend the deadline')
+autoLoot(11993,plant,{{ice,2}}); window(mob,{{ice,2}}); loot(ice,2); m:OnLootClosed()
+assert(m.quantity==6, 'A new loot window ends the previous gather')
+m:Reset()
+cast(2575,vein,{{ore,1}}); loot(ore); m:OnLootClosed()
+assert(not m.pendingHerbs and not m.log)
+H.SetMode('mining')
+autoLoot(2575,vein,{{ore,1},{stone,1}}); loot(ore,2); loot(stone)
+assert(#m.pendingHerbs==2 and not m.log)
+m:StartSession()
+assert(m.quantity==3 and m.session.nodes==1 and m.session.actions==1)
+for _,e in ipairs(m.log.pickups) do assert(not e.point and not e.location and not e.serverAt) end
+m:Reset(); H.SetMode('herbs'); m:StartSession()
+local start=now
+cast(2575,vein,{{ore,2}}); loot(ore); loot(ore); m:OnLootClosed()
+cast(2576,vein,{{ore,1},{stone,1}}); loot(ore); m:OnLootClosed(); loot(stone)
+cast(3564,vein,{{ore,2},{crystal,1}}); loot(ore,2); loot(crystal); m:OnLootClosed()
+assert(m.quantity==0 and m.log.nodes==1 and m.log.actions==3 and m.log.count==7)
+assert(m.log.pickups[1].visit==m.log.pickups[6].visit and m.log.pickups[5].action==m.log.pickups[6].action)
+cast(2366,'GameObject-0-1-2-3-176584-1',{{herb,3}}); loot(herb,3); m:OnLootClosed()
+window(mob,{{crystal,1}}); loot(crystal); m:OnLootClosed()
+m:OnQuest(nil,99,0,10000); m:OnMoney(nil,'You loot 1 Gold.')
+now=start+7200; m:Pause(); now=now+7200
+local function views()
+  for _, row in ipairs({{'herbs',3,1,1,1200000},{'mining',7,1,3,850000},{'both',10,2,4,2050000},{'all',11,2,4,2370000}}) do
+    H.SetMode(row[1])
+    assert(m.paused and m:Seconds()==7200 and m.quantity==row[2] and m.session.nodes==row[3] and m.session.actions==row[4])
+    assert(m.session.value==row[5] and m.value==row[5] and m.panel.rate.text==H.Rate(row[5],7200):gsub('|c%x%x%x%x%x%x%x%x',''):gsub('|r',''))
+    assert(not next(m.rollingCounts) and m.recentCash==0)
+    if m.mode=='mining' then assert(m.counts[ore]==5 and m.counts[stone]==1 and m.counts[crystal]==1 and #m.history==6) end
+  end
+end
+views()
+db.profile={herbSession={allLoot=false}}; m:ProfileChanged(); assert(m.mode=='herbs' and m.quantity==3)
+db.profile={herbSession={allLoot=true,mode='mining'}}; m:ProfileChanged(); assert(m.mode=='mining' and m.quantity==7)
+m:OnDisable(); now=now+300; m:OnEnable(); views(); m:Pause()
+H.SetMode('mining')
+cast(10248,vein,{{ore,1}}); loot(ore); m:OnLootClosed()
+cast(10248,other,{{ore,1}}); loot(ore); m:OnLootClosed()
+H.GatherMoved(); cast(10248,other,{{ore,1}}); loot(ore); m:OnLootClosed()
+assert(m.session.nodes==4,'Distinct adjacent deposits and returning to the same vein count separately')
+cast(10248,nil,{{ore,1}}); loot(ore); m:OnLootClosed()
+x=0.201; cast(10248,nil,{{ore,1}}); loot(ore); m:OnLootClosed()
+cast(10248,nil,{{ore,1}}); loot(ore); m:OnLootClosed()
+assert(m.session.nodes==5,'Use one yard, not the route clustering radius, when no source ID is available')
+x=nil; cast(10248,nil,{{ore,1}}); loot(ore); m:OnLootClosed()
+assert(m.session.nodes==6 and not m.history[1].point and not m.history[1].location)
+local before=m.quantity
+for _, event in ipairs({'UNIT_SPELLCAST_FAILED','UNIT_SPELLCAST_INTERRUPTED'}) do
+  m:OnCast('UNIT_SPELLCAST_START','player','failed',2575)
+  m:OnCast(event,'player','failed',2575); window(vein,{{ore,1}}); loot(ore); m:OnLootClosed()
+end
+cast(2575,mob,{{crystal,1},{unknown,1}}); loot(crystal); loot(unknown); m:OnLootClosed()
+cast(2575,vein,{{ore,1}}); m:OnLootClosed(); now=now+5; loot(ore)
+cast(2575,vein,{{ore,1}}); m:Pause(); m:Pause(); loot(ore)
+cast(2575,vein,{{ore,1}}); m:OnWorld(); loot(ore)
+assert(m.quantity==before and not db.char.harvestResources)
+m:OnCast('UNIT_SPELLCAST_START','player','early',2575)
+window(vein,{{ore,1},{unknown,2}}); loot(ore)
+assert(m.quantity==before)
+m:OnCast('UNIT_SPELLCAST_SUCCEEDED','player','early',2575); loot(unknown,2); m:OnLootClosed()
+assert(m.quantity==before+3 and requested==unknown and m.missing)
+loaded=true; m:OnItemInfo(nil,unknown,true)
+assert(catalog.Matches(unknown,'mining') and not m.missing and not m.history[1].price)
+local log=m.log
+options.forgetResources.func()
+assert(not catalog.Matches(unknown,'mining') and m.log==log and H.View(log,'mining').count==before+3)
+local old = {pickups={{id=crystal,count=1,zone='Field'},{id=herb,count=2,zone='Field',gathered=true,node=true}},
+  zones={Field={seconds=90}},seconds=90,allLoot=true,filtered=true}
+assert(H.View(old,'mining').count==0 and H.View(old,'both').count==2)
+m:Reset(); H.SetMode('both'); assert(not m.started and not m.log)
+m:OnDisable()
+db.char,db.profile=oldChar,oldProfile
+GetTime,H.PlayerPosition,C_Spell,C_Item,Auctionator,C_Container=clock,position,spells,items,auction,bags
+GetNumLootItems,GetLootSlotLink,GetLootSlotInfo,GetLootSourceInfo=nil,nil,nil,nil

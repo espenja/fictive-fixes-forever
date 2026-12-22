@@ -1,34 +1,42 @@
--- Measure visits to known herb sites, including passes without a successful gather.
+-- Measure passes near known gathering sites, including passes without a gather.
 local _, addonTable = ...
 local H = addonTable.Harvest
 local M, I = H.module, H.Insights
 local floor, max, min = math.floor, math.max, math.min
 local zones, active = {}, {}
-local cell, merge = 100, 15
+local lastVisit, lastPass, lastSite
+local cell = 100
 
 local function DistanceSquared(zone, site, x, y)
   local dx, dy = (site.x - x) * zone.width, (site.y - y) * zone.height
   return dx * dx + dy * dy
 end
 
--- Use the same 15-yard clusters as generated routes, but larger grid cells
--- so each tracking sample only needs to search a few neighboring cells.
-local function Site(zone, p, id)
+local function Remember(site, id)
+  if site.id == id then return end
+  if not site.ids then site.ids = {[site.id] = true} end
+  site.ids[id] = true
+end
+
+local function Site(zone, p, id, profession)
+  -- Preserve historical herb clusters. Keep nearby veins apart even when
+  -- a route would combine them into one waypoint.
+  local merge = profession == "mining" and 1 or 15
   local col, row = floor(p.x * zone.width / cell), floor(p.y * zone.height / cell)
   local key = row * zone.stride + col
   for y = key - zone.stride, key + zone.stride, zone.stride do
     for x = y - 1, y + 1 do
       local site = zone.cells[x]
       while site do
-        if DistanceSquared(zone, site, p.x, p.y) <= merge * merge then
-          site.id = id
+        if site.profession == profession and DistanceSquared(zone, site, p.x, p.y) <= merge * merge then
+          Remember(site, id)
           return site
         end
         site = site.next
       end
     end
   end
-  local site = {x = p.x, y = p.y, map = p.map, id = id, next = zone.cells[key]}
+  local site = {x = p.x, y = p.y, map = p.map, id = id, profession = profession, next = zone.cells[key]}
   zone.cells[key] = site
   return site
 end
@@ -42,7 +50,10 @@ local function Zone(map)
   zones[map] = zone
   for _, log in ipairs(M.sessions) do
     for _, p in ipairs(H.Storage.Catalog(log)) do
-      if p.map == map then Site(zone, p, p.id) end
+      if p.map == map then
+        local site = Site(zone, p, p.id, p.profession or "herbs")
+        if p.ids then for id in pairs(p.ids) do Remember(site, id) end end
+      end
     end
   end
   return zone
@@ -51,7 +62,7 @@ end
 local function Observe(site, b, nearby)
   local pass = active[site]
   if not pass then
-    pass = {x = site.x, y = site.y, map = site.map, id = site.id,
+    pass = {x = site.x, y = site.y, map = site.map, id = site.id, profession = site.profession,
       at = I.Server(), zone = b.zone, sub = b.sub, day = b.day, hour = b.hour, route = b.route}
     active[site], site.bucket, site.log = pass, b, M.log
   end
@@ -63,8 +74,11 @@ local function Save(site, pass)
   local log, b = site.log, site.bucket
   if not log.sites then log.sites = {} end
   log.sites[#log.sites + 1] = pass
-  b.visits = (b.visits or 0) + 1
-  if not pass.hit then b.misses = (b.misses or 0) + 1 end
+  I.AddMetric(b, site.profession, "visits")
+  if not pass.hit then
+    if site.ids then for id in pairs(site.ids) do Remember(pass, id) end end
+    I.AddMetric(b, site.profession, "misses")
+  end
 end
 
 local function Leave(site, pass)
@@ -72,11 +86,13 @@ local function Leave(site, pass)
   active[site], site.log, site.bucket = nil, nil, nil
 end
 
-function I.EndVisits()
+function I.EndVisits(stopping)
   for site, pass in pairs(active) do Leave(site, pass) end
+  if stopping then lastVisit, lastPass, lastSite = nil, nil, nil end
 end
 
 function I.ResetSites()
+  lastVisit, lastPass, lastSite = nil, nil, nil
   wipe(active)
   wipe(zones)
 end
@@ -95,7 +111,8 @@ function I.VisitSample(b, x, y, map, tracking, nearby)
   -- don't turn a single pass into several missed visits.
   local leave = (range + 5) ^ 2
   for site, pass in pairs(active) do
-    if site.map ~= map or DistanceSquared(zone, site, x, y) > leave then Leave(site, pass) end
+    if site.map ~= map or (tracking ~= "both" and tracking ~= site.profession)
+        or DistanceSquared(zone, site, x, y) > leave then Leave(site, pass) end
   end
   local px, py = x * zone.width, y * zone.height
   local left = max(0, floor((px - range) / cell))
@@ -105,7 +122,9 @@ function I.VisitSample(b, x, y, map, tracking, nearby)
     for col = left, right do
       local site = zone.cells[offset + col]
       while site do
-        if DistanceSquared(zone, site, x, y) <= range * range then Observe(site, b, nearby) end
+        if (tracking == "both" or tracking == site.profession) and DistanceSquared(zone, site, x, y) <= range * range then
+          Observe(site, b, nearby)
+        end
         site = site.next
       end
     end
@@ -113,17 +132,28 @@ function I.VisitSample(b, x, y, map, tracking, nearby)
 end
 
 function I.VisitPickup(b, e, nearby)
-  local p = e.node and e.gathered and e.location
-  if not p or not b or not I.Enabled("positions") then return end
-  -- Keep an existing index current even if visit logging is switched off.
-  if not I.Enabled("visits") then
-    if zones[p.map] then Site(zones[p.map], p, e.id) end
+  if not e.node then
+    if e.visit and e.visit == lastVisit then
+      if lastSite then Remember(lastSite, e.id) end
+      if lastPass then Remember(lastPass, e.id) end
+    end
     return
   end
-  local site = Site(Zone(p.map), p, e.id)
+  lastVisit, lastPass, lastSite = e.visit, nil, nil
+  local p = e.gathered and e.location
+  if not p or not b or not I.Enabled("positions") then return end
+  local visits = I.Enabled("visits")
+  local zone = visits and Zone(p.map) or zones[p.map]
+  if not zone then return end
+  local site = Site(zone, p, e.id, H.Origin(e, M.log))
+  lastSite = site
+  if not visits then return end
+  -- Two confirmed visits can share one estimated site. Only the first
+  -- can use the sampled approach as evidence for the success rate.
+  if active[site] and active[site].hit then Leave(site, active[site]) end
   local direct = not active[site]
   local pass = Observe(site, b, nearby)
-  if pass.hit then return end
+  lastPass = pass
   -- A pickup proves a gather even without tracking, but adding such pickups
   -- to the sampled success rate would bias it toward successful visits.
   if direct then pass.direct = true end
@@ -139,7 +169,7 @@ local function Interval(seconds)
 end
 
 function I.SiteKey(pass)
-  return ("%d:%.6f:%.6f"):format(pass.map, pass.x, pass.y)
+  return ("%s:%d:%.6f:%.6f"):format(pass.profession or "herbs", pass.map, pass.x, pass.y)
 end
 
 function I.SampledVisits(pass)
@@ -170,11 +200,14 @@ end
 
 function I.SiteRows(filter)
   local rows, groups = {}, {}
+  local mode = filter.mode or M.mode
   for _, log in ipairs(M.sessions) do
     local sites = log.sites
     if sites then
       for _, pass in ipairs(sites) do
-        if (not filter.herb or pass.id == filter.herb) and I.Match(pass, filter) then
+        local profession = pass.profession or "herbs"
+        if (mode == "both" or mode == "all" or mode == profession)
+            and (not filter.herb or pass.id == filter.herb or pass.ids and pass.ids[filter.herb]) and I.Match(pass, filter) then
           local key = I.SiteKey(pass)
           local s = groups[key]
           if not s then
@@ -190,7 +223,8 @@ function I.SiteRows(filter)
   local now = I.Server()
   for _, s in pairs(groups) do
     local p = s.pass
-    local name = C_Item.GetItemInfo(p.id) or ("Item " .. p.id)
+    local id = filter.herb or p.id
+    local name = C_Item.GetItemInfo(id) or ("Item " .. id)
     local rate = s.sampled > 0 and ("%d/%d sampled (%.0f%%)"):format(s.successes, s.sampled,
       100 * s.successes / s.sampled) or "No sampled passes"
     local revisit = s.visits > 1 and Interval((s.last - s.first) / (s.visits - 1)) or "—"
@@ -198,7 +232,7 @@ function I.SiteRows(filter)
       Interval((s.lastHit - s.firstHit) / (s.gathers - 1)), (s.lastVisit - s.firstVisit) / (s.gathers - 1)) or "—"
     local last = now and s.lastHit and Interval(max(0, now - s.lastHit)) .. " ago" or "—"
     rows[#rows + 1] = {
-      left = ("%s %.1f, %.1f · %s"):format(p.zone, p.x * 100, p.y * 100, name), right = rate,
+      left = ("%s %.1f, %.1f · %s · %s"):format(p.zone, p.x * 100, p.y * 100, H.modeNames[p.profession or "herbs"], name), right = rate,
       detail = ("%d gathers · Last %s · Avg return %s · Between gathers %s · Peak players %s"):format(
         s.gathers, last, revisit, repeatHit, s.peak or "—")}
   end

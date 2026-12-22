@@ -260,7 +260,7 @@ options.showHerbFacing = {
 }
 options.herbRangeRadius = {
   type = "range", name = "Ring radius (yards)", order = 4.61, min = 1, max = 300, step = 1,
-  desc = "Both maps use this radius. Default: 185 yards. Zoom out if the circle extends beyond the minimap.",
+  desc = "Both professions share this radius on both maps. Default: 185 yards. Harvest does not switch Find Herbs or Find Minerals.",
   get = Radius,
   set = function(_, value)
     H.settings().herbRangeRadius = value
@@ -305,6 +305,7 @@ end
 local function Clear()
   last.x = nil
   Trim(0)
+  if layer then H.TrimMapSites(layer.sites, 0) end
 end
 
 -- The map controller clears this cache when the active routes or their styles change.
@@ -332,10 +333,13 @@ function R.DrawMini(routes, x, y, map)
   if not layer then
     layer = CreateFrame("Frame", nil, Minimap)
     layer:SetAllPoints(Minimap)
+    layer.sites = {used = 0}
   end
   local sx, sy = width / radius, height / radius
   local c, s = math.cos(facing), math.sin(facing)
-  local count = 0
+  local count, sites = 0, 0
+  -- Keep the entire label inside the mask, including the corners of the glyph.
+  local margin = 1 - (square and 16 or 22) / size
   for _, route in ipairs(routes) do
     local points, color = route.points, route.color
     local edge = 1 - (route.thickness + 2) / size
@@ -354,7 +358,19 @@ function R.DrawMini(routes, x, y, map)
       end
       prevX, prevY = px, py
     end
+    local locations = route.spawns or route.trailSites
+    if locations and margin > 0 then
+      for _, p in ipairs(locations) do
+        local dx, dy = (p.x - x) * sx, (p.y - y) * sy
+        local px, py = dx * c - dy * s, dx * s + dy * c
+        if math.abs(px) <= margin and math.abs(py) <= margin and (square or px * px + py * py <= margin * margin) then
+          sites = sites + 1
+          H.MapSite(layer, layer.sites, sites, (1 + px) / 2, (1 + py) / 2, p.profession, route.opacity)
+        end
+      end
+    end
   end
+  H.TrimMapSites(layer.sites, sites)
   Trim(count)
   return true
 end

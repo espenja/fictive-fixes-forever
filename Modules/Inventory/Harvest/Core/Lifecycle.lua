@@ -6,17 +6,21 @@ local profileEvents = {"OnProfileChanged", "OnProfileCopied", "OnProfileReset"}
 local castEvents = {"UNIT_SPELLCAST_START", "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_INTERRUPTED"}
 
 local function OpenTracker(input)
+  if input:match("^%s*miss%s*$") then return H.ShowGatherMiss() end
   local name = input:match("^name%s+(.+)$")
   if name and Module.log then H.RenameSession(Module.log, name) end
   Module:Open()
 end
 
 local function LeaveWorld()
+  H.ClearGather()
+  H.DismissStart()
   H.Insights.Stop()
   H.StopRoute(true)
 end
 
 local function Logout()
+  H.ClearGather()
   H.Insights.Stop()
   H.StopRoute()
   H.SaveLog()
@@ -40,16 +44,17 @@ function Module:ReceiveEvent()
 end
 
 local function RegisterEvents(self)
-  for _, event in ipairs(castEvents) do self:RegisterEvent(event, H.Insights.Cast) end
+  for _, event in ipairs(castEvents) do self:RegisterEvent(event, "OnCast") end
   self:RegisterEvent("PLAYER_DEAD", H.Insights.Death)
   self:RegisterEvent("PLAYER_FLAGS_CHANGED", "CheckPause")
   self:RegisterEvent("PLAYER_UPDATE_RESTING", "CheckPause")
   self:RegisterEvent("PLAYER_CONTROL_LOST", "CheckPause")
   self:RegisterEvent("PLAYER_CONTROL_GAINED", "CheckPause")
-  self:RegisterEvent("PLAYER_STARTED_MOVING", H.Activity)
+  self:RegisterEvent("PLAYER_STARTED_MOVING", H.GatherMoved)
   self:RegisterEvent("PLAYER_REGEN_DISABLED", H.Activity)
   self:RegisterEvent("PLAYER_REGEN_ENABLED", H.Activity)
   self:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", "OnCast")
+  self:RegisterEvent("LOOT_READY", "OnLootOpened")
   self:RegisterEvent("LOOT_OPENED", "OnLootOpened")
   self:RegisterEvent("LOOT_CLOSED", "OnLootClosed")
   self:RegisterEvent("CHAT_MSG_LOOT", "OnLoot")
@@ -68,13 +73,13 @@ local function RegisterEvents(self)
 end
 
 function Module:OnEnable()
+  self.mode = H.Mode()
+  self.allLoot = self.mode == "all"
   H.LoadLog()
   H.Routes.Load()
   if not self.panel then self:CreatePanel() end
   self.patterns, self.notices = H.LootPatterns(), self.notices or {}
-  self.herbalism = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(2366)
-  self.allLoot = H.settings().allLoot or false
-  self.gathering, self.untilTime = false, 0
+  H.InitGather()
   H.ResetGoal()
   H.Filter()
   self:ProfileChanged()

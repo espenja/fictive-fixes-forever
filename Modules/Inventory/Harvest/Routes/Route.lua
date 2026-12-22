@@ -65,7 +65,7 @@ function H.DropRoute(log)
   local pickups, trail = log.pickups, log.route
   log.route, log.favorite = nil, nil
   for _, entry in ipairs(pickups) do
-    local p = entry.gathered and not entry.location and trail[entry.point]
+    local p = H.Origin(entry, log) and not entry.location and trail[entry.point]
     if p then entry.location = {map = p.map, x = p.x, y = p.y} end
     entry.point = nil
   end

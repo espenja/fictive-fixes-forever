@@ -2,6 +2,8 @@ local H,I,R,m,addon,options=...
 local S = H.Storage
 do
   local sessions, current, price, server = m.sessions, m.log, H.Price, I.Server
+  local mode, allLoot = m.mode, m.allLoot
+  m.mode, m.allLoot = 'herbs', false
   local now, day, id = 1800000000, 86400, 13463
   local days = {activity = 30, encounters = 30, sites = 90, prices = 90}
   local forever = {activity = 0, encounters = 0, sites = 0, prices = 0}
@@ -109,5 +111,33 @@ do
   assert(S.Rollup(log, now, days) and not S.Rollup(log, now, days))
   assert(all.detail == I.SiteRows({})[1].detail and selected.detail == I.SiteRows({route = 'A'})[1].detail)
   assert(I.SiteRows({route = 'B'})[1].right == '0/1 sampled (0%)')
+  -- Share exposure time and encounters, not yields or pickup prices.
+  log.observations = {}
+  local herb, vein, extra = Bucket(old, 60, 1), Bucket(old + 60, 60, 1), Bucket(old + 120, 60, 0)
+  herb.actions, herb.encounters = 1, 2
+  herb.byProfession = {herbs={nodes=1, actions=1, value=100, herbs={[id]=2}, herbValues={[id]=100}}}
+  vein.actions, vein.encounters = 2, 1
+  vein.byProfession = {mining={nodes=1, actions=2, attempts=2, value=100, herbs={[10620]=3}, herbValues={[10620]=100}}}
+  extra.actions, extra.missing = 1, true
+  extra.byProfession = {mining={actions=1, attempts=2, failed=1, herbs={[10620]=2}, herbValues={[10620]=false}, missing=true}}
+  local legacy = Bucket(old + 180, 60, 3)
+  local a, b, c, d = Pass(1), Pass(2), Pass(3), Pass(4)
+  for _, pass in ipairs({a,b,c}) do pass.profession, pass.ids = 'mining', {[id]=true, [12363]=true} end
+  c.ids[12363] = nil
+  d.ids = {[id]=true}
+  log.sites = {a,b,c,d}
+  local q1, q2 = Quote(1,9,100), Quote(2,10,200,500)
+  q2.origins = {[id]='mining', [13467]='mining'}
+  log.quotes = {q1,q2}
+  assert(S.Rollup(log, now, days) and not S.Rollup(log, now, days))
+  assert(#log.observations == 2 and log.observations[2] == legacy and herb.watched == 180 and herb.encounters == 3)
+  assert(herb.nodes == 2 and herb.actions == 4 and herb.missing and herb.byProfession.herbs.value == 100)
+  local mining = herb.byProfession.mining
+  assert(mining.nodes == 1 and mining.actions == 3 and mining.attempts == 4 and mining.failed == 1)
+  assert(mining.herbs[10620] == 5 and mining.herbValues[10620] == false and mining.missing and mining.value == 100)
+  assert(herb.impact[6] == 1 and herb.miningImpact[1] == 0 and herb.miningImpact[2] == 1)
+  assert(#log.sites == 3 and log.sites[1].visits == 2 and log.sites[1].profession == 'mining' and log.sites[1].ids[12363])
+  assert(q1.origins[id] == 'both' and q1.prices[id] == 150 and q1.origins[13467] == 'mining')
   m.sessions, m.log, H.Price, I.Server = sessions, current, price, server
+  m.mode, m.allLoot = mode, allLoot
 end

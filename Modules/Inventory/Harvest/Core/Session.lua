@@ -1,9 +1,9 @@
--- Keep both tracker modes on one session and classify personal loot events.
+-- Keep all tracker views on one session and classify personal loot events.
 local _, addonTable = ...
 local Addon = addonTable.Addon
 local Module = Addon:NewModule("HerbSession")
 Module.displayName = "Herb session"
-Module.description = "Track gathered herbs or all personal loot and gold. Open with /fffharvest."
+Module.description = "Track Herbalism, Mining, both professions or all personal loot and gold. Open with /fffharvest."
 
 local themes = {
   forest = {base = {0.025, 0.075, 0.068}, accent = {0.45, 0.95, 0.69}},
@@ -17,7 +17,8 @@ addonTable.Harvest = H
 
 local function SettingsForProfile()
   local profile = Addon.db.profile
-  if not profile.herbSession then profile.herbSession = {theme = "forest"} end
+  if not profile.herbSession then profile.herbSession = {} end
+  if not profile.herbSession.theme then profile.herbSession.theme = "forest" end
   return profile.herbSession
 end
 
@@ -55,9 +56,34 @@ end
 H.settings, H.Money = SettingsForProfile, Money
 H.artPath = "Interface\\AddOns\\FictiveFixesForever\\Modules\\Inventory\\Harvest\\Visuals\\"
 
-function H.SetMode(allLoot)
-  SettingsForProfile().allLoot = allLoot
-  if Module:IsEnabled() then Module:ProfileChanged() end
+H.modeNames = {herbs = "Herbalism", mining = "Mining", both = "Herbalism + Mining", all = "All loot"}
+H.modeOrder = {"herbs", "all", "mining", "both"}
+
+function H.Mode()
+  local settings = SettingsForProfile()
+  if not H.modeNames[settings.mode] then settings.mode = settings.allLoot and "all" or "herbs" end
+  return settings.mode
+end
+
+local function ChangeView(mode)
+  if Module.mode == mode then return end
+  Module.mode, Module.allLoot = mode, mode == "all"
+  H.Filter()
+  local w = Module.playback
+  if w and w.log then
+    local seconds = w.time
+    H.OpenPlayback(w.log)
+    w.seek(seconds)
+  end
+  for _, row in ipairs(Module.notices) do row:Hide() end
+  H.Insights.RefreshMode()
+  Module:Refresh()
+end
+
+function H.SetMode(mode)
+  if not H.modeNames[mode] then return end
+  SettingsForProfile().mode = mode
+  if Module:IsEnabled() then ChangeView(mode) end
 end
 
 function Module:Reset()
@@ -72,37 +98,6 @@ function Module:Reset()
   H.StopClock()
   for _, row in ipairs(self.notices) do row:Hide() end
   self:Refresh()
-end
-
--- A gathering cast tags personal loot for the herb view. Bag changes alone are not pickups.
-local gathering = {[2366] = true, [2368] = true, [3570] = true, [11993] = true}
-function H.GatherSpell(spellID)
-  if (issecretvalue and issecretvalue(spellID)) or not spellID then return false end
-  if gathering[spellID] then return true end
-  if not Module.herbalism then return false end
-  local name = C_Spell.GetSpellName(spellID)
-  return not (issecretvalue and issecretvalue(name)) and name == Module.herbalism
-end
-
-function Module:OnCast(_, unit, _, spellID)
-  if unit ~= "player" then return end
-  H.Activity()
-  if self.paused or self.inCity then return end
-  if H.GatherSpell(spellID) then
-    self.untilTime = GetTime() + 3
-    self.newNode = true
-  end
-end
-
-function Module:OnLootOpened()
-  H.Activity()
-  self.gathering = GetTime() <= self.untilTime
-  self.untilTime = 0
-end
-
-function Module:OnLootClosed()
-  if self.gathering then self.untilTime = GetTime() + 0.5 end
-  self.gathering = false
 end
 
 function H.LootPatterns()
@@ -129,26 +124,28 @@ end
 function H.DismissStart()
   if not Module.pendingHerbs then return end
   Module.pendingHerbs = nil
+  H.ClearGather()
   Module.startPrompt:Hide()
 end
 
 function Module:StartSession()
   self:CheckCity()
   if self.log or self.inCity then return end
-  local herbs = self.pendingHerbs
-  H.DismissStart()
+  local pending = self.pendingHerbs
+  if pending then
+    self.pendingHerbs = nil
+    self.startPrompt:Hide()
+  else H.ClearGather() end
   H.BeginLog()
-  if herbs then
-    for _, entry in ipairs(herbs) do Pickup(self, entry, entry.price) end
+  if pending then
+    for _, entry in ipairs(pending) do Pickup(self, entry, entry.price) end
   end
   self:Open()
 end
 
 local function OfferStart(self, entry, price)
   if not self.pendingHerbs then
-    -- A declined prompt stays closed for the rest of this node's loot.
-    local settings = SettingsForProfile()
-    if not entry.node or settings.calm or settings.askToStart == false then return end
+    if not entry.firstAction then return end
     self.pendingHerbs = {}
     H.ShowStartPrompt(entry.name)
   end
@@ -158,14 +155,10 @@ end
 
 function Module:OnLoot(_, text)
   if self.paused or self.inCity then return end
-  if not self.log and not self.gathering and GetTime() > self.untilTime then return end
   if issecretvalue and issecretvalue(text) then return end
   local link, id, name = text:match("|H(item:(%d+)[^|]*)|h%[([^|]+)%]|h")
   if not id then return end
   id = tonumber(id)
-  local herb, icon = H.IsHerb(id)
-  local gathered = herb and (self.gathering or GetTime() <= self.untilTime)
-  if not self.log and not gathered then return end
   local count
   text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[%w_]+:", ""):gsub("|r", ""):gsub("|Hitem:[^|]*|h%[[^|]+%]|h", "@")
   for _, pattern in ipairs(self.patterns) do
@@ -173,15 +166,21 @@ function Module:OnLoot(_, text)
     if match then count = tonumber(match) or 1; break end
   end
   if not count then return end
-  local entry = {id = id, name = name, icon = icon, count = count}
-  local price, vendorOnly, variant = H.LootPrice(id, link)
+  local entry = {id = id, name = name, count = count}
+  local action = H.LootAction(entry, link)
+  if action ~= false then H.ReceiveLoot(entry, link, action) end
+end
+
+function H.ReceiveLoot(entry, link, action)
+  if action then H.TagGather(entry, action) end
+  if not Module.log and not entry.gathered then return end
+  entry.icon = select(5, C_Item.GetItemInfoInstant(entry.id))
+  local price, vendorOnly, variant = H.LootPrice(entry.id, link)
   entry.variant = variant
-  if gathered then
-    entry.gathered, entry.vendorOnly = true, vendorOnly
-    if self.newNode then entry.node, self.newNode = true, false end
-  end
-  if not self.log then return OfferStart(self, entry, price) end
-  Pickup(self, entry, price)
+  if entry.gathered then entry.vendorOnly = vendorOnly end
+  if not price and not C_Item.GetItemInfo(entry.id) then C_Item.RequestLoadItemDataByID(entry.id) end
+  if not Module.log then return OfferStart(Module, entry, price) end
+  Pickup(Module, entry, price)
 end
 
 -- Use income events, not wallet changes: selling a tracked item isn't new loot.
@@ -208,8 +207,8 @@ end
 function Module:OnItemInfo(_, id, success)
   if not success then return end
   local pendingHerb = self.bagCounts and self.bagCounts[id] and self.bagCounts[id] < 0
-  local pendingLoot = self.allLoot and self.counts[id] and self.prices and not self.prices[id]
-  if pendingHerb or pendingLoot then self:Refresh() end
+  local pendingLoot = self.counts[id] and self.prices and not self.prices[id]
+  if H.RetryResource(id) or pendingHerb or pendingLoot or self.pendingBagFamily and self.pendingBagFamily[id] then self:Refresh() end
 end
 
 function Module:Open()
@@ -244,19 +243,7 @@ function Module:ProfileChanged()
   H.Insights.Load()
   H.TrimRoutes()
   H.StartRoute()
-  local all = settings.allLoot or false
-  if self.allLoot ~= all then
-    self.allLoot = all
-    H.Filter()
-    local w = self.playback
-    if w and w.log then
-      local seconds = w.time
-      H.OpenPlayback(w.log)
-      w.seek(seconds)
-    end
-    for _, row in ipairs(self.notices) do row:Hide() end
-    self:Refresh()
-  end
+  ChangeView(H.Mode())
   local p = settings.position or {"TOPLEFT", "TOPLEFT", 28, -210}
   self.panel:ClearAllPoints()
   self.panel:SetPoint(p[1], UIParent, p[2], p[3], p[4])
@@ -281,9 +268,8 @@ Module.options = {
     tracker = {type = "group", name = "Tracker and appearance", order = 2, args = {
     mode = {type = "select", name = "Tracking mode", order = 0.5,
       desc = "Filter the same session without resetting it. All loot includes coins and quest gold.",
-      values = {herbs = "Herbs only", all = "All loot + gold"},
-      get = function() return SettingsForProfile().allLoot and "all" or "herbs" end,
-      set = function(_, value) H.SetMode(value == "all") end},
+      values = H.modeNames, sorting = H.modeOrder,
+      get = H.Mode, set = function(_, value) H.SetMode(value) end},
     theme = {type = "select", name = "Theme", order = 1,
       values = H.themeNames,
       get = function() return SettingsForProfile().theme end,
@@ -322,7 +308,7 @@ Module.options = {
         SettingsForProfile().stillHeader = not value
         if Module.panel then Module:Refresh() end
       end},
-    askToStart = {type = "toggle", name = "Ask to start when gathering a herb", order = 4.25, width = "full",
+    askToStart = {type = "toggle", name = "Ask to start when gathering", order = 4.25, width = "full",
       get = function() return SettingsForProfile().askToStart ~= false end,
       set = function(_, value)
         SettingsForProfile().askToStart = value

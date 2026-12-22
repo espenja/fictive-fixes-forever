@@ -2,7 +2,7 @@
 local _, addonTable = ...
 local H = addonTable.Harvest
 local R, UI = H.Routes, H.UI
-local tools, review, offer, exclusions
+local tools, offer, exclusions
 
 local function Text(frame, y, width, font)
   local text = H.Label(frame, font or "GameFontHighlight", "TOPLEFT", 18, y)
@@ -29,15 +29,16 @@ local function Metrics(route)
 end
 
 local function Describe(route)
-  return ("%d locations  ·  %d points  ·  "):format(H.Storage.Count(route, "spawns"), #route.points) .. Metrics(route)
+  local sites = H.Storage.Count(route, route.recorded and "trailSites" or "spawns")
+  return ("%d locations  ·  %d points  ·  "):format(sites, #route.points) .. Metrics(route)
 end
 
 local function ShowProposal(delta)
-  local frame = review
+  local frame = R.review
   local list = frame.proposals
   frame.index = (frame.index - 1 + delta) % #list + 1
   local item = list[frame.index]
-  frame.name:SetText(("%d / %d   ·   %s"):format(frame.index, #list, item.route.name))
+  frame.name:SetText(("%d / %d   ·   %s   ·   %s"):format(frame.index, #list, R.ProfessionName(item.route.profession), item.route.name))
   frame.before:SetText("Saved:  " .. Describe(item.route))
   frame.after:SetText(item.draft and "Proposed:  " .. Describe(item.draft) or "Skipped: " .. item.error)
   frame.preview:SetShown(item.draft ~= nil)
@@ -45,9 +46,11 @@ local function ShowProposal(delta)
   frame.previous:SetShown(#list > 1)
 end
 
-local function ShowReview(list)
+function R.ShowReview(list)
+  local review = R.review
   if not review then
     review = Window("Review updates", 620, 238)
+    R.review = review
     local frame = review
     frame.name = Text(frame, -55, 580, "GameFontNormal")
     frame.before = Text(frame, -85, 580)
@@ -91,7 +94,7 @@ function R.OfferUpdates(routes, new, revisited)
         end
       end
       offer:Hide()
-      if #plans > 0 then ShowReview(plans) end
+      if #plans > 0 then R.ShowReview(plans) end
     end, -119, "primary")
     offer.later = UI.Button(offer, "Later", -18, 210, function() offer:Hide() end, -119)
     offer:SetScript("OnHide", function() offer.routes = nil end)
@@ -117,7 +120,7 @@ local function ShowExclusion()
   frame.next:SetShown(not frame.point and #list > 1)
   frame.detail:SetText(p and ("%s  ·  %.1f, %.1f"):format(R.ZoneName(p.map), 100*p.x, 100*p.y)
     .. (frame.point and "" or ("  ·  %s (%d/%d)"):format(p.reason, frame.index, #list))
-    or "No exclusions at this scope. Right-click a saved herb spot in View.")
+    or "No exclusions at this scope. Right-click a saved resource site in View.")
   frame.note:SetText("Applies within 15 yards when you rebuild. Current waypoints stay in place.")
 end
 
@@ -179,15 +182,15 @@ local function CreateTools()
     local child = R.LinkedCopy(route)
     R.ShowTools(child)
   end)
-  w.update = Button(w, "Review rebuild", -218, -276, function(route) ShowReview(R.ReviewPlans(route)) end)
-  w.family = Button(w, "Review linked updates", -18, -276, function(route) ShowReview(R.ReviewPlans(route, true)) end)
+  w.update = Button(w, "Review rebuild", -218, -276, function(route) R.ShowReview(R.ReviewPlans(route)) end)
+  w.family = Button(w, "Review linked updates", -18, -276, function(route) R.ShowReview(R.ReviewPlans(route, true)) end)
   w.versions = Button(w, "Version history", -418, -319, R.ShowRevisions)
   w.exclusions = Button(w, "Exclusions", -218, -319, function(route) R.EditExclusion(route) end)
   w.performance = Button(w, "Performance", -18, -319, R.ShowPerformance)
   w.share = Button(w, "Export", -418, -362, R.Share)
   w.view = Button(w, "Preview", -218, -362, function(route) R.Preview(route) end)
   w.expand = Button(w, "Review all zone sources", -18, -362, function(route)
-    ShowReview(R.ReviewPlans(route, true, true))
+    R.ShowReview(R.ReviewPlans(route, true, true))
   end)
   return w
 end
@@ -217,16 +220,19 @@ function R.ShowTools(route)
     if (herbs and not herbs[e.id]) or R.IsExcluded(route, point) then return end
     if not logs[log] then logs[log], sessions = true, sessions + 1 end
     if not seen[e.id] then names[#names+1], seen[e.id] = e.name or tostring(e.id), true end
-    local at = e.at or log.start
-    first, last = math.min(first or at, at), math.max(last or at, at)
-    quantity = quantity + e.count
-  end)
+    if not log.imported then
+      local at = e.at or log.start
+      first, last = math.min(first or at, at), math.max(last or at, at)
+      quantity = quantity + e.count
+    end
+  end, R.Profession(route))
   table.sort(names)
   w.route = route
   w.title:SetText(route.name .. "  ·  v" .. (route.revision or 1))
   w.source:SetText((route.parentID and "Master: " .. master.name or R.ZoneName(route.map))
     .. ("  ·  %d sources  ·  %d linked copies"):format(sessions, linked))
-  w.herbs:SetText(err or ("Herbs: " .. (#names > 0 and table.concat(names, ", ") or "No matching discoveries")))
+  w.herbs:SetText(R.ProfessionName(route.profession) .. "  ·  " .. (err or ("Observed yields: "
+    .. (#names > 0 and table.concat(names, ", ") or "No matching discoveries"))))
   w.settings:SetText(("Minimum visits: %d  ·  %s  ·  %d yd  ·  Adaptive: %s"):format(route.minVisits or 1,
     route.mode or "Recorded", route.radius or 0, route.adaptive and "on" or "off"))
   w.geometry:SetText(Describe(route))
@@ -248,7 +254,7 @@ function R.CloseTools()
   R.CloseShare()
   R.CloseRevisions()
   if tools then tools:Hide() end
-  if review then review:Hide() end
+  if R.review then R.review:Hide() end
   if offer then offer:Hide() end
   if exclusions then exclusions:Hide() end
 end

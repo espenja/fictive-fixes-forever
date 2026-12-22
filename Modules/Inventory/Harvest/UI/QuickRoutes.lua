@@ -68,7 +68,8 @@ local function DrawQuick(w, message)
     row:SetShown(route ~= nil)
     if route then
       local solo = choice == route
-      row.name:SetText((solo and "|cff85f7a6Solo|r   " or "") .. route.name)
+      local kind = route.profession == "both" and "Both" or H.modeNames[route.profession or "herbs"]
+      row.name:SetText((solo and "|cff85f7a6Solo|r   " or "") .. kind .. " · " .. route.name)
       row.run:SetText(active and active.route == route and "Finish run" or "Start run")
     end
   end
@@ -150,8 +151,9 @@ local function DrawPerformance(w, message)
   local tracking = active and active.route == route
   w.title:SetText("Route performance   ·   " .. R.ZoneName(route.map) .. "   ·   " .. route.name)
   w.run:SetText(tracking and "Finish run" or "Start run")
+  w.mode:SetText(H.modeNames[w.view])
   w.status:SetText(message or (active and ("Tracking " .. active.route.name .. "   ·   " .. H.Clock(active.seconds)
-    .. "   ·   " .. active.nodes .. " nodes   ·   " .. active.laps .. " laps") or "Start a run in an active session. Only finished runs appear below."))
+    .. "   ·   " .. R.PerformanceView(active, w.view).nodes .. " nodes   ·   " .. active.laps .. " laps") or "Only finished runs appear below."))
   local items = w.items
   wipe(items)
   AddRoute(items, route)
@@ -163,9 +165,12 @@ local function DrawPerformance(w, message)
     local item = items[offset + i]
     row:SetShown(item ~= nil)
     if item then
-      local s = item.stats
+      local s = R.PerformanceView(item.stats, w.view)
       row.name:SetText(("#%d v%d   %s"):format(item.route.id, item.revision, item.route.name))
-      row.sample:SetText(s and ("%d runs   ·   %d nodes   ·   %s"):format(s.runs, s.nodes, H.Clock(s.seconds)) or "Not measured")
+      row.sample:SetText(s and ("%d runs · %d nodes · %d actions · %s"):format(s.runs, s.nodes, s.actions or s.nodes, H.Clock(s.seconds)) or "Not measured")
+      local value = s and s.nodes > 0 and s.missing == 0 and H.Money(s.value / s.nodes) or "—"
+      local materials = s and s.nodes > 0 and s.count and ("%.2f"):format(s.count / s.nodes) or "—"
+      row.perNode:SetText(s and (value .. "/node   ·   " .. materials .. " materials/node") or "")
       row.gold:SetText(s and (s.missing > 0 and "Missing prices" or ("%.2fg"):format(s.value * 0.36 / s.seconds)) or "—")
       row.rate:SetText(s and ("%.1f"):format(s.nodes * 3600.0 / s.seconds) or "—")
       row.laps:SetText(s and tostring(s.laps) or "—")
@@ -179,9 +184,13 @@ local function DrawPerformance(w, message)
 end
 
 local function CreatePerformance()
-  local w = Dialog(816, 461)
+  local w = Dialog(816, 557)
   w.items = {}
-  w.status = Label(w, 15, -45, 642)
+  w.status = Label(w, 15, -45, 465)
+  w.mode = UI.Button(w, "", -132, 190, function()
+    w.view = w.view == "herbs" and "mining" or w.view == "mining" and "both" or "herbs"
+    DrawPerformance(w)
+  end, -38)
   w.run = UI.Button(w, "", -14, 112, function() DrawPerformance(w, ToggleRun(w.route)) end, -38, "primary")
   local headings = {"Revision / measured sample", "Gold/hr", "Nodes/hr", "Laps", "Avg lap", "Dry time", "Est. travel"}
   local positions = {16, 269, 369, 450, 508, 611, 708, 804}
@@ -190,21 +199,22 @@ local function CreatePerformance()
   end
   for i = 1, PAGE do
     local row = CreateFrame("Frame", nil, w)
-    row:SetPoint("TOPLEFT", 0, -95 - (i - 1) * 42)
-    row:SetSize(816, 41)
-    if i % 2 == 1 then UI.Section(row, 0, 41) end
+    row:SetPoint("TOPLEFT", 0, -95 - (i - 1) * 58)
+    row:SetSize(816, 57)
+    if i % 2 == 1 then UI.Section(row, 0, 57) end
     row.name = Label(row, 16, -5, 245)
-    row.sample = Label(row, 16, -22, 245, nil, "GameFontDisableSmall")
+    row.sample = Label(row, 16, -22, 249, nil, "GameFontDisableSmall")
+    row.perNode = Label(row, 16, -39, 500)
     for col, key in ipairs({"gold", "rate", "laps", "lap", "dry", "travel"}) do
       row[key] = Label(row, positions[col + 1], -13, positions[col + 2] - positions[col + 1])
     end
     w.rows[i] = row
   end
-  Label(w, 16, -355, 790, "Rates use total tracked time and gathering prices at pickup. Small samples can give unreliable rates.")
-  Label(w, 16, -375, 790, "Dry time counts seconds beyond 90 without a node. Laps follow the saved path in order from the first waypoint.")
-  Label(w, 16, -395, 790, "Estimated travel uses the current path, not measured lap times. Pauses and lost positions interrupt laps.")
-  w.refresh = UI.Button(w, "Refresh", -690, 112, function() DrawPerformance(w) end, -425)
-  Pager(w, -425, DrawPerformance)
+  Label(w, 16, -451, 790, "Rates use tracked time and prices at pickup. Small samples may mislead. Older runs lack material counts.")
+  Label(w, 16, -471, 790, "Dry time counts seconds beyond 90 without a selected node. Laps follow the saved path from the first waypoint.")
+  Label(w, 16, -491, 790, "Estimated travel uses the current path, not measured lap times. Pauses and lost positions interrupt laps.")
+  w.refresh = UI.Button(w, "Refresh", -690, 112, function() DrawPerformance(w) end, -521)
+  Pager(w, -521, DrawPerformance)
   return w
 end
 
@@ -212,6 +222,7 @@ function R.ShowPerformance(route)
   R.performance = R.performance or CreatePerformance()
   local w = R.performance
   w.route, w.page = route, 1
+  w.view = H.module.allLoot and "both" or H.module.mode
   DrawPerformance(w)
   w:Show()
 end

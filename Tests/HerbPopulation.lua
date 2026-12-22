@@ -1,5 +1,7 @@
 do
   local sessions, tooltip = m.sessions, GameTooltip
+  local oldMode = m.mode
+  m.mode = 'herbs'
   local log = {
     route = {{map = 17, x = 0.2, y = 0.25, t = 0}, {map = 18, x = 0.2, y = 0.25, t = 400, gap = true}},
     observations = {
@@ -66,6 +68,18 @@ do
   -- Three encounters in a minute is busier than four in four minutes.
   assert(tile(4).detail:find('-60.0 nodes/hr', 1, true) and tile(4).detail:find('Low: 120.0 nodes/hr', 1, true))
   assert(not tile(14), 'One exposure level is not a comparison')
+  local mixed = {map = 17, x = 0.2, y = 0.25, watched = 300, encounters = 7, nodes = 9,
+    byProfession = {herbs = {nodes = 6}, mining = {nodes = 3}},
+    impact = {60, 3, 1, 240, 4, 8}, miningImpact = {1, 2}}
+  local original = log.observations
+  log.observations = {mixed}
+  m.mode = 'mining'
+  click(a.layers[5])
+  assert(tile(4).detail:find('+30.0 nodes/hr', 1, true) and tile(4).detail:find('Low: 30.0 nodes/hr', 1, true))
+  m.mode = 'herbs'
+  click(a.layers[5])
+  assert(tile(4).detail:find('-90.0 nodes/hr', 1, true) and tile(4).detail:find('High: 0.0 nodes/hr', 1, true))
+  log.observations = original
   w.time = 400
   w.redraw()
   assert(not tile(4) and a.legend.text:find('both high and low'))
@@ -91,5 +105,6 @@ do
   w.log = {observations = {{map = 17, watched = 60}}}
   H.ResetAnalysis(w)
   assert(not a.players.shown, 'Do not invent map coordinates')
+  m.mode = oldMode
   m.sessions, GameTooltip = sessions, tooltip
 end

@@ -1,4 +1,4 @@
--- Merge repeated herb stops and order them before applying detection shortcuts.
+-- Cluster route stops, not physical visits, before applying detection shortcuts.
 local _, addonTable = ...
 local H = addonTable.Harvest
 local R = H.Routes
@@ -21,14 +21,16 @@ end
 
 -- Keep the first pickup at each stop. Only the same cell and its eight
 -- neighbors can hold a stop within the merge radius.
-local function FindStop(zone, route, p)
+local function FindStop(zone, route, p, profession)
   local col, row = floor(p.x * zone.width / radius), floor(p.y * zone.height / radius)
   local key = row * zone.stride + col
   for y = key - zone.stride, key + zone.stride, zone.stride do
     for x = y - 1, y + 1 do
       local other = zone.cells[x]
       while other do
-        if DistanceSquared(zone, p, route[other]) <= radius * radius then return other end
+        local candidate = route[other]
+        if (not profession or candidate.profession == "both" or (candidate.profession or "herbs") == profession)
+            and DistanceSquared(zone, p, candidate) <= radius * radius then return other end
         other = zone.next[other]
       end
     end
@@ -49,8 +51,11 @@ R.NewZone, R.AddStop = NewZone, AddStop
 
 function R.SpawnLookup(map, points)
   local zone = NewZone(map)
-  for i = 1, #points do AddStop(zone, points, i) end
-  return function(point) return (FindStop(zone, points, point)) end
+  for i, p in ipairs(points) do
+    local key = floor(p.y * zone.height / radius) * zone.stride + floor(p.x * zone.width / radius)
+    zone.next[i], zone.cells[key] = zone.cells[key], i
+  end
+  return function(point, profession) return (FindStop(zone, points, point, profession)) end
 end
 
 local function Length(zone, route, stops)
@@ -119,8 +124,8 @@ local function Optimize(zone, route, window)
   return stops
 end
 
--- Use today's quote when available. A missing price isn't a worthless herb.
-local function AddValue(stats, stop, e, newCast)
+-- Use today's quote when available. A missing price isn't a worthless yield.
+local function AddValue(stats, stop, e, newVisit)
   local price = stats.prices[e.id]
   if price == nil then
     price = H.Price(e.id)
@@ -128,20 +133,28 @@ local function AddValue(stats, stop, e, newCast)
   end
   local s = stats[stop]
   if not s then
-    s = {casts = 0, passes = 0, hits = 0}
+    s = {visits = 0, passes = 0, hits = 0}
     stats[stop] = s
   end
-  if newCast then s.casts = s.casts + 1 end
+  if newVisit then s.visits = s.visits + 1 end
   if not price and not e.vendorOnly then price = e.price end
   if price then s.value = (s.value or 0) + price * e.count end
 end
 
-local function AddSamples(zone, points, stats, sites, map, herbs)
+local function MatchesYield(pass, herbs)
+  if not herbs or herbs[pass.id] then return true end
+  if pass.ids then
+    for id in pairs(pass.ids) do if herbs[id] then return true end end
+  end
+end
+
+local function AddSamples(zone, points, stats, sites, map, herbs, kinds)
   for _, pass in ipairs(sites) do
-    if pass.map == map and (not herbs or herbs[pass.id]) then
+    if pass.map == map and MatchesYield(pass, herbs) then
       local sampled, successes = H.Insights.SampledVisits(pass)
-      local s = sampled > 0 and stats[FindStop(zone, points, pass)]
-      if s then
+      local index = sampled > 0 and FindStop(zone, points, pass)
+      local s = stats[index]
+      if s and (kinds[index] == "both" or kinds[index] == (pass.profession or "herbs")) then
         s.passes = s.passes + sampled
         s.hits = s.hits + successes
       end
@@ -149,17 +162,17 @@ local function AddSamples(zone, points, stats, sites, map, herbs)
   end
 end
 
-local function Adapt(zone, points, stats, map, selected, herbs)
+local function Adapt(zone, points, stats, map, selected, herbs, kinds)
   for _, log in ipairs(H.module.sessions) do
     if (not selected or selected[log]) and log.sites then
-      AddSamples(zone, points, stats, log.sites, map, herbs)
+      AddSamples(zone, points, stats, log.sites, map, herbs, kinds)
     end
   end
   local stops, total, priced = zone.stops, 0, 0
   for _, index in ipairs(stops) do
     local s = stats[index]
     if s and s.value then
-      s.value = s.value / s.casts
+      s.value = s.value / s.visits
       total, priced = total + s.value, priced + 1
     end
   end
@@ -195,10 +208,15 @@ local function Adapt(zone, points, stats, map, selected, herbs)
   return best
 end
 
--- Count one visit per gathering cast, even if it yielded several matching stacks.
-local function Collect(map, selected, herbs, minVisits, existing, adaptive, context, logSet)
+local function Mark(kinds, stop, profession)
+  local previous = kinds[stop]
+  kinds[stop] = previous and previous ~= profession and "both" or profession
+end
+
+-- Count one visit even when several casts and stacks match the filter.
+local function Collect(map, selected, herbs, minVisits, existing, adaptive, context, logSet, profession)
   local zone = NewZone(map)
-  local points, visits, lastVisit = {}, {}, {}
+  local points, visits, kinds, lastVisit = {}, {}, {}, nil
   local stats = adaptive and {prices = {}}
   -- Saved stops already qualified. Their original recordings may have expired.
   if existing then
@@ -206,32 +224,35 @@ local function Collect(map, selected, herbs, minVisits, existing, adaptive, cont
       if not R.IsExcluded(context, p) then
         local i = #points + 1
         points[i], visits[i] = p, minVisits
-        AddStop(zone, points, i)
+        local _, stop = AddStop(zone, points, i)
+        Mark(kinds, stop, p.profession or "herbs")
       end
     end
   end
   local contributions = logSet and {}
-  R.EachHerb(map, selected, function(e, p, log, cast)
+  R.EachHerb(map, selected, function(e, p, log, visit)
     if (herbs and not herbs[e.id]) or R.IsExcluded(context, p) then return end
     local index = #points + 1
     points[index] = p
     local added, stop = AddStop(zone, points, index)
     if not added then points[index] = nil end
-    local newCast = cast ~= lastVisit[stop]
-    if stats then AddValue(stats, stop, e, newCast) end
-    if newCast then
-      visits[stop] = (visits[stop] or 0) + 1
-      lastVisit[stop] = cast
+    Mark(kinds, stop, H.Origin(e, log))
+    if not log.imported then
+      local newVisit = visit ~= lastVisit
+      if stats then AddValue(stats, stop, e, newVisit) end
+      if newVisit then visits[stop] = (visits[stop] or 0) + 1 end
+      lastVisit = visit
     end
     if contributions then
       contributions[stop] = contributions[stop] or {}
       contributions[stop][log] = true
     end
-  end)
+  end, profession)
   local stops = zone.stops
   local n = 0
   for _, index in ipairs(stops) do
-    if visits[index] >= minVisits then
+    -- Imported sites can seed a route but never count as repeat visits.
+    if (visits[index] or 1) >= minVisits then
       n = n + 1
       stops[n] = index
       if contributions then
@@ -240,19 +261,20 @@ local function Collect(map, selected, herbs, minVisits, existing, adaptive, cont
     end
   end
   for i = #stops, n + 1, -1 do stops[i] = nil end
-  return zone, points, stats
+  return zone, points, stats, kinds
 end
 
-function R.CountStops(map, selected, herbs, minVisits, context, logSet)
-  local zone = Collect(map, selected, herbs, minVisits, nil, false, context, logSet)
+function R.CountStops(map, selected, herbs, minVisits, context, logSet, profession)
+  local zone = Collect(map, selected, herbs, minVisits, nil, false, context, logSet, R.Profession(context, profession))
   return #zone.stops
 end
 
-function H.MergeHerbStops(map, selected, herbs, minVisits, existing, adaptive, context)
-  local zone, points, stats = Collect(map, selected, herbs, minVisits, existing, adaptive, context)
+function H.MergeHerbStops(map, selected, herbs, minVisits, existing, adaptive, context, profession)
+  profession = R.Profession(context, profession)
+  local zone, points, stats, kinds = Collect(map, selected, herbs, minVisits, existing, adaptive, context, nil, profession)
   local stops = zone.stops
   if #stops < 2 then return end
-  local first = stats and Adapt(zone, points, stats, map, selected, herbs)
+  local first = stats and Adapt(zone, points, stats, map, selected, herbs, kinds)
   local n = #stops
   local ordered = Optimize(zone, points, math.max(3, floor(32768 / n)))
   local result, offset = {}, 0
@@ -260,27 +282,53 @@ function H.MergeHerbStops(map, selected, herbs, minVisits, existing, adaptive, c
     while ordered[offset + 1] ~= first do offset = offset + 1 end
   end
   for i = 1, n do
-    local p = points[ordered[(i + offset - 1) % n + 1]]
-    result[i] = {map = map, x = p.x, y = p.y}
+    local index = ordered[(i + offset - 1) % n + 1]
+    local p = points[index]
+    result[i] = {map = map, x = p.x, y = p.y, profession = kinds[index]}
   end
   return result
 end
 
-function H.BuildHerbLoops(log)
+function R.TrailSites(log, map)
+  local zone, sites = NewZone(map), {}
+  R.WalkGathered(log, map, function(e, p)
+    local index = #sites + 1
+    sites[index] = p
+    local added, stop = AddStop(zone, sites, index)
+    local profession = H.Origin(e, log)
+    if added then
+      sites[index] = {map = map, x = p.x, y = p.y, profession = profession}
+    else
+      sites[index] = nil
+      if sites[stop].profession ~= profession then sites[stop].profession = "both" end
+    end
+  end)
+  if sites[1] then return sites end
+end
+
+function H.BuildHerbLoops(log, mode)
   local loops = {}
   if not log or not log.route or not log.pickups then return loops end
   local route, zones, count = log.route, {}, 0
-  for _, entry in ipairs(log.pickups) do
-    local p = entry.gathered and route[entry.point]
+  local last, stop, zone
+  R.WalkGathered(log, nil, function(entry, _, _, visit)
+    local p = route[entry.point]
     if p and type(p.map) == "number" then
-      local zone = zones[p.map]
-      if not zone then
-        zone = NewZone(p.map)
-        zones[p.map] = zone
+      if not entry.visit or last ~= visit then
+        zone = zones[p.map]
+        if not zone then
+          zone = NewZone(p.map)
+          zone.kinds = {}
+          zones[p.map] = zone
+        end
+        local added
+        added, stop = AddStop(zone, route, entry.point)
+        if added then count = count + 1 end
+        last = visit
       end
-      if AddStop(zone, route, entry.point) then count = count + 1 end
+      Mark(zone.kinds, stop, H.Origin(entry, log))
     end
-  end
+  end, R.Profession(nil, mode))
   if count < 2 then return loops end
 
   -- Share the search budget across maps. On long routes, shorten the search
@@ -288,7 +336,10 @@ function H.BuildHerbLoops(log)
   local window = math.max(3, floor(32768 / count))
   for map, zone in pairs(zones) do
     local stops = Optimize(zone, route, window)
-    if #stops >= 2 then loops[map] = stops end
+    if #stops >= 2 then
+      stops.professions = zone.kinds
+      loops[map] = stops
+    end
   end
   return loops
 end

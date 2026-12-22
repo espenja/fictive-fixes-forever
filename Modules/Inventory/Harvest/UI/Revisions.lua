@@ -7,14 +7,15 @@ local window
 local function Refresh(frame, message)
   local route = frame.route
   frame.title:SetText("Route history  ·  " .. route.name)
-  frame.current:SetText("Current version " .. (route.revision or 1) .. (route.updated and date("  ·  %d %b %Y, %H:%M", route.updated) or ""))
+  frame.current:SetText("Current version " .. (route.revision or 1) .. "  ·  " .. R.ProfessionName(route.profession)
+    .. (route.updated and date("  ·  %d %b %Y, %H:%M", route.updated) or ""))
   for i, row in ipairs(frame.rows) do
     local version = route.versions and route.versions[i]
     row.version = version
     row:SetShown(version ~= nil)
     if version then
       row.title:SetText("Version " .. version.revision .. date("  ·  %d %b %Y, %H:%M", version.at))
-      row.detail:SetText("Before: " .. version.reason)
+      row.detail:SetText(R.ProfessionName(version.profession) .. "  ·  Before: " .. version.reason)
     end
   end
   frame.status:SetText(message or (frame.rows[1].version and "Restoring saves the current version first."

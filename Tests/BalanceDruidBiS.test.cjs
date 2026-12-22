@@ -50,6 +50,9 @@ function guideAudit(html) {
   const itemLink = /<a\b[^>]*href="(?:https:\/\/www\.wowhead\.com)?\/forever\/item=(\d+)[^"]*"[^>]*>([\s\S]*?)<\/a>/gi;
   const expected = [];
   const reals = new Map();
+  const sets = [];
+  const setLabels = {Wrist: "Wrists", Weapon: "2H Weapons", Idol: "Idols",
+    "Ring 1": "Rings", "Ring 2": "Rings", "Trinket 1": "Trinkets", "Trinket 2": "Trinkets"};
   let heading;
   const seenSections = new Set();
   let skipDuplicateSection = false;
@@ -73,6 +76,18 @@ function guideAudit(html) {
         reals.set(Number(id), Number(text(price)));
       }
     }
+    if (!heading && columns === "Slot|Item|Source") {
+      sets.push(rows.flatMap(([slotCell, itemCell, sourceCell]) => {
+        const slot = text(slotCell);
+        const source = text(sourceCell);
+        const links = [...itemCell.matchAll(itemLink)];
+        assert(links.length === 1 || (links.length === 2 && ["Ring 1", "Weapon"].includes(slot)));
+        const sources = links.length === 1 ? [source] : slot === "Ring 1" ? source.split(" or ")
+          : source.split(" or ").map((part, i) => i === 0 ? part + " Exalted" : part);
+        return links.map(([, id, name], i) => [slot, setLabels[slot] ?? slot, Number(id), text(name),
+          links.length === 1 ? "" : ["Alliance", "Horde"][i], sources[i]].join("\t"));
+      }));
+    }
     if (columns !== "Rank|Item|Source") continue;
     const label = labels[heading?.match(/^Best in Slot (.+) for Balance Druid in WoW: Forever$/)?.[1]];
     assert(label, `Unrecognized gear heading: ${heading}`);
@@ -83,7 +98,8 @@ function guideAudit(html) {
       assert(links.length, `No item links for ${label} ${rankText}: ${text(itemCell)}`);
       const items = links.map(([link, id, name], i) => {
         const after = text(itemCell.slice(links[i].index + link.length, links[i + 1]?.index));
-        return [Number(id), text(name) + (after.startsWith("of Magic") ? " of Magic" : ""), after.match(/^\((Alliance|Horde)\)/)?.[1] ?? ""];
+        const suffix = after.startsWith("of Magic") ? " of Magic" : "";
+        return [Number(id), text(name) + suffix, after.match(/^\((Alliance|Horde)\)/)?.[1] ?? "", suffix];
       });
       const companion = text(itemCell).includes(" (with ") ? items.pop().slice(0, 2) : ["", ""];
       let sources = [];
@@ -111,13 +127,28 @@ function guideAudit(html) {
         local companion = row.companion or {"", ""}
         for _, item in ipairs(row[3]) do
           records[#records + 1] = table.concat({slot.label, row[1], row[2], item[1], item[2],
-            item.faction or "", item.source or "", companion[1], companion[2]}, "\\t")
+            item.faction or "", item.suffix or "", item.source or "", companion[1], companion[2]}, "\\t")
         end
       end
     end
     return table.concat(records, "\\n")
   `, "read bundled gear rows").split("\n");
-  assert.deepEqual(actual, expected, "Gear rows differ from Wowhead (slot, rank, source, ID, name, faction, per-item source, companion)");
+  assert.deepEqual(actual, expected, "Gear rows differ from Wowhead (slot, rank, source, ID, name, faction, suffix, per-item source, companion)");
+  const names = [...html.matchAll(/\[tab name=\\"([^"\\]+)\\"\]/g)].map(([, name]) => name);
+  assert.equal(sets.length, 2, "Expected two published Balance gear sets");
+  assert.equal(names.length, sets.length, "Expected a name for each Balance gear set");
+  const setPicks = execute(`
+    local rows = {}
+    for _, set in ipairs(addonTable.BiSGuides["druid-balance"].wowhead.sets) do
+      for _, pick in ipairs(set.picks) do
+        local item = pick[3]
+        rows[#rows + 1] = table.concat({set.name, pick[1], pick[2], item[1], item[2], item.faction or "", pick[4]}, "\\t")
+      end
+    end
+    return table.concat(rows, "\\n")
+  `, "read bundled Balance gear sets").split("\n");
+  assert.deepEqual(setPicks, sets.flatMap((rows, i) => rows.map(row => names[i] + "\t" + row)),
+    "Balance gear sets differ from Wowhead (set, position, slot, ID, name, faction, source)");
   const vendor = execute(`
     local prices = {}
     for id, price in pairs(addonTable.BiSGuides["druid-balance"].wowhead.reals) do prices[#prices + 1] = id .. ":" .. price end
@@ -127,8 +158,8 @@ function guideAudit(html) {
   const updated = html.match(/"dateModified"\s*:\s*"(\d{4}-\d{2}-\d{2})T/)?.[1];
   assert(updated, "No revision date found in the Wowhead guide's HTML");
   const snapshot = execute('return addonTable.BiSGuides["druid-balance"].wowhead.updated', "read bundled guide revision");
-  if (updated !== snapshot) console.warn(`Guide date changed: bundled ${snapshot}, guide ${updated}. Review guide prose before updating the revision.`);
-  console.log(`Wowhead ${updated}: ${actual.length} picks across ${new Set(actual.map(line => line.split("\t")[0])).size} slots and ${vendor.length} Reals prices match.`);
+  assert.equal(snapshot, updated, "Review the updated guide before changing its bundled revision");
+  console.log(`Wowhead ${updated}: ${actual.length} ranked picks across ${new Set(actual.map(line => line.split("\t")[0])).size} slots, ${setPicks.length} picks across both sets, and ${vendor.length} Reals prices match.`);
 }
 
 function rankedGuideAudit(html, resto = false) {
@@ -580,10 +611,10 @@ function wowtbcAudit(json, variant = "balance") {
         "Balance T1 should be available and keep its published #1 head pick")
       assert(catalog.items[278457].badgeLabels[4] == "WoWTBC T1 #1: BiS",
         "Balance T1 should add its own item badge")
-      local unknown = catalog.items[278940]
-      assert(unknown and unknown.wowtbcSource == "Source not listed"
-        and unknown.acquisition.instructions:find("does not list an acquisition source", 1, true),
-        "Items without a published source must say so")
+      local circlet = catalog.items[278940]
+      assert(circlet.order.t1Rank[1] == 9 and not circlet.order.wowtbcRank
+        and circlet.wowtbcSource:find("Del'lynar Songwood", 1, true),
+        "Keep the confirmed raid drop out of Pre-Raid and show its boss in T1")
     `, "check Balance T1 catalog labels");
   }
   if (variant.startsWith("feral ") || className === "paladin") {
@@ -1722,12 +1753,13 @@ try {
     expectDefaultLabels("BIS")
     expectClicksOnSlots("guard")
     local tbcTooltip = Hover(GameTooltip, 18727, "Crimson Felt Hat")
-    assert(has(tbcTooltip, "Balance Druid:") and has(tbcTooltip, "WoWTBC Pre-Raid #6: Alt")
+    assert(has(tbcTooltip, "Balance Druid:") and has(tbcTooltip, "WoWTBC Pre-Raid #5: Alt")
       and has(tbcTooltip, "WoWTBC Realistic #3: Alt") and has(tbcTooltip, "WoWTBC T1 #10: Alt")
       and has(tbcTooltip, "Do not sell") and not has(tbcTooltip, "Wowhead:"),
       "Keep class heading, guide ranks, and warning on the item tooltip: " .. tbcTooltip)
     local eyeTooltip = Hover(GameTooltip, 13968, "Eye of the Beast")
-    assert(has(eyeTooltip, "Balance Druid:,   Wowhead #3: Pre-BiS,   WoWTBC Pre-Raid #–/1: BiS,   WoWTBC Realistic #–/1: BiS,   WoWTBC T1 #–/11: Alt"),
+    assert(has(eyeTooltip, "Balance Druid:,   Wowhead #4: Pre-BiS,   WoWTBC Pre-Raid #–/1: BiS,   WoWTBC Realistic #–/1: BiS")
+      and not has(eyeTooltip, "WoWTBC T1"),
       "Split tooltip ranks into an indented line for each guide: " .. eyeTooltip)
     setBagItem(0, 123, "Unlisted item")
     -- Simulate a live bag update before Baganator refreshes the icon's cached metadata.
@@ -2037,6 +2069,7 @@ try {
     inventory.HeadSlot = MakeLink(10250, "Master's Hat of the Owl")
     events.PLAYER_EQUIPMENT_CHANGED(Module)
     assert(not masterHat.equippedLabel:IsShown())
+    assert(masterHat.border.rgba[1] == addonTable.BiS.Widgets.COLOR.card[1], "A wrong roll must not get an ownership border")
     assert(colorOf(details) == colorOf(masterHat))
     assert(colorOf(masterHat) == "0.12,1,0", "A random-roll item should use its base item's quality color")
     masterHat:Fire("OnEnter")
@@ -2333,7 +2366,7 @@ try {
       earthWarder:Fire("OnClick", "LeftButton")
       expectGuideBadges(details)
       press("WoWTBC Pre-Raid")
-      assert(Module.heading.Text == "Hands" and row(8).item[1] == 21318)
+      assert(Module.heading.Text == "Hands" and row(6).item[1] == 21318 and not Module.rows[278941])
       press("WoWTBC Realistic")
       assert(row(5).item[1] == 21318 and has(row(1).rank.Text, "BiS") and not Module.rows[226777])
       press("WoWTBC T1")
@@ -2349,7 +2382,7 @@ try {
       end
       expectOrder(handIDs)
       press("All guides")
-      assert(row(1).item[1] == 278552 and Module.rows[226777] and Module.rows[21318])
+      assert(row(1).item[1] == 278941 and Module.rows[226777] and Module.rows[21318])
 
       press("Wowhead")
       for _, slot in ipairs(addonTable.BiSGuides["druid-balance"].wowhead.slots) do
@@ -2364,6 +2397,17 @@ try {
       expectGuideBadges(row(1))
       expectGuideBadges(row(2))
       assert(not pressAction(window, "Ring 2"), "Wowhead has one Rings view")
+      press("Slot rankings")
+      guideMenu.radios["Active BiS"].click()
+      expectOrder({278395, 278981})
+      assert(has(row(1).rank.Text, "Ring 1") and has(row(2).rank.Text, "Ring 2"))
+      press("Active BiS")
+      guideMenu.radios["Pre-Raid BiS"].click()
+      expectOrder({12543, 12545, 22339})
+      assert(row(1).faction.Text == "Alliance" and row(2).faction.Text == "Horde"
+        and has(row(3).rank.Text, "Ring 2"))
+      pick("Offhands")
+      assert(not row(1):IsShown(), "The published two-handed set has no offhand")
 
       local labels = {head = "Head", neck = "Neck", shoulder = "Shoulders", back = "Back", chest = "Chest",
         wrist = "Wrists", hands = "Hands", waist = "Waist", legs = "Legs", feet = "Feet",
@@ -3194,15 +3238,41 @@ try {
       events.PLAYER_EQUIPMENT_CHANGED(Module)
       local done, total, slots = Module:Progress(catalog)
       assert(slots.Head and done > 0 and total >= done and Module:IsOwned(entry) == "Equipped")
-      inventory.HeadSlot = nil
-      Syndicator = {API = {IsReady = function() return true end, GetCurrentCharacter = function() return 1 end,
-        GetCharacter = function() return {bankTabs = {{slots = {{itemID = 278457, itemLink = circlet}}}}} end},
-        Constants = {CharacterBankTabsActive = true}}
-      Module:OnBagsChanged()
-      assert(Module:IsOwned(entry) == "Bank")
-      Syndicator = nil
-      Module:OnBagsChanged()
-      assert(not Module:IsOwned(entry))
+      do
+        local function expectBorder(card, label, r, g, b)
+          local color = card.border.rgba
+          assert(card.equippedLabel.Text == label and color[1] == r and color[2] == g and color[3] == b,
+            "Wrong ownership border for " .. card.name.Text .. " (" .. label .. ")")
+        end
+        pick("Head")
+        local card = assert(Module.rows[278457])
+        expectBorder(card, "Equipped", 1, 0.68, 0.36)
+        assert(card.selected:GetLeft() > card.border:GetLeft() and card.selected:GetRight() < card.border:GetRight(),
+          "The selected highlight must leave the ownership border visible")
+        local savedBag = bagItems[0]
+        NUM_BAG_SLOTS = NUM_TOTAL_EQUIPPED_BAG_SLOTS
+        C_Container.GetContainerNumSlots = function(bagID) return bagItems[bagID] and 1 or 0 end
+        bagItems[0] = {itemID = 278457, itemLink = circlet}
+        events.BAG_UPDATE_DELAYED(Module)
+        expectBorder(card, "Equipped", 1, 0.68, 0.36)
+        inventory.HeadSlot = nil
+        events.PLAYER_EQUIPMENT_CHANGED(Module)
+        expectBorder(card, "Bags", 0.38, 0.70, 1)
+        pick("Neck")
+        expectBorder(row(1), "", table.unpack(addonTable.BiS.Widgets.COLOR.card))
+        pick("Head")
+        expectBorder(assert(Module.rows[278457]), "Bags", 0.38, 0.70, 1)
+        bagItems[0] = savedBag
+        Syndicator = {API = {IsReady = function() return true end, GetCurrentCharacter = function() return 1 end,
+          GetCharacter = function() return {bankTabs = {{slots = {{itemID = 278457, itemLink = circlet}}}}} end},
+          Constants = {CharacterBankTabsActive = true}}
+        events.BAG_UPDATE_DELAYED(Module)
+        expectBorder(assert(Module.rows[278457]), "Bank", 0.38, 0.70, 1)
+        Syndicator = nil
+        NUM_BAG_SLOTS, C_Container.GetContainerNumSlots = nil, nil
+        events.BAG_UPDATE_DELAYED(Module)
+        expectBorder(assert(Module.rows[278457]), "", table.unpack(addonTable.BiS.Widgets.COLOR.card))
+      end
       assert(pressAction(Module.details, "Wishlist") and Module:IsWanted(entry))
       Module:OpenJournal("wishlist")
       local journal = Module.journal
@@ -3293,9 +3363,10 @@ try {
       pick("Shoulders")
       assert(has(Module.rows[278441].source.Text, "Raid drop") and has(Module.rows[278441].source.Text, "Nythus the Dreambound"))
       pick("Wrists")
-      local unconfirmed = Module.rows[280208].source
-      assert(unconfirmed.TextColor[1] == addonTable.BiS.Widgets.COLOR.muted[1]
-        and has(unconfirmed.Text, "No specific boss source"), "Unknown sources stay neutral and explicit")
+      assert(has(Module.rows[280208].source.Text, "The Wild King"))
+      local unconfirmed = assert(Module.rows[278948]).source
+      assert(has(unconfirmed.Text, "Barrow Deeps") and has(unconfirmed.Text, "No specific boss source"),
+        "Show the known raid even when the boss is unconfirmed")
       pick("Hands")
       local gloves = Module.rows[281003].source
       assert(gloves.TextColor[1] > gloves.TextColor[3] and has(gloves.Text, "Ravus and Darlissa")

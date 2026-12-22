@@ -18,6 +18,10 @@ local function SelectText(frame)
   frame.box:HighlightText()
 end
 
+local function Summary(route, count)
+  return H.modeNames[route.profession or "herbs"] .. "  ·  " .. count .. " site reports  ·  "
+end
+
 local function Mode(frame, exporting)
   ClearPreview(frame)
   frame.exporting = exporting
@@ -28,15 +32,15 @@ local function Mode(frame, exporting)
   frame.title:SetText(exporting and "Export route" or "Import route")
   if exporting then
     frame.help:SetText("Press Ctrl+C to copy. Share the text or paste it on another character.")
-    frame.note:SetText("Includes the map, path, planning mode, range and herb sites. No names, history or yields.")
+    frame.note:SetText("Shares the map, path, planning mode, range and resources. No names, history or amounts.")
     local text, count = R.ExportRoute(frame.route)
     frame.box:SetText(text or "")
     frame.select:SetShown(text ~= nil)
-    frame.status:SetText(text and (#frame.route.points .. " points  ·  " .. count .. " herb sites") or count)
+    frame.status:SetText(text and (Summary(frame.route, count) .. #frame.route.points .. " points") or count)
     if text then SelectText(frame) end
   else
     frame.help:SetText("Paste the full export with Ctrl+V. Preview the map, then close the preview to save.")
-    frame.note:SetText("Merging adds each new herb site as one discovery. It does not replace local sites.")
+    frame.note:SetText("Merging adds new resource locations, not visits or quantities. It keeps your own discoveries.")
     frame.box:SetText("")
     frame.box:SetFocus()
   end
@@ -44,7 +48,7 @@ end
 
 local function UpdateSave(frame)
   local duplicate = R.FindSharedRoute(frame.draft)
-  local info = #frame.rows .. " herb sites  ·  "
+  local info = Summary(frame.draft, #frame.rows)
   if duplicate then
     info = info .. (duplicate.trashed and "Same path in Trash. Restore it instead." or "This path is already saved.")
   else

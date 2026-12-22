@@ -13,6 +13,7 @@ const mocks = `
   function tIndexOf(t, value) for i, v in ipairs(t) do if v == value then return i end end end
   function date() return "12:34:56" end
   NUM_BAG_SLOTS, NUM_TOTAL_EQUIPPED_BAG_SLOTS = 4, 5
+  bit = {band=function(a,b) return a & b end}
   function wipe(t) for k in pairs(t) do t[k]=nil end; return t end
   C_Container = {
     GetContainerNumSlots = function(bag)
@@ -28,12 +29,14 @@ const mocks = `
   }
   C_Item = {
     GetItemInfoInstant = function(id)
-      local info=catalog['item:'..id].info
+      local entry=catalog['item:'..id]
+      if not entry or entry.uncached then return end
+      local info=entry.info
       return id,nil,nil,nil,nil,info[12],info[13]
     end,
     GetItemInfo = function(link)
       itemLookups = itemLookups + 1
-      local entry = catalog[link]
+      local entry = catalog[type(link)=='number' and 'item:'..link or link]
       if entry and not entry.uncached then return table.unpack(entry.info, 1, 17) end
     end,
     RequestLoadItemDataByID = function(id) requests[id] = true end,
@@ -41,7 +44,7 @@ const mocks = `
   }
   function defineItem(id, vendor, auction, bind, accountBound)
     local link = "item:" .. id
-    catalog[link] = {info = {[1] = "Item", [2] = link, [3] = 1, [11] = vendor, [14] = bind or 0}, accountBound = accountBound}
+    catalog[link] = {info = {[1] = "Item", [2] = link, [3] = 1, [11] = vendor, [12] = 15, [13] = 0, [14] = bind or 0}, accountBound = accountBound}
     prices[link] = auction
     return link
   end
@@ -199,6 +202,7 @@ function run(name, test) {
     file(["Auctionator", "Source", "Utilities", "CreatePaddedMoneyString.lua"]);
     file(["FictiveFixesForever", "Modules", "Economy", "Pricing.lua"], "namespace");
     file(["FictiveFixesForever", "Modules", "Economy", "Inventory.lua"], "namespace");
+    file(["FictiveFixesForever", "Modules", "Economy", "Resources.lua"], "namespace");
     execute(`Auctionator.API.v1.GetAuctionPriceByItemID = function(_, id)
       priceQueries=priceQueries+1; return prices['item:'..id] end`, "Auctionator material quotes");
     for (const script of ["Core/Session.lua", "Core/Values.lua", "UI/Tracker.lua", "UI/Windows.lua", "UI/ValueDebug.lua"]) {
@@ -254,6 +258,104 @@ run("Harvest and Bag Value agree to the copper across live stacks, sorting, tran
   Auctionator=nil
   local offline=check(3000+4*500000,12)
   assert(offline.bags.best==3000+4*500000+15*20)
+`);
+
+run("Forever herbs and minerals agree across both bag totals without counting smelted bars", `
+  local stacks={}
+  for _,id in ipairs({248823,248821,248822,249399,268418,248815,249391,249425,249426,251291,249726}) do
+    local link=defineItem(id,1,100)
+    catalog[link].info[12],catalog[link].info[13]=7,7
+    stacks[#stacks+1]=slot(id,2,false)
+  end
+  liveBags={stacks}
+  newBag(true); Module:Enable(); Module:Refresh()
+  local result=Module.result
+  assert(result.bagHerbs==1000 and result.bagMinerals==800 and result.bagMaterials==1800)
+  local tracker={panel={},counts={},cash=0}
+  for mode,expected in pairs({herbs=1000,mining=800,both=1800}) do
+    tracker.mode=mode
+    local total,missing=namespace.Harvest.RefreshValues(tracker,false)
+    assert(total==expected and not missing)
+  end
+`);
+
+run("mixed gathering inspectors reconcile shared yields, specialty bags, unknowns and bank transfers", `
+  local H=namespace.Harvest
+  local function material(id, price, subclass, bind, account)
+    local link=defineItem(id, 3, price, bind, account)
+    catalog[link].info[12],catalog[link].info[13]=7,subclass
+  end
+  material(13463,100,9)
+  material(8153,150,9) -- Herb byproduct, not a craft-target herb.
+  material(2770,700000,7)
+  material(2835,nil,7)
+  material(12363,800000,7)
+  material(2840,500,7) -- A bar is not ore.
+  material(2771,100,7,1)
+  material(2772,200,7,2,true)
+  material(900001,50,7)
+  namespace.Addon.db.char.harvestResources={[900001]='both'}
+  namespace.Addon.db.char.merchantPrices={[2770]=500}
+  assert(H.IsHerb(13463) and not H.IsHerb(8153) and not H.IsHerb(2770))
+  liveBags={{slot(13463,2,false),slot(8153,1,false),slot(2770,3,false),slot(2770,4,true),slot(900001,5,false)},
+    [6]={slot(2770,2,false),slot(2835,3,false),slot(12363,1,false),slot(2840,8,false),slot(2771,1,false),slot(2772,3,false)}}
+  current.bankTabs={{slots={slot(2770,2,false)}}}
+  -- Deliberately use a synthetic mining bit. The client, not a hardcoded mask, decides eligibility.
+  C_Item.GetItemFamily=function(id) return ({[2447]=32,[2770]=4096})[id] end
+  local families={[0]=0,32,4096,4128,128,0}
+  C_Container.GetContainerNumFreeSlots=function(bag) return bag+1,families[bag] end
+  newBag(true); Module:Enable(); Module.toggleButton.scripts.OnClick()
+  Module:Refresh(); Module.debugButton.scripts.OnClick()
+  local d=Module.valueDebug
+  local tracker={panel={},counts={},cash=0}
+  local h=namespace.ValueDebug.Create(UIParent,'Harvest',function() H.RefreshValues(tracker,false) end)
+  tracker.panel.valueDebug=h; h:Show()
+  local function check(mode,field,expected,count,missing,slots)
+    tracker.mode=mode
+    local bags,unknown,free=H.RefreshValues(tracker,false)
+    assert(free==slots and bags==expected and unknown==(missing>0),mode..' slots or price')
+    assert(Module.result[field]==expected and h.totalCopper==expected and d.totalCopper==expected,mode..' totals')
+    assert(h.itemCount==count and d.itemCount==count and h.missing==missing and d.missing==missing,mode..' quantities')
+  end
+  check('herbs','bagHerbs',600,8,0,13)
+  local scope=d.scopeButton.scripts.OnClick
+  scope(); check('mining','bagMinerals',802750,14,3,14)
+  assert(h.title.value:find('Minerals in bags',1,true))
+  scope(); check('both','bagMaterials',803100,17,3,16)
+  assert(h.title.value:find('Materials in bags',1,true))
+  for _,view in ipairs({h,d}) do
+    view.copy.scripts.OnClick()
+    local text=view.copyView.box.text
+    assert(text:find('2770\\tItem\\t5\\t500\\t2500\\t700000\\t500',1,true))
+    assert(text:find('2835\\tItem\\t3\\tNo quote',1,true) and text:find('17 items | 803100 copper | 3 not valued',1,true))
+    assert(text:find('900001\\tItem\\t5\\t50\\t250',1,true) and not text:find('2840\\t',1,true))
+    view.copyView.back.scripts.OnClick()
+  end
+  local combined=Module.result.combined.auction
+  liveBags[1][3],liveBags[6][1]=liveBags[6][1],liveBags[1][3]
+  liveBags[1][3].itemCount=1; current.bankTabs[1].slots[1].itemCount=3
+  Module:Refresh(); check('both','bagMaterials',802600,16,3,16)
+  assert(Module.result.combined.auction==combined and Module.result.bank.auction==1500)
+  tracker.mode='all'; tracker.cash=230
+  local _,unknown,free=H.RefreshValues(tracker,false)
+  assert(free==7 and not unknown and tracker.value==230 and h.title.value:find('All loot',1,true))
+  liveBags[1][6]=slot(2770,1,nil)
+  catalog['item:900001'].uncached=true; namespace.Addon.db.char.harvestResources=nil
+  Module:Refresh(); check('both','bagMaterials',802350,17,9,16)
+  assert(requests[900001] and Module.result.missingBinding==1)
+  liveBags[1][6].isBound=false; catalog['item:900001'].uncached=nil
+  prices['item:2835']=10
+  Module:Refresh(); check('both','bagMaterials',802880,12,0,16)
+  catalog['item:12363'].uncached=true
+  Module:Refresh(); check('both','bagMaterials',2880,12,1,16)
+  assert(requests[12363], 'A catalog ID alone cannot prove the stack is tradeable')
+  local family=C_Item.GetItemFamily
+  C_Item.GetItemFamily=function(id) if id~=2770 then return family(id) end end
+  check('both','bagMaterials',2880,12,1,13)
+  assert(requests[2770] and tracker.pendingBagFamily[2770])
+  C_Item.GetItemFamily=family
+  check('both','bagMaterials',2880,12,1,16)
+  assert(not tracker.pendingBagFamily[2770])
 `);
 
 run("live legacy and tabbed banks replace rather than supplement cached bank stacks", `
@@ -364,6 +466,8 @@ run("debug compares cached prices and quantities without refreshing or losing pa
   toggle(); assert(not d.shown); toggle()
   assert(priceQueries==queries and d.total.value==money(130050))
   local scope,column=d.scopeButton.scripts.OnClick,d.columnButton.scripts.OnClick
+  scope(); assert(d.itemCount==0 and d.totalCopper==0)
+  scope(); assert(d.itemCount==14 and d.totalCopper==130050)
   scope(); assert(d.pageText.value=='1 / 2' and d.total.value==money(131250))
   d.next.scripts.OnClick()
   assert(d.rows[1].id.value=='13463' and d.count.value=='26' and d.total.value==money(131250))

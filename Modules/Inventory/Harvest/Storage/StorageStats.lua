@@ -98,7 +98,7 @@ local function RouteBytes(stats)
   return routes
 end
 
-local featureKeys = {"pickups", "route", "catalog", "observations", "sites", "quotes", "points", "spawns"}
+local featureKeys = {"pickups", "route", "catalog", "observations", "sites", "quotes", "points", "spawns", "trailSites"}
 
 -- Maintenance needs only the total. The dashboard also groups the same bytes by feature.
 function S.Estimate(stats)
@@ -153,10 +153,10 @@ function S.DataRows()
   Row("Estimated monthly growth", rate and Bytes(rate * 30) or "No tracked time",
     "Assumes one farming hour per day for 30 days at the same rate, before future cleanup.")
   Row("Recorded positions", f.route.count .. " movement points",
-    ("%d pickup coordinates  ·  %s distinct known herb sites  ·  %d encounter summaries"):format(stats.locations, unique or "Unknown", stats.encounters))
+    ("%d pickup coordinates  ·  %s distinct gathering sites  ·  %d encounter summaries"):format(stats.locations, unique or "Unknown", stats.encounters))
 
   local pickups = f.pickups.bytes + f.catalog.bytes
-  Row("Pickups and herb coordinates", Bytes(pickups),
+  Row("Pickups and gathering coordinates", Bytes(pickups),
     ("%d loot entries (%s)  ·  Site catalogs (%s)  ·  Older entries can be compressed further, not deleted."):format(f.pickups.count, Bytes(f.pickups.bytes), Bytes(f.catalog.bytes)))
   Row("Movement recordings", Bytes(f.route.bytes), ("%d points. Keep the latest %d recordings plus favorites."):format(f.route.count, H.settings().routeLimit or 20))
   Row("Activity and anonymous encounters", Bytes(f.observations.bytes),
@@ -166,7 +166,7 @@ function S.DataRows()
   Row("Session details and indexes", Bytes(stats.sessions - pickups - f.route.bytes - f.observations.bytes - f.sites.bytes - f.quotes.bytes),
     #M.sessions .. " sessions. Includes totals, labels and session indexes.")
   Row("Saved routes and Trash", Bytes(stats.routes), ("%d routes  ·  %d waypoints (%s)  ·  %d source positions (%s)"):format(
-    #R.items, f.points.count, Bytes(f.points.bytes), f.spawns.count, Bytes(f.spawns.bytes)))
+    #R.items, f.points.count, Bytes(f.points.bytes), f.spawns.count + f.trailSites.count, Bytes(f.spawns.bytes + f.trailSites.bytes)))
   Row("Storage index", Bytes(total - stats.sessions - stats.routes), "Character storage information and optimization status.")
   return rows
 end

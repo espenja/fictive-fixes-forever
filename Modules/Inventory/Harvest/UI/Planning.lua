@@ -6,10 +6,10 @@ local modes = {"Exact", "Conservative", "Balanced", "Aggressive", "Custom"}
 local fraction = {Exact = 1, Conservative = 0.5, Balanced = 0.75, Aggressive = 0.95, Custom = 1}
 local limit = 500
 
--- The minimap zoom radius does not tell us when the client reveals a herb.
+-- The minimap zoom radius does not tell us when the client reveals a node.
 local function DefaultRadius() return H.settings().detectionYards or 0 end
-H.module.options.args.routes.args.detectionYards = {type = "range", name = "Herb detection range (yards)",
-  desc = "Set your observed tracking distance, not the minimap size. Zero keeps new routes exact.",
+H.module.options.args.routes.args.detectionYards = {type = "range", name = "Gathering detection range (yards)",
+  desc = "Both professions use this observed distance, not the minimap size. Zero keeps new routes exact.",
   order = 7, min = 0, max = limit, step = 1, get = DefaultRadius,
   set = function(_, value) H.settings().detectionYards = value end}
 
@@ -134,9 +134,26 @@ local function Travel(yards)
   return ("%.2f km  ·  %s"):format(yards * 0.0009144, H.Clock(math.floor(yards / 14 + 0.5)))
 end
 
+-- Keep observations visible when coverage is off, unavailable or not applicable to a recording.
+local function DrawSites(frame, flags)
+  local locations = frame.route.spawns or frame.route.trailSites
+  if locations then
+    local height = frame.map:GetHeight()
+    for i, site in ipairs(locations) do
+      H.MapSite(frame.map, frame.sites, i, site.x, site.y, site.profession, 1,
+        site.y * height < 20 and -13 or 13, flags and not flags[i])
+    end
+  end
+  H.TrimMapSites(frame.sites, locations and #locations or 0)
+end
+
 function R.DrawCoverage(frame)
   local p, route = frame.planning, frame.route
-  if not route.spawns then H.HideCorridor(frame.map); return end
+  if not route.spawns then
+    H.HideCorridor(frame.map)
+    DrawSites(frame)
+    return
+  end
   local mode, radius = p.settings:Get()
   local width, height = H.MapYards(route.map)
   local err = Validate(route.map, mode, radius)
@@ -144,6 +161,7 @@ function R.DrawCoverage(frame)
     or "Estimate at 100% mount speed (14 yd/s), without gathering or terrain."))
   if err or not width then
     H.HideCorridor(frame.map)
+    DrawSites(frame)
     p.count:SetText(err and "" or "Map scale unavailable. Distances and coverage are unknown.")
     p.exact:SetText("")
     p.current:SetText("")
@@ -172,6 +190,7 @@ function R.DrawCoverage(frame)
   end
   if p.show then H.DrawCorridor(frame.map, spawns, points, width, height, range, p.flags)
   else H.HideCorridor(frame.map) end
+  DrawSites(frame, p.show and p.flags or nil)
 end
 
 function R.CreatePlanning(frame, beginEdit)

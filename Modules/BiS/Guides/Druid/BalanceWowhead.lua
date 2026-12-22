@@ -56,7 +56,7 @@ TierStep("Saving the Best for Last", "turn in Wildheart Cowl and Vest",
   .. " to unlock this final turn-in.", 226773, 226776)
 Source("Vendor", "Booty Bay, Stranglethorn Vale", "Buy from " .. Key("Pix Xizzix") .. " (both factions).", 272406, 272411, 272430, 272438)
 Source("World drop", "BoE", "Search the " .. Key("Auction House") .. " for the base item and inspect the listed suffix.",
-  10217, 10248, 10249, 10250, 10251, 10252, 10255, 15435)
+  10217, 10248, 10249, 10250, 10251, 10252, 10254, 10255, 15435)
 Source("World drop", "BoE", "Drops from enemies in the world. Check the " .. Key("Auction House") .. ".", 873, 2243)
 Source("Crafting", "Tailoring", "Have a " .. Key("tailor") .. " who knows the pattern make it, or check the " .. Key("Auction House") .. ".", 18405, 19050, 19059)
 Source("Crafting", "Leatherworking", "Have a " .. Key("leatherworker") .. " who knows the pattern make it.", 15066, 15067, 18510)
@@ -74,10 +74,6 @@ Route("Dungeon drop", "Upper Blackrock Spire", "Lord Valthalak (summoned boss)."
   .. Key("Lord Valthalak") .. ".", 22335, 22339)
 Dungeon("Upper Blackrock Spire", "Jed Runewatcher (rare spawn).", 12930)
 Dungeon("Upper Blackrock Spire", "Goraluk Anvilcrack.", 18048)
-Route("Dungeon drop", "Lower Blackrock Spire", "Urok Doomhowl (summoned boss).",
-  "Loot " .. Item("Omokk's Head") .. " from " .. Key("Highlord Omokk") .. " and pick up the " .. Item("Roughshod Pike")
-  .. " along the bridge route before the spiders. After " .. Key("Mother Smolderweb") .. ", use the pike at "
-  .. Key("Urok's Tribute Pile") .. " with the head in your bags. Clear the waves and kill " .. Key("Urok Doomhowl") .. ".", 13258)
 Dungeon("Lower Blackrock Spire", "Quartermaster Zigris.", 13253)
 Dungeon("Lower Blackrock Spire", "Highlord Omokk.", 13170)
 Dungeon("Lower Blackrock Spire", "Mother Smolderweb.", 13213)
@@ -160,20 +156,70 @@ TierRoute(281000, "Grovekeeper Vest", "Corrupted Chestguard of the Warden", "The
 TierRoute(281003, "Grovekeeper Grips", "Corrupted Gloves of the Warden", "Ravus and Darlissa", "Barrow Deeps", "Blood Pact", "Dire Maul (West)")
 TierRoute(281001, "Grovekeeper Trousers", "Corrupted Leggings of the Warden", "Sonya Darkhallow", "Barrow Deeps", "A Kingly Tribute", "Dire Maul (North)")
 TierRoute(281002, "Grovekeeper Stompers", "Corrupted Boots of the Warden", "Tracker Stillwind", "Hyjal Summit", "The Path of Frost", "Scholomance")
-Route("Raid drop", "Hyjal Summit", "Valdrus Blackthorne.", "Defeat " .. Key("Valdrus Blackthorne") .. " in Hyjal Summit.", 278495)
-Route("Raid drop", "Hyjal Summit", "Nythus the Dreambound.", "Defeat " .. Key("Nythus the Dreambound") .. " in Hyjal Summit.", 278441, 278395)
-Route("Raid drop", "Hyjal Summit", "Council of Thorns.", "Defeat " .. Key("Council of Thorns") .. " in Hyjal Summit.", 278460)
-Route("Source unconfirmed", "Not verified", "No specific boss source is confirmed.",
-  "The current Wowhead Balance guide lists this item only as TBC. " .. Key("No boss source is confirmed") .. " in the loot records checked.", 280208)
+local function Raid(location, boss, ...)
+  Source("Raid drop", location, "Defeat " .. Key(boss) .. ".", ...)
+end
+Raid("Hyjal Summit", "Valdrus Blackthorne (The Wild King)", 278495, 279482, 280208)
+Raid("Hyjal Summit", "Nythus the Dreambound", 278441)
+Raid("Hyjal Summit", "Council of Thorns (Lady Starsong)", 278457, 278460)
+Route("Raid chest", "Hyjal Summit", "Dreambound Cache after Nythus the Dreambound.",
+  "Defeat " .. Key("Nythus the Dreambound") .. " in Hyjal Summit, then loot the " .. Item("Dreambound Cache") .. ".", 278395)
+Raid("Barrow Deeps", "Umbrinoth", 278946, 278970)
+Raid("Barrow Deeps", "Del'lynar Songwood", 278941, 278971, 278975)
+Raid("Barrow Deeps", "Sonya Darkhallow", 278981)
+Raid("Barrow Deeps", "Ravus and Darlissa", 278964, 278966)
+Raid("Barrow Deeps", "Gharalis the Abyssal", 278428)
+Route("Source unconfirmed", "Barrow Deeps", "No specific boss source is confirmed.",
+  "WoWTBC.gg lists " .. Key("Barrow Deeps") .. " but does not name a boss.", 278948)
 
 -- Ranked gear tables from the current Wowhead guide revision.
 local wowhead = {
   guide = "https://www.wowhead.com/forever/guide/classes/druid/balance/bis-gear",
   author = "DrWonder",
-  updated = "2026-12-15",
+  updated = "2026-12-17",
   patch = "1.60.1",
   reals = {[272406] = 75, [272411] = 75, [272430] = 50, [272438] = 125},
   acquisition = acquisition,
+  sets = {
+    {name = "Active BiS", note = "Wowhead's highest-DPS set. Other combinations can come within about 1% if you stay at the hit cap.", picks = {
+      {"Head", "Head", {278457, "Starsong Circlet"}, "Lady Starsong in Hyjal Summit"},
+      {"Neck", "Neck", {278495, "King's Covenant"}, "Valdrus Blackthorne in Hyjal Summit"},
+      {"Shoulders", "Shoulders", {278946, "Deepburn Mantle"}, "TBC"},
+      {"Back", "Back", {278270, "Decayer's Drape"}, "Ancient of Decay in Hyjal Summit"},
+      {"Chest", "Chest", {278307, "Starshaper Vestments"}, "Anara Chillwind in Hyjal Summit"},
+      {"Wrist", "Wrists", {280208, "Bracers of the Unmade King"}, "Valdrus Blackthorne in Hyjal Summit"},
+      {"Hands", "Hands", {278941, "Songwood Grasps"}, "TBC"},
+      {"Waist", "Waist", {18405, "Belt of the Archmage"}, "Tailoring: Belt of the Archmage"},
+      {"Legs", "Legs", {278414, "Miststalker Leggings"}, "Old Gloomlurker in Hyjal Summit"},
+      {"Feet", "Feet", {278274, "Summitrider Footpads"}, "Sylvestris Dusksong in Hyjal Summit"},
+      {"Ring 1", "Rings", {278395, "Band of the Bound Wyrm"}, "Dreambound Cache"},
+      {"Ring 2", "Rings", {278981, "Signet of Darkhallow"}, "TBC"},
+      {"Trinket 1", "Trinkets", {272438, "Weakness Analyzer"}, "Pix Xizzix in Stranglethorn Vale"},
+      {"Trinket 2", "Trinkets", {278304, "Prism of Duality"}, "Anara Chillwind in Hyjal Summit"},
+      {"Weapon", "2H Weapons", {278229, "Soulrip Staff"}, "Kathris in Hyjal Summit"},
+      {"Idol", "Idols", {272430, "Swarming Idol"}, "Pix Xizzix in Stranglethorn Vale"},
+    }},
+    {name = "Pre-Raid BiS", note = "Wowhead recommends the six-piece Feralheart Raiment set before raiding.", picks = {
+      {"Head", "Head", {226773, "Feralheart Cowl"}, "Deliana (Alliance) or Mokvar (Horde)"},
+      {"Neck", "Neck", {19426, "Orb of the Darkmoon"}, "1200 Tickets - Orb of the Darkmoon"},
+      {"Shoulders", "Shoulders", {226778, "Feralheart Spaulders"}, "Deliana (Alliance) or Mokvar (Horde)"},
+      {"Back", "Back", {272411, "Arcanoweave Cloak"}, "Pix Xizzix in Stranglethorn Vale"},
+      {"Chest", "Chest", {226776, "Feralheart Vest"}, "Deliana (Alliance) or Mokvar (Horde)"},
+      {"Wrist", "Wrists", {226775, "Feralheart Wraps"}, "Deliana (Alliance) or Mokvar (Horde)"},
+      {"Hands", "Hands", {226777, "Feralheart Hands"}, "Deliana (Alliance) or Mokvar (Horde)"},
+      {"Waist", "Waist", {18405, "Belt of the Archmage"}, "Tailoring: Belt of the Archmage"},
+      {"Legs", "Legs", {252486, "Ironfeather Leggings"}, "Leatherworking: Ironfeather Leggings"},
+      {"Feet", "Feet", {226774, "Feralheart Galoshes"}, "Deliana (Alliance) or Mokvar (Horde)"},
+      {"Ring 1", "Rings", {12543, "Songstone of Ironforge", faction = "Alliance"}, "The Princess's Surprise"},
+      {"Ring 1", "Rings", {12545, "Eye of Orgrimmar", faction = "Horde"}, "The Princess Saved?"},
+      {"Ring 2", "Rings", {22339, "Rune Band of Wizardry"}, "Lord Valthalak in Blackrock Spire"},
+      {"Trinket 1", "Trinkets", {272438, "Weakness Analyzer"}, "Pix Xizzix in Stranglethorn Vale"},
+      {"Trinket 2", "Trinkets", {13968, "Eye of the Beast"}, "General Drakkisath's Demise"},
+      {"Weapon", "2H Weapons", {20069, "Ironbark Staff", faction = "Alliance"}, "The League of Arathor Exalted"},
+      {"Weapon", "2H Weapons", {20220, "Ironbark Staff", faction = "Horde"}, "The Defilers Exalted"},
+      {"Idol", "Idols", {272430, "Swarming Idol"}, "Pix Xizzix in Stranglethorn Vale"},
+    }},
+  },
   slots = {
     {
       label = "Head",
@@ -189,7 +235,7 @@ local wowhead = {
     {
       label = "Neck",
       rows = {
-        {"BiS", "TBC", {{278495, "King's Covenant"}}},
+        {"BiS", "Valdrus Blackthorne in Hyjal Summit", {{278495, "King's Covenant"}}},
         {"Good Alternative", "Sylvestris Dusksong in Hyjal Summit", {{278546, "Shockseed Amulet"}}},
         {"Pre-BiS", "1200 Tickets - Orb of the Darkmoon", {{19426, "Orb of the Darkmoon"}}},
         {"Good Alternative", "Cannon Master Willey in Stratholme", {{22403, "Nacreous Shell Necklace"}}},
@@ -198,9 +244,10 @@ local wowhead = {
     {
       label = "Shoulders",
       rows = {
-        {"BiS", "Chillhowl in The Barrow Deeps", {{278607, "Auroral Epaulets"}}},
+        {"BiS", "TBC", {{278946, "Deepburn Mantle"}}},
+        {"Good Alternative", "Chillhowl in The Barrow Deeps", {{278607, "Auroral Epaulets"}}},
+        {"Good Alternative", "Valdrus Blackthorne in Hyjal Summit", {{279482, "Mantle of Malignant Ascension"}}},
         {"Good Alternative", "TBC", {{278441, "Dreamless Sky Epaulets"}}},
-        {"Good Alternative", "Valdrus Blackthorne", {{279482, "Mantle of Malignant Ascension"}}},
         {"Pre-BiS", "Deliana (Alliance) or Mokvar (Horde)", {{226778, "Feralheart Spaulders"}}},
         {"BoE/Craftable", "Tailoring: Mantle of the Timbermaw", {{19050, "Mantle of the Timbermaw"}}},
       },
@@ -218,31 +265,33 @@ local wowhead = {
     {
       label = "Chest",
       rows = {
-        {"BiS", "Ancient of Decay in Hyjal Summit", {{278236, "Robe of Withered Boughs"}}},
-        {"Good Alternative", "Anara Chillwind in Hyjal Summit", {{278307, "Starshaper Vestments"}}},
+        {"BiS", "Anara Chillwind in Hyjal Summit", {{278307, "Starshaper Vestments"}}},
         {"Good Alternative", "Elder Minderel in Hyjal Summit", {{278541, "Vest of Unshackled Beasts"}}},
+        {"Good Alternative", "Darlissa in The Barrow Deeps", {{278964, "Darlissa's Embrace"}}},
         {"Pre-BiS", "Deliana (Alliance) or Mokvar (Horde)", {{226776, "Feralheart Vest"}}},
-        {"Good Alternative", "Impaan the Imprisoner in Blackmaw Hold", {{280057, "Robes of Dark Summons"}}},
         {"BoE/Craftable", "BoE world drop", {{10254, "Master's Robe of Magic", suffix = " of Magic"}}},
+        {"Good Alternative", "Ancient of Decay in Hyjal Summit", {{278236, "Robe of Withered Boughs"}}},
       },
     },
     {
       label = "Wrists",
       rows = {
-        {"BiS", "TBC", {{280208, "Bracers of the Unmade King"}}},
+        {"BiS", "Valdrus Blackthorne in Hyjal Summit", {{280208, "Bracers of the Unmade King"}}},
+        {"BoE/Craftable", "BoE world drop", {{10248, "Master's Bracers of Magic", suffix = " of Magic"}}},
+        {"Good Alternative", "The Unforgiven in Stratholme", {{13409, "Tearfall Bracers of Magic", suffix = " of Magic"}}},
         {"Good Alternative", "Bandalar, Summit Guardian in Hyjal Summit", {{278210, "Moonwake Bands"}}},
         {"Good Alternative", "Elder Minderel in Hyjal Summit", {{278542, "Dreamsap Wristguards"}}},
-        {"BoE/Craftable", "BoE world drop", {{10248, "Master's Bracers of Magic", suffix = " of Magic"}}},
         {"Pre-BiS", "Deliana (Alliance) or Mokvar (Horde)", {{226775, "Feralheart Wraps"}}},
       },
     },
     {
       label = "Hands",
       rows = {
-        {"BiS", "Onyxia", {{278552, "Grips of Influence"}}},
+        {"BiS", "TBC", {{278941, "Songwood Grasps"}}},
+        {"Good Alternative", "TBC", {{278971, "Gloves of Distant Self"}}},
+        {"Good Alternative", "Onyxia in Onyxia's Lair", {{278552, "Grips of Influence"}}},
         {"Good Alternative", "Ancient of Decay in Hyjal Summit", {{279485, "Gloves of Unbound Thought"}}},
         {"Good Alternative", "TBC", {{281003, "Grovekeeper Grips"}}},
-        {"Good Alternative", "Urok Doomhowl in Blackrock Spire", {{13258, "Slaghide Gauntlets of Magic", suffix = " of Magic"}}},
         {"Good Alternative", "Quartermaster Zigris in Blackrock Spire", {{13253, "Hands of Power"}}},
         {"BoE/Craftable", "BoE world drop", {{10251, "Master's Gloves of Magic", suffix = " of Magic"}}},
         {"BoE/Craftable", "Leatherworking: Grovekeeper Grips", {{273885, "Grovekeeper Grips"}}},
@@ -253,10 +302,11 @@ local wowhead = {
       label = "Waist",
       rows = {
         {"BiS / Pre-BiS", "Tailoring: Belt of the Archmage", {{18405, "Belt of the Archmage"}}},
-        {"Good Alternative", "Bandalar, Summit Guardian in Hyjal Summit", {{278204, "Wildkeeper's Cord"}}},
+        {"BiS", "Bandalar, Summit Guardian in Hyjal Summit", {{278204, "Wildkeeper's Cord"}}},
+        {"Good Alternative", "Gharalis the Abyssal", {{278428, "Cincture of Possession"}}},
         {"Good Alternative", "The League of Arathor or The Defilers Honored", {{20047, "Highlander's Cloth Girdle", faction = "Alliance", source = "The League of Arathor Honored"}, {20163, "Defiler's Cloth Girdle", faction = "Horde", source = "The Defilers Honored"}}},
-        {"Good Alternative", "Sylvestris Dusksong in Hyjal Summit", {{278272, "Belt of Restorative Gales"}}},
         {"Good Alternative", "Deliana (Alliance) or Mokvar (Horde)", {{226772, "Feralheart Sash"}}},
+        {"Good Alternative", "Sylvestris Dusksong in Hyjal Summit", {{278272, "Belt of Restorative Gales"}}},
         {"BoE/Craftable", "BoE world drop", {{10255, "Master's Belt of Magic", suffix = " of Magic"}}},
       },
     },
@@ -265,8 +315,8 @@ local wowhead = {
       rows = {
         {"BiS", "Old Gloomlurker in Hyjal Summit", {{278414, "Miststalker Leggings"}}},
         {"Pre-BiS", "Leatherworking: Ironfeather Leggings", {{252486, "Ironfeather Leggings"}}},
+        {"Good Alternative", "TBC", {{278970, "Legwraps of Gathering Flame"}}},
         {"Good Alternative", "Amethrax in The Barrow Deeps", {{278663, "Cabochon-Stitched Leggings"}}},
-        {"Good Alternative", "Vaelorian in Hyjal Summit", {{278520, "Moonscribe Trousers"}}},
         {"BoE/Craftable", "BoE world drop", {{10252, "Master's Leggings of Magic", suffix = " of Magic"}}},
       },
     },
@@ -274,9 +324,10 @@ local wowhead = {
       label = "Feet",
       rows = {
         {"BiS", "Sylvestris Dusksong in Hyjal Summit", {{278274, "Summitrider Footpads"}}},
+        {"Good Alternative", "TBC", {{278966, "Footpads of Secret Trysts"}}},
         {"Good Alternative", "TBC", {{281002, "Grovekeeper Stompers"}}},
-        {"BoE/Craftable", "Leatherworking: Grovekeeper Stompers", {{273887, "Grovekeeper Stompers"}}},
         {"Pre-BiS", "Deliana (Alliance) or Mokvar (Horde)", {{226774, "Feralheart Galoshes"}}},
+        {"BoE/Craftable", "Leatherworking: Grovekeeper Stompers", {{273887, "Grovekeeper Stompers"}}},
         {"BoE/Craftable", "BoE world drop", {{15435, "Supreme Shoes of Magic", suffix = " of Magic"}}},
         {"Good Alternative", "Hydrospawn in Dire Maul", {{18322, "Waterspout Boots"}}},
       },
@@ -284,13 +335,15 @@ local wowhead = {
     {
       label = "Rings",
       rows = {
-        {"BiS", "TBC, and The Watchers Exalted", {{278395, "Band of the Bound Wyrm", source = "TBC,"}, {275982, "Warden's Signet of Brilliance", source = "The Watchers Exalted"}}},
-        {"Good Alternative", "Amethrax in The Barrow Deeps", {{278921, "Ring of Violet Diamonds"}}},
-        {"Good Alternative", "Darkmaster Gandling in Scholomance", {{22433, "Don Mauricio's Band of Domination"}}},
+        {"BiS", "TBC, and Dreambound Cache", {{278981, "Signet of Darkhallow", source = "TBC,"}, {278395, "Band of the Bound Wyrm", source = "Dreambound Cache"}}},
+        {"BiS", "TBC, and The Watchers Exalted", {{278981, "Signet of Darkhallow", source = "TBC,"}, {275982, "Warden's Signet of Brilliance", source = "The Watchers Exalted"}}},
+        {"Good Alternative", "The Watchers Revered", {{275977, "Watcher's Signet of Brilliance"}}},
         {"Good Alternative", "Lord Valthalak in Blackrock Spire", {{22339, "Rune Band of Wizardry"}}},
         {"Good Alternative", "Pix Xizzix in Stranglethorn Vale", {{272406, "Channeler's Ring"}}},
-        {"Pre-BiS", "The Princess's Surprise or The Princess Saved?, and Lord Valthalak in Blackrock Spire", {{12543, "Songstone of Ironforge", faction = "Alliance", source = "The Princess's Surprise"}, {12545, "Eye of Orgrimmar", faction = "Horde", source = "The Princess Saved?"}, {22339, "Rune Band of Wizardry", source = "Lord Valthalak in Blackrock Spire"}}},
+        {"Good Alternative", "Amethrax in The Barrow Deeps", {{278921, "Ring of Violet Diamonds"}}},
+        {"Good Alternative", "Darkmaster Gandling in Scholomance", {{22433, "Don Mauricio's Band of Domination"}}},
         {"Good Alternative", "Gaelden Hammersmith (Alliance) or Grunnda Wolfheart (Horde) in Alterac Valley", {{19325, "Don Julio's Band"}}},
+        {"Pre-BiS", "The Princess's Surprise or The Princess Saved?, and Lord Valthalak in Blackrock Spire", {{12543, "Songstone of Ironforge", faction = "Alliance", source = "The Princess's Surprise"}, {12545, "Eye of Orgrimmar", faction = "Horde", source = "The Princess Saved?"}, {22339, "Rune Band of Wizardry", source = "Lord Valthalak in Blackrock Spire"}}},
       },
     },
     {
@@ -298,6 +351,7 @@ local wowhead = {
       rows = {
         {"BiS", "Pix Xizzix in Stranglethorn Vale and Anara Chillwind in Hyjal Summit", {{272438, "Weakness Analyzer", source = "Pix Xizzix in Stranglethorn Vale"}, {278304, "Prism of Duality", source = "Anara Chillwind in Hyjal Summit"}}},
         {"Good Alternative", "Jed Runewatcher in Blackrock Spire", {{12930, "Briarwood Reed"}}},
+        {"Good Alternative", "TBC", {{278975, "Inverted Stopwatch"}}},
         {"Pre-BiS", "Pix Xizzix in Stranglethorn Vale and General Drakkisath's Demise", {{272438, "Weakness Analyzer", source = "Pix Xizzix in Stranglethorn Vale"}, {13968, "Eye of the Beast", source = "General Drakkisath's Demise"}}},
         {"Good Alternative", "Mother Smolderweb in Blackrock Spire", {{13213, "Smolderweb's Eye"}}},
         {"BoE/Craftable", "Enchanting", {{249469, "Frozen Heart of the Mountain"}}},
@@ -321,7 +375,6 @@ local wowhead = {
         {"Good Alternative", "Lady Starsong in Hyjal Summit", {{278454, "Astralthorn Dagger"}}},
         {"Good Alternative", "Bandalar, Summit Guardian in Hyjal Summit", {{278209, "Bandalar's Grasp"}}},
         {"Pre-BiS", "The League of Arathor or The Defilers Exalted", {{20070, "Sageclaw", faction = "Alliance", source = "The League of Arathor Exalted"}, {20214, "Mindfang", faction = "Horde", source = "The Defilers Exalted"}}},
-        {"Good Alternative", "Steelbark Ancient in Hyjal Summit", {{279513, "Dream's Divide"}}},
         {"BoE/Craftable", "BoE world drop", {{2243, "Hand of Edward the Odd"}}},
       },
     },
@@ -339,8 +392,8 @@ local wowhead = {
       label = "Idols",
       rows = {
         {"BiS / Pre-BiS", "Pix Xizzix in Stranglethorn Vale", {{272430, "Swarming Idol"}}},
+        {"BiS", "Lady Starsong in Hyjal Summit", {{278460, "Idol of the Wild Court"}}},
         {"Good Alternative", "Dire Maul", {{23197, "Idol of the Moon"}}},
-        {"Good Alternative", "TBC", {{278460, "Idol of the Wild Court"}}},
         {"BoE/Craftable", "Enchanting", {{249441, "Talons of Wrath"}}},
       },
     },

@@ -8,9 +8,9 @@ local function ByName(a, b)
   return a.name < b.name
 end
 
-function R.HerbStats(map, selected, route)
+function R.HerbStats(map, selected, route, profession)
   local rows, groups = {}, {}
-  R.EachHerb(map, selected, function(entry, point, log, cast)
+  R.EachHerb(map, selected, function(entry, point, log, visit)
     if R.IsExcluded(route, point) then return end
     local id = entry.id
     local group = groups[id]
@@ -21,14 +21,18 @@ function R.HerbStats(map, selected, route)
       rows[#rows + 1], groups[id] = row, group
     end
     local row = group.row
-    row.count = row.count + entry.count
-    -- EachHerb visits sessions and their gathering casts in order. A cast can yield several stacks.
-    if group.log ~= log then group.log, row.sessions = log, row.sessions + 1 end
-    if group.cast ~= cast then group.cast, row.visits = cast, row.visits + 1 end
+    local kind = H.Origin(entry, log)
+    row.profession = row.profession and row.profession ~= kind and "both" or kind
+    -- Imports prove only a location. Never use them as yield samples.
+    if not log.imported then
+      row.count = row.count + entry.count
+      if group.log ~= log then group.log, row.sessions = log, row.sessions + 1 end
+      if group.visit ~= visit then group.visit, row.visits = visit, row.visits + 1 end
+    end
     local index = row.locations + 1
     group.points[index] = point
     if R.AddStop(group.zone, group.points, index) then row.locations = index end
-  end)
+  end, R.Profession(route, profession))
   table.sort(rows, ByName)
   return rows
 end
@@ -38,8 +42,8 @@ local function ByPrice(a, b)
   return a.price > b.price
 end
 
--- All active rules must match. Pins add herbs without taking a place in the top N.
-function R.ResolveRule(map, selected, herbs, rule, route, rows)
+-- All active rules must match. Pins add resources without taking a place in the top N.
+function R.ResolveRule(map, selected, herbs, rule, route, rows, profession)
   if not rule then return herbs end
   local result, ranked = {}, rule.top and {}
   for id in pairs(herbs or {}) do result[id] = true end
@@ -56,11 +60,11 @@ function R.ResolveRule(map, selected, herbs, rule, route, rows)
     end
   end
   local priced = rule.minUnit or rule.minNode or rule.top
-  for _, row in ipairs(rows or R.HerbStats(map, selected, route)) do
+  for _, row in ipairs(rows or R.HerbStats(map, selected, route, profession)) do
     local id, price = row.id, row.price
     if (not priced or price) and (not required or required[id])
       and (not rule.minUnit or price >= rule.minUnit)
-      and (not rule.minNode or 1.0 * price * row.count >= 1.0 * rule.minNode * row.visits) then
+      and (not rule.minNode or row.visits > 0 and 1.0 * price * row.count >= 1.0 * rule.minNode * row.visits) then
       local owned = inventory and inventory(id)
       if inventory and owned == nil then return result, "Realm counts unavailable. Check Harvest goals." end
       if (not rule.low or owned < rule.low) and (not required or owned < required[id]) then

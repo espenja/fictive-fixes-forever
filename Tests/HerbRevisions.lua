@@ -4,7 +4,8 @@ local points = {{map=17,x=0.2,y=0.3}, {map=17,x=0.6,y=0.7}, {map=17,x=0.8,y=0.9,
 local route = {id=912, map=17, name='Hill', revision=1, tag='Hill 1', points=points,
   color={1,0.8,0.3}, opacity=0.9, thickness=2, mode='Exact', radius=0, adaptive=true,
   herbs={[13463]=true}, minVisits=2, sources={[12]=true}, rule={minimum=5000},
-  exclusions={{map=17,x=0.2,y=0.1,reason='Cave'}}, spawns={points[1],points[2]}}
+  exclusions={{map=17,x=0.2,y=0.1,reason='Cave'}}, profession='both',
+  spawns={{map=17,x=0.2,y=0.3,profession='mining'},{map=17,x=0.6,y=0.7,profession='both'}}}
 local window = R.ShowRevisions(route)
 assert(not window.rows[1]:IsShown())
 window:Hide()
@@ -12,6 +13,7 @@ assert(R.Remember(route, 'Change filters'))
 assert(route.points==points and route.revision==1 and route.tag=='Hill 1')
 local saved = route.versions[1]
 route.name,route.points,route.spawns = 'Field', {points[2],points[1]}, nil
+route.profession='herbs'
 route.rule.minimum,route.color[1],route.sources[12],route.herbs[13463] = 1,0,nil,nil
 route.exclusions[1].reason = 'Danger'
 route.revision,route.parentID,route.visibility,route.enabled = 2,42,'manual',false
@@ -36,6 +38,7 @@ assert(preview:IsShown() and preview:GetFrameLevel()>window:GetFrameLevel()+3, '
 R.ClosePreview()
 window.rows[1].restore.scripts.OnClick(window.rows[1].restore)
 assert(route.id==912 and route.name=='Hill' and route.revision==3 and not route.tag)
+assert(route.profession=='both' and route.spawns[1].profession=='mining' and route.spawns[2].profession=='both')
 assert(route.points[1].x==0.2 and route.spawns[1].x==0.2 and route.rule.minimum==5000)
 assert(route.parentID==42 and route.performance.runs==3 and route.visibility=='manual' and not route.enabled)
 assert(window.rows[2]:IsShown() and route.versions[1].revision==2)
@@ -53,9 +56,11 @@ assert(#route.versions==5 and route.versions[1].revision==7 and route.versions[5
 local page = assert(S.Pack('points',points))
 local block = {data=page..':'..page,count=6}
 local trail = {map=17,name='Trail',recorded=true,archive={points=block}}
+trail.trailSites={{map=17,x=0.2,y=0.3,profession='mining'}}
 assert(R.Remember(trail,'Rename'))
 local before = assert(R.ReadRevision(trail.versions[1]))
 assert(before.recorded and #before.points==6 and before.points[6].gap and not rawget(trail,'points'))
+assert(before.trailSites[1].profession=='mining' and not before.spawns)
 local n = math.ceil(132*1024/(#page+1))
 block.data,block.count = (page..':'):rep(n-1)..page,3*n
 assert(R.Remember(trail,'Move points'))

@@ -1,6 +1,6 @@
 -- Refresh live bags and the personal bank only on request. Never mix two bank snapshots.
 local _, addonTable = ...
-local P = addonTable.Pricing
+local P, Resources = addonTable.Pricing, addonTable.Resources
 local Addon = addonTable.Addon
 local Module = Addon:NewModule("BagValue")
 Module.displayName = "Bag + bank value"
@@ -148,7 +148,8 @@ local function HeaderButton(header, x, onClick)
   return button
 end
 
-local scopes = {"Bag herbs", "Bags", "Bank", "Combined"}
+local scopes = {"Bag herbs", "Bag minerals", "Bag materials", "Bags", "Bank", "Combined"}
+local resourceScopes = {["Bag herbs"] = "herb", ["Bag minerals"] = "mineral", ["Bag materials"] = "resource"}
 local columns = {"Market", "Vendor sell", "Best"}
 
 local function AddDebugItem(rows, item, count, column, bound)
@@ -164,8 +165,10 @@ local function AddDebugItem(rows, item, count, column, bound)
   end
   -- Binding affects market eligibility, not the vendor's offer for identical stacks.
   local market = not bound and column ~= "Vendor sell"
-  addonTable.ValueDebug.Add(rows, item.id, item.name, count, price, reason,
-    market and item.raw, market and item.buy, item.category, item.vendor, item.link)
+  local debug = addonTable.ValueDebug
+  local category = debug.ResourceCategory(item.herb, item.mineral) or item.category
+  debug.Add(rows, item.id, item.name, count, price, reason,
+    market and item.raw, market and item.buy, category, item.vendor, item.link)
 end
 
 local function DrawDebug(self)
@@ -175,6 +178,7 @@ local function DrawDebug(self)
   frame.scopeButton:SetText(scope)
   frame.columnButton:SetText(column)
   local bags, bank = scope ~= "Bank", scope == "Bank" or scope == "Combined"
+  local resource = resourceScopes[scope]
   local rows = {}
   frame.copy:SetShown(result ~= nil and (not bank or result.bank ~= nil))
   if not result or (bank and not result.bank) then
@@ -184,11 +188,19 @@ local function DrawDebug(self)
     return
   end
   for _, item in pairs(result.items) do
-    if item and (scope ~= "Bag herbs" or item.herb) then
+    if item and (not resource or item[resource]) then
       local tradeable = (bags and item.bags or 0) + (bank and item.bank or 0)
       local bound = (bags and item.boundBags or 0) + (bank and item.boundBank or 0)
       AddDebugItem(rows, item, tradeable, column, false)
-      AddDebugItem(rows, item, bound, column, true)
+      if not resource or column ~= "Market" then AddDebugItem(rows, item, bound, column, true) end
+    end
+  end
+  if result.pending then
+    for _, item in pairs(result.pending) do
+      if not resource or item[resource] ~= false then
+        local count = (bags and item.bags or 0) + (bank and item.bank or 0)
+        if count > 0 then addonTable.ValueDebug.Add(rows, item.id, nil, count, nil, item.reason) end
+      end
     end
   end
   local source = bank and (result.liveBank and "Live bank" or "Cached bank") or "Live bags"
@@ -288,18 +300,24 @@ local function ReadItem(link, itemID)
     return false
   end
   local class, bind = info[12], info[14]
-  local herb = class == 7 and info[13] == 9
+  local herb = Resources.Matches(itemID, "herbs", class, info[13])
+  local mineral = Resources.Matches(itemID, "mining", class, info[13])
+  if herb == nil or mineral == nil then
+    C_Item.RequestLoadItemDataByID(itemID)
+    return false
+  end
   local gear = class == 2 or class == 4
   local utilities = Auctionator and Auctionator.Utilities
   local bound = bind ~= 0 and bind ~= 2 and bind ~= 3
   local vendorable = info[11] > 0
-  if utilities and utilities.IsBound then bound = utilities.IsBound(info) end
+  if utilities and utilities.IsBound then bound = utilities.IsBound(info)
+  elseif C_Item.IsItemBindToAccountUntilEquip then bound = bound or C_Item.IsItemBindToAccountUntilEquip(link) end
   if utilities and utilities.IsVendorable then vendorable = utilities.IsVendorable(info) end
   return {
     id = itemID, name = info[1], link = link,
     bound = bound or info[3] == 0 or class == 12,
-    herb = herb, variant = gear or class == 17,
-    category = herb and "Herbs" or gear and "Gear" or (class == 5 or class == 7) and "Materials" or "Other",
+    herb = herb, mineral = mineral, resource = herb or mineral, variant = gear or class == 17,
+    category = gear and "Gear" or (class == 5 or class == 7) and "Trade goods" or "Other",
     vendor = vendorable and math.floor(info[11]),
   }
 end
@@ -325,6 +343,21 @@ local function AddTotals(totals, count, vendor, auction, best, unpriced)
   totals.unpriced = totals.unpriced + unpriced
 end
 
+-- Keep excluded quantities visible in the inspector without pricing them or rescanning on scope changes.
+local function Pending(result, location, id, count, reason)
+  result.pending = result.pending or {}
+  local key = reason .. id
+  local item = result.pending[key]
+  if not item then
+    local herb = Resources.Matches(id, "herbs")
+    local mineral = Resources.Matches(id, "mining")
+    item = {id = id, herb = herb, mineral = mineral, resource = herb or mineral, reason = reason}
+    result.pending[key] = item
+  end
+  local field = location == result.bags and "bags" or "bank"
+  item[field] = (item[field] or 0) + count
+end
+
 local function AddSlot(result, slot, location, link, count)
   if not slot.itemID then return true end
   if type(count) ~= "number" or count < 1 then
@@ -342,10 +375,12 @@ local function AddSlot(result, slot, location, link, count)
   end
   if not details then
     result.missingData = result.missingData + count
+    Pending(result, location, slot.itemID, count, "Loading")
     return true
   end
   if slot.isBound == nil and not details.bound then
     result.missingBinding = result.missingBinding + count
+    Pending(result, location, slot.itemID, count, "Binding unknown")
     return true
   end
 
@@ -371,7 +406,11 @@ local function AddSlot(result, slot, location, link, count)
   local best = math.max(vendor, auction)
   AddTotals(row, count, vendor, auction, best, unpriced)
   AddTotals(location, count, vendor, auction, best, unpriced)
-  if location == result.bags and details.herb then result.bagHerbs = result.bagHerbs + auction end
+  if location == result.bags and details.resource then
+    if details.herb then result.bagHerbs = result.bagHerbs + auction end
+    if details.mineral then result.bagMinerals = result.bagMinerals + auction end
+    result.bagMaterials = result.bagMaterials + auction
+  end
   return true
 end
 
@@ -422,7 +461,7 @@ function Module:CalculateValue()
     both = NewTotals(),
     vendorOnly = NewTotals(),
     auctionOnly = NewTotals(),
-    bags = NewTotals(), bagHerbs = 0, missingData = 0, missingBinding = 0,
+    bags = NewTotals(), bagHerbs = 0, bagMinerals = 0, bagMaterials = 0, missingData = 0, missingBinding = 0,
   }
   local ok, message = P.ScanBags(AddBag, result)
   if not ok then return nil, message end
@@ -471,7 +510,8 @@ function Module:Refresh()
   end
   local notes = {
     (result.character or "Current character") .. " | Refreshed " .. result.refreshed .. " | Gross estimates.",
-    "Market: bag herbs " .. formatMoney(result.bagHerbs) .. " · Other bag items " .. formatMoney(result.bags.auction - result.bagHerbs),
+    "Bag market: herbs " .. formatMoney(result.bagHerbs) .. " · Minerals " .. formatMoney(result.bagMinerals),
+    "Materials (no duplicates) " .. formatMoney(result.bagMaterials) .. " · Other " .. formatMoney(result.bags.auction - result.bagMaterials),
     result.liveBank and "Bank: live." or result.bank and "Bank: cached snapshot; visit the bank to update it." or "Bank not cached: visit your bank, then Refresh.",
   }
   local unpriced = result.both.unpriced + result.auctionOnly.unpriced

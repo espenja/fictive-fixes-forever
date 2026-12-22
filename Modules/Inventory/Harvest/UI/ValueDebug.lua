@@ -5,7 +5,7 @@ local UI = H.UI
 local Debug = {}
 addonTable.ValueDebug = Debug
 local PAGE, WIDTH = 12, 600
-local filters = {"All", "Capped", "Vendor only", "Missing", "Herbs", "Materials", "Gear", "Other"}
+local filters = {"All", "Capped", "Vendor only", "Missing", "Herbs", "Minerals", "Resources", "Trade goods", "Gear", "Other"}
 local sorts = {"ID", "Count", "Unit", "Total"}
 
 local function Label(parent, x, y, width, right, font)
@@ -45,6 +45,10 @@ local function Compare(a, b)
   return (a.reason or "") < (b.reason or "")
 end
 
+function Debug.ResourceCategory(herbs, minerals)
+  return herbs and (minerals and "Both" or "Herbs") or minerals and "Minerals"
+end
+
 function Debug.Add(items, id, name, count, price, reason, raw, buy, category, sell, link)
   local source = "Missing"
   if price then
@@ -69,7 +73,10 @@ local function Apply(frame)
   local filter, sort = filters[frame.filter], sorts[frame.sort]
   local items = {}
   for _, item in ipairs(frame.snapshot) do
-    if filter == "All" or filter == item.source or filter == item.category then items[#items + 1] = item end
+    local category = item.category
+    local shared = category == "Both" and (filter == "Herbs" or filter == "Minerals")
+    local gathered = filter == "Resources" and (category == "Herbs" or category == "Minerals" or category == "Both")
+    if filter == "All" or filter == item.source or filter == category or shared or gathered then items[#items + 1] = item end
   end
   if sort ~= "ID" then
     table.sort(items, function(a, b)
@@ -116,12 +123,12 @@ local function Report(frame)
   if frame.scopeButton then
     title = title .. " | " .. frame.scopeButton:GetText() .. " | " .. frame.columnButton:GetText()
   end
-  local lines = {title, frame.note:GetText(), "Item ID\tItem\tCount\tUnit (copper)\tTotal (copper)\tAH\tVendor buy\tVendor sell\tSource"}
+  local lines = {title, frame.note:GetText(), "Item ID\tItem\tCount\tUnit (copper)\tTotal (copper)\tAH\tVendor buy\tVendor sell\tSource\tCategory"}
   for _, item in ipairs(frame.snapshot) do
     local unit = item.price and ("%.0f"):format(item.price) or item.reason
     local total = item.price and ("%.0f"):format(item.price * item.count) or "--"
     lines[#lines + 1] = table.concat({item.id, ItemName(item), item.count, unit, total,
-      item.raw or "--", item.buy or "--", item.sell or "--", item.source}, "\t")
+      item.raw or "--", item.buy or "--", item.sell or "--", item.source, item.category or "--"}, "\t")
   end
   lines[#lines + 1] = ("All pages: %d items | %.0f copper | %d not valued"):format(
     frame.itemCount, frame.totalCopper, frame.missing)
