@@ -247,6 +247,20 @@ local function RangeOption(key, name, order)
 end
 RangeOption("showHerbRange", "Minimap ring", 4.6)
 RangeOption("showWorldHerbRange", "World map ring", 4.605)
+function R.ShowSiteLetters()
+  -- Keep the saved choice from when this setting only covered the minimap.
+  return H.settings().showMinimapSiteLetters == true
+end
+
+options.showRouteSiteLetters = {
+  type = "toggle", name = "Show route site letters on maps", order = 4.607, width = "full",
+  desc = "Mark herb sites with H, mining sites with M, and mixed sites with + on the minimap and world map. Route lines stay visible.",
+  get = R.ShowSiteLetters,
+  set = function(_, value)
+    H.settings().showMinimapSiteLetters = value
+    R.RefreshMaps()
+  end,
+}
 options.showHerbFacing = {
   type = "toggle", name = "Show facing line on minimap", order = 4.606, width = "full",
   desc = "Draw a line from your player to the ring in the direction you face. Turn until it lines up with a node.",
@@ -339,7 +353,7 @@ function R.DrawMini(routes, x, y, map)
   local c, s = math.cos(facing), math.sin(facing)
   local count, sites = 0, 0
   -- Keep the entire label inside the mask, including the corners of the glyph.
-  local margin = 1 - (square and 16 or 22) / size
+  local margin = R.ShowSiteLetters() and 1 - (square and 16 or 22) / size or 0
   for _, route in ipairs(routes) do
     local points, color = route.points, route.color
     local edge = 1 - (route.thickness + 2) / size
@@ -358,8 +372,8 @@ function R.DrawMini(routes, x, y, map)
       end
       prevX, prevY = px, py
     end
-    local locations = route.spawns or route.trailSites
-    if locations and margin > 0 then
+    local locations = margin > 0 and (route.spawns or route.trailSites)
+    if locations then
       for _, p in ipairs(locations) do
         local dx, dy = (p.x - x) * sx, (p.y - y) * sy
         local px, py = dx * c - dy * s, dx * s + dy * c

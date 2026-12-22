@@ -1300,7 +1300,87 @@ try {
     Module.options.args.open.func()
     assert(not chats.fffbis and not Module.window and has(messages[1], "only on WoW Forever"))
     WOW_PROJECT_ID = WOW_PROJECT_CAMELOT
-    Module:OnEnable()
+    do
+      local group, primary, points = 1, 1, {0, 0, 0}
+      C_SpecializationInfo = {
+        GetActiveSpecGroup = function() return group end,
+        GetSpecialization = function(_, _, activeGroup)
+          assert(activeGroup == group, "Look up the active talent group")
+          return primary
+        end,
+        GetSpecializationInfo = function(index, _, _, _, _, activeGroup)
+          assert(activeGroup == group, "Read fallback points from the active group")
+          return index, nil, nil, nil, nil, nil, points[index]
+        end,
+      }
+      Module:OnEnable()
+      CharacterFrame = CreateFrame("Frame", nil, UIParent)
+      PaperDollFrame = CreateFrame("Frame", nil, CharacterFrame)
+      CharacterFrame:SetSize(500, 500)
+      PaperDollFrame:SetSize(500, 500)
+      for _, name in ipairs({"HeadSlot", "MainHandSlot", "Finger0Slot", "Finger1Slot", "ShirtSlot"}) do
+        local slot = CreateFrame("Button", "Character" .. name, PaperDollFrame)
+        slot:SetSize(32, 32)
+        slot:SetPoint("CENTER")
+      end
+      CharacterFrame:Hide()
+      inventory.HeadSlot = MakeLink(278457, "Starsong Circlet")
+      inventory.MainHandSlot = MakeLink(20069, "Ironbark Staff")
+      inventory.Finger0Slot = MakeLink(22339, "Rune Band of Wizardry")
+      events.PLAYER_LOGIN(Module)
+      assert(not CharacterHeadSlot.regions[1], "Do not build rank labels while the character frame is closed")
+      CharacterFrame:Show()
+      local head = assert(CharacterHeadSlot.regions[1])
+      local weapon = assert(CharacterMainHandSlot.regions[1])
+      local ring = assert(CharacterFinger0Slot.regions[1])
+      assert(head:IsShown() and head.Text == "BiS" and weapon:IsShown() and weapon.Text:match("^#%d+$"))
+      assert(head.fontSize == 13 and weapon.fontSize == 13 and ring.fontSize == 13)
+      assert(select(4, head:GetPoint()) == 8 and select(4, ring:GetPoint()) == -8 and select(5, weapon:GetPoint()) == 8,
+        "Keep a gap on the inside of both gear columns and above the weapon slots")
+      assert(table.concat(head.TextColor, ",") == "0.56,0.89,0.69")
+      assert(ring.Text == "BiS" and not CharacterFinger1Slot.regions[1] and not CharacterShirtSlot.regions[1],
+        "Rank each occupied ring independently; skip empty and cosmetic slots")
+      inventory.HeadSlot = MakeLink(278615, "Crown of the Hollow Queen")
+      events.PLAYER_EQUIPMENT_CHANGED(Module)
+      assert(head.Text == "#2" and table.concat(head.TextColor, ",") == "0.8,0.56,1",
+        "Equipment changes refresh both the rank and its color")
+      for _, pick in ipairs({
+        {278280, "Tempestwing Circlet", "#4", "1,0.72,0.3"},
+        {10250, "Master's Hat of Magic", "#6", "0.92,0.26,0.28"},
+      }) do
+        inventory.HeadSlot = MakeLink(pick[1], pick[2])
+        events.PLAYER_EQUIPMENT_CHANGED(Module)
+        assert(head.Text == pick[3] and table.concat(head.TextColor, ",") == pick[4])
+      end
+      inventory.HeadSlot = MakeLink(10250, "Master's Hat of the Owl")
+      events.PLAYER_EQUIPMENT_CHANGED(Module)
+      assert(head.Text == "Unlisted" and table.concat(head.TextColor, ",") == "0.68,0.74,0.81",
+        "Unlisted gear stays muted instead of using the red color for listed gear")
+      inventory.HeadSlot = MakeLink(278457, "Starsong Circlet")
+      group, primary = 2, 3
+      events.ACTIVE_TALENT_GROUP_CHANGED(Module)
+      assert(head.Text == "Unlisted", "The active talent tree wins over the tracked Balance guide even without point totals")
+      primary = nil
+      events.PLAYER_TALENT_UPDATE(Module)
+      assert(not head:IsShown(), "Do not guess a spec when the game provides neither a tree nor points")
+      points = {40, 0, 11}
+      events.PLAYER_TALENT_UPDATE(Module)
+      head:SetSize(20, 12)
+      assert(head:IsVisible() and head.Text == "BiS")
+      CharacterFrame:Hide()
+      assert(not head:IsVisible(), "Closing the character frame hides its rank labels")
+      inventory.HeadSlot = MakeLink(278615, "Crown of the Hollow Queen")
+      events.PLAYER_EQUIPMENT_CHANGED(Module)
+      CharacterFrame:Show()
+      assert(head:IsVisible() and head.Text == "#2", "Reopening the character frame refreshes gear changed while closed")
+      PaperDollFrame:Hide()
+      assert(not head:IsVisible(), "Other character tabs do not show gear ranks")
+      inventory.HeadSlot, inventory.MainHandSlot, inventory.Finger0Slot = nil, nil, nil
+      PaperDollFrame:Show()
+      assert(not head:IsShown() and not weapon:IsShown() and not ring:IsShown(), "Reopening clears removed gear")
+      PaperDollFrame:Hide()
+      C_SpecializationInfo = nil
+    end
     local function bagTag(button)
       return (button.widgetContainer or button).children[1]
     end
@@ -2210,19 +2290,37 @@ try {
       assert(details:IsShown() and details.name.Text == "Earth Warder's Gloves" and has(Module.url.Text, "item=21318"),
         "A search result must open the acquisition route and its item URL")
       do
-        local check = Module.slotButtons[1].check
+        local button = Module.slotButtons[1]
+        local check, hover = button.check, button.checkHover
         local colors = {}
-        for rank, id in ipairs({278457, 278615, 22267, 278280, 226773}) do
+        for rank, id in ipairs({278457, 278615, 22267, 278280, 226773, 10250}) do
           inventory.HeadSlot = MakeLink(id, Module.browseCatalog.items[id].item[2])
           events.PLAYER_EQUIPMENT_CHANGED(Module)
-          assert(check:IsShown() == (rank <= 4), "Only mark the first four Wowhead ranks")
+          assert(check:IsShown(), "Each equipped pick on the selected guide gets a check")
           if rank <= 4 then
             local tint = table.concat(check.tint, ",")
             assert(not colors[tint], "Each rank needs its own color")
             colors[tint] = true
             if rank == 1 then assert(check.tint[2] > check.tint[1] and check.tint[2] > check.tint[3]) end
+          else
+            assert(check.tint[1] > 3 * check.tint[2] and check.tint[1] > 3 * check.tint[3], "Lower picks use red")
           end
         end
+        assert(hover:IsShown() and hover.mouseMotion and not hover.mouseClick, "Hover must not block slot clicks")
+        hover:Fire("OnEnter")
+        assert(GameTooltip:IsShown() and GameTooltip:IsOwned(hover) and GameTooltip.title == "Equipped gear rank")
+        assert(table.concat(GameTooltip.lines, " | ") ==
+          "Green: Best in slot | Purple: Rank #2 | Blue: Rank #3 | Amber: Rank #4 | Red: Other listed pick")
+        hover:Fire("OnLeave")
+        assert(not GameTooltip:IsShown(), "Hide the legend when the mouse leaves")
+        hover:Fire("OnEnter")
+        inventory.HeadSlot = MakeLink(10250, "Master's Hat of the Owl")
+        events.PLAYER_EQUIPMENT_CHANGED(Module)
+        assert(not check:IsShown() and not hover:IsShown() and not GameTooltip:IsShown(),
+          "Hide the check and its tooltip when the equipped roll is not listed")
+        inventory.HeadSlot = MakeLink(280072, "Unbound Spirit headpiece")
+        events.PLAYER_EQUIPMENT_CHANGED(Module)
+        assert(not check:IsShown(), "A Realistic-only pick does not get a check in Wowhead")
         inventory.HeadSlot = nil
         events.PLAYER_EQUIPMENT_CHANGED(Module)
         assert(not check:IsShown())
@@ -2888,6 +2986,14 @@ try {
       pick("Back")
       assert(has(row(1).rank.Text, "|cffffd064BiS\\nHit, Defensive"))
       expectCompactCard(row(1))
+      do
+        local check = pick("Back").check
+        inventory.BackSlot = MakeLink(272415, "Stalwart Cloak")
+        events.PLAYER_EQUIPMENT_CHANGED(Module)
+        assert(check:IsShown() and check.tint[1] > 3 * check.tint[3], "A qualified first pick gets red, not green")
+        inventory.BackSlot = nil
+        events.PLAYER_EQUIPMENT_CHANGED(Module)
+      end
       pick("Trinkets")
       local passive = assert(Module.rows[10418])
       assert(has(passive.rank.Text, "Defensive, Passive"))

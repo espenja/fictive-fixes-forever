@@ -244,10 +244,7 @@ end
 
 function H.TagGather(entry, a)
   local id, profession = entry.id, a.profession
-  if not M.log and not M.pendingHerbs then
-    local settings = H.settings()
-    if settings.calm or settings.askToStart == false or (M.mode ~= "both" and M.mode ~= "all" and M.mode ~= profession) then return end
-  end
+  if not M.log and not M.pendingHerbs and not H.CanOfferStart(profession) then return end
   local known = Resources.Kind(id, profession)
   if not known then
     if not a.guid or not (a.nodeProfession or a.primary) or Resources.Processed(id) then return end

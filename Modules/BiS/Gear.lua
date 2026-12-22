@@ -176,8 +176,11 @@ local function EquippedRank(entry, lane, view)
       local position = Position(entry, guide.key, lane)
       if guide.key == "wowhead" then
         if entry.wowhead and entry.wowhead:lower() == "bis" then return 1 end
-        -- An unranked or situational first row isn't necessarily BiS.
-        if position == 1 then position = nil end
+        -- Show listed picks without treating a qualified first row or set pick as BiS.
+        if position == 1 or (not position and entry.wowheadUnranked) then position = math.huge end
+      elseif not position and entry.order[guide.key] then
+        -- Ring and trinket picks can be listed only for the other position.
+        position = math.huge
       end
       if position and (not rank or position < rank) then rank = position end
     end
@@ -185,10 +188,15 @@ local function EquippedRank(entry, lane, view)
   return rank
 end
 
+function Module:EquippedSlotRank(catalog, label, lane, view)
+  local entry, link = FindWorn(catalog, label, lane)
+  return EquippedRank(entry, lane, view), link
+end
+
 function Module:SlotRank(catalog, label, view)
   local rank = 1
   for lane = 1, #slots[label] do
-    local position = EquippedRank(FindWorn(catalog, label, lane), lane, view)
+    local position = self:EquippedSlotRank(catalog, label, lane, view)
     if not position then return end
     rank = math.max(rank, position)
   end

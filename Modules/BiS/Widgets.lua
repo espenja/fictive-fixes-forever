@@ -13,6 +13,13 @@ local COLOR = {
   muted = {0.68, 0.74, 0.81}, equipped = {0.56, 0.89, 0.69},
 }
 
+local EQUIPPED_RANK_COLORS = {COLOR.equipped, {0.80, 0.56, 1}, {0.38, 0.76, 1}, {1, 0.72, 0.30}}
+local LOWER_RANK_COLOR = {0.92, 0.26, 0.28}
+
+local function EquippedRankColor(rank)
+  return rank and (EQUIPPED_RANK_COLORS[rank] or LOWER_RANK_COLOR)
+end
+
 local function Art(parent, name, layer)
   local texture = parent:CreateTexture(nil, layer or "ARTWORK")
   texture:SetTexture("Interface\\AddOns\\FictiveFixesForever\\Modules\\BiS\\Art\\" .. name)
@@ -399,7 +406,7 @@ end
 
 BiS.Widgets = {
   Art = Art, SPEC_ICON_TEXTURES = SPEC_ICON_TEXTURES,
-  COLOR = COLOR, RANK_COLOR = RANK_COLOR,
+  COLOR = COLOR, RANK_COLOR = RANK_COLOR, EquippedRankColor = EquippedRankColor,
   Paint = Paint, Panel = Panel, Text = Text, Action = Action,
   CreatePage = CreatePage, CreateMenu = CreateMenu, InsertChatLink = InsertChatLink,
   SetItemAppearance = SetItemAppearance, AddGuideRanks = AddGuideRanks, StyleItemBadge = StyleItemBadge,

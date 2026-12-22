@@ -5,6 +5,8 @@ local Module = Addon:NewModule("HerbSession")
 Module.displayName = "Herb session"
 Module.description = "Track Herbalism, Mining, both professions or all personal loot and gold. Open with /fffharvest."
 
+local DEFAULT_START_PROMPT_DELAY_MINUTES = 10
+
 local themes = {
   forest = {base = {0.025, 0.075, 0.068}, accent = {0.45, 0.95, 0.69}},
   dusk = {base = {0.065, 0.048, 0.12}, accent = {0.81, 0.69, 1}},
@@ -126,6 +128,25 @@ function H.DismissStart()
   Module.pendingHerbs = nil
   H.ClearGather()
   Module.startPrompt:Hide()
+end
+
+function H.DeclineStart()
+  if not Module.pendingHerbs then return end
+  Module.startDeclinedAt = GetTime()
+  H.DismissStart()
+end
+
+function H.CanOfferStart(profession)
+  local settings = SettingsForProfile()
+  if settings.calm or settings.askToStart == false
+    or (Module.mode ~= "both" and Module.mode ~= "all" and Module.mode ~= profession) then return false end
+  local declinedAt = Module.startDeclinedAt
+  if declinedAt then
+    local minutes = settings.startPromptDelayMinutes or DEFAULT_START_PROMPT_DELAY_MINUTES
+    if minutes > 0 and GetTime() - declinedAt < minutes * 60 then return false end
+    Module.startDeclinedAt = nil
+  end
+  return true
 end
 
 function Module:StartSession()
@@ -314,6 +335,12 @@ Module.options = {
         SettingsForProfile().askToStart = value
         if not value then H.DismissStart() end
       end},
+    startPromptDelayMinutes = {type = "range", name = "Wait after Not now (minutes)", order = 4.26,
+      min = 0, max = 60, step = 1, width = "full",
+      desc = "Wait this long before offering to start another session. Set to 0 for no wait. You can still start a session by hand.",
+      disabled = function() return SettingsForProfile().askToStart == false end,
+      get = function() return SettingsForProfile().startPromptDelayMinutes or DEFAULT_START_PROMPT_DELAY_MINUTES end,
+      set = function(_, value) SettingsForProfile().startPromptDelayMinutes = value end},
     }},
   },
 }

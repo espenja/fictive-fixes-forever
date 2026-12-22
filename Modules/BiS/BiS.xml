@@ -25,6 +25,7 @@
   <Script file="ItemList.lua"/>
   <Script file="Window.lua"/>
   <Script file="Gear.lua"/>
+  <Script file="CharacterRanks.lua"/>
   <Script file="Alerts.lua"/>
   <Script file="QuickSearch.lua"/>
   <Script file="Instances.lua"/>

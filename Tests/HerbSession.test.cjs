@@ -179,6 +179,30 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   m.startPrompt.cancel.scripts.OnClick()
   loot(herb)
   assert(not m.startPrompt.shown and not m.log and #m.sessions==0)
+  do
+    local originalTime, elapsed = GetTime, 599
+    function GetTime() return originalTime() + elapsed end
+    local delay = options.startPromptDelayMinutes
+    openHerb(); loot(herb)
+    assert(not m.startPrompt.shown and not m.pendingHerbs, 'Not now should suppress fresh gathers for 10 minutes')
+    elapsed=600
+    openHerb(); loot(herb)
+    assert(m.startPrompt.shown and #m.pendingHerbs==1, 'The next gather should prompt at the 10-minute boundary')
+    delay.set(nil,2)
+    m.startPrompt.cancel.scripts.OnClick()
+    elapsed=719
+    openHerb(); loot(herb)
+    assert(not m.startPrompt.shown and not m.pendingHerbs)
+    elapsed=720
+    openHerb(); loot(herb)
+    assert(m.startPrompt.shown and #m.pendingHerbs==1, 'Use the configured two-minute delay')
+    m.startPrompt.cancel.scripts.OnClick()
+    delay.set(nil,0)
+    openHerb(); loot(herb)
+    assert(m.startPrompt.shown and #m.pendingHerbs==1, 'Zero minutes removes the wait')
+    delay.set(nil,10)
+    GetTime=originalTime
+  end
   options.calm.set(nil,true)
   openHerb(); loot(herb)
   assert(not m.pendingHerbs and not m.startPrompt.shown and not m.log)
@@ -543,7 +567,13 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   assert(not panel.encounters.shown)
   panel.refreshPrices.scripts.OnClick()
   assert(not m.log and not m.timer and panel.clock.text=='Stopped' and panel.glow.shown)
+  openHerb(); loot(herb)
+  assert(m.startPrompt.shown)
+  m.startPrompt.cancel.scripts.OnClick()
+  openHerb(); loot(herb)
+  assert(not m.startPrompt.shown and not m.pendingHerbs)
   panel.session.scripts.OnClick()
+  assert(m.log and m.quantity==0, 'Manual Start works during the delay without counting declined loot')
   openHerb()
   loot(herb)
   m:OnDisable()
@@ -1047,7 +1077,11 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
       if parent==canvas then ghost=self; self:SetSize(parent.width,parent.height) end
     end
     w.follow.scripts.OnClick()
-    assert(ghost.lines[1].shown and panel.stopGuide.shown)
+    assert(ghost.lines[1].shown and panel.stopGuide.shown and not ghost.sites[1])
+    options.showRouteSiteLetters.set(nil,true)
+    assert(ghost.lines[1].shown and ghost.sites[1].shown and ghost.sites[1].text=='H')
+    options.showRouteSiteLetters.set(nil,false)
+    assert(ghost.lines[1].shown and not ghost.sites[1].shown, 'Hide playback letters without hiding the guide line')
     H.OpenPlayback(second)
     w.remove.scripts.OnClick()
     w.cancel.scripts.OnClick()
@@ -1260,6 +1294,22 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
     for i=5,#ghost.lines do assert(not ghost.lines[i].shown) end
     local line=mini.segments[1]
     assert(line.shown and math.abs(line.sy+100)<0.01 and math.abs(math.abs(line.ex-line.sx)-196)<0.01)
+    do
+      local letters=options.showRouteSiteLetters
+      x=0.4; timers[0.1]()
+      assert(line.shown and ghost.lines[1].shown and not ghost.sites[1].shown and not mini.sites[1],
+        'Hide letters on both maps by default without hiding route lines')
+      letters.set(nil,true)
+      assert(line.shown and mini.sites[1].shown and mini.sites[1].text=='H'
+        and ghost.sites[1].shown and ghost.sites[1].text=='H',
+        'Show letters on both maps immediately without waiting for the player to move')
+      m:ProfileChanged()
+      assert(mini.sites[1].shown and ghost.sites[1].shown, 'Keep the choice when reapplying profile settings')
+      letters.set(nil,false)
+      assert(line.shown and ghost.lines[1].shown and not mini.sites[1].shown and not ghost.sites[1].shown,
+        'Turning off letters should hide existing labels on both maps, not route lines')
+      x=0.5; timers[0.1]()
+    end
     do
       local shift=false
       function IsShiftKeyDown() return shift end

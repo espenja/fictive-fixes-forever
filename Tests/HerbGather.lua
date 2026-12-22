@@ -39,7 +39,8 @@ local function cast(spell, guid, rows)
   window(guid, rows)
 end
 local vein, other, mob = 'GameObject-0-1-2-3-175404-1', 'GameObject-0-1-2-3-175404-2', 'Creature-0-1-2-3-1-1'
-db.char,db.profile={}, {herbSession={allLoot=true}}
+-- This fixture starts a new clock and tests gather matching, not prompt timing.
+db.char,db.profile={}, {herbSession={allLoot=true,startPromptDelayMinutes=0}}
 m:OnEnable()
 assert(m.mode=='all' and not m.log)
 for _, id in ipairs({2575,2576,3564,10248,900}) do assert(H.GatherSpell(id)=='mining') end

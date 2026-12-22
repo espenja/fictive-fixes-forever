@@ -157,9 +157,12 @@ and keeps it in History. Deleting the active session ends it without saving it.
 Loot, gold rewards and dungeon visits never start a session on their own.
 
 A gather that matches your view can offer to start a session. Click Start to
-include the pending yields once, or Not now to discard the offer. It expires
-after 30 seconds. Harvest doesn't record a trail or player sightings before
-you accept. Turn off "Ask to start when gathering" to start only by hand.
+include the pending yields once. Not now discards the offer and pauses new
+start prompts for 10 minutes by default. Change "Wait after Not now (minutes)"
+in Options > Tracker and appearance. Set it to 0 for no wait. You can still
+start by hand. Letting the offer expire after 30 seconds doesn't start the
+wait. Harvest doesn't record a trail or player sightings before you accept.
+Turn off "Ask to start when gathering" to start only by hand.
 
 Harvest uses the quantity in your personal loot message, including bonus
 items, even when auto-loot closes the window before the message arrives.
@@ -662,6 +665,10 @@ Map visibility
   either map off for all routes without changing individual choices.
   The minimap shows nearby sections only. It needs your position and the zone's
   size in yards. Both maps hide trails during combat.
+  Route site letters are off by default on the minimap and world map. In
+  Options > Map rings, turn on "Show route site letters on maps" to see H for
+  herbs, M for minerals, and + for both. Route lines and route previews stay
+  unchanged.
 
 Route analysis and guidance
   In Playback, click Overlay to cycle between the route, nodes, gold, travel
@@ -935,10 +942,12 @@ sources stay gray, so a guess does not look like a confirmed drop.
 Click Wishlist in the item details to save a target. Hide excludes that item
 for the spec from normal lists and alerts. Use Excluded to restore it. Search,
 quest and bag warnings and vendor protection still include hidden items.
-Gear slot checks show your equipped rank: green for BiS, purple for #2,
-blue for #3 and amber for #4. All guides uses the best listed rank. Select
-a guide to see only its ranks. Rings and trinkets show the weaker of the two
-positions. Both must be in the top four. Only BiS counts as complete.
+Hover over a gear slot check to see the color legend. Green means BiS,
+purple means #2, blue means #3, amber means #4, and red means another listed
+pick. Unlisted or empty
+slots get no check. All guides uses the best listed rank. Select a guide to
+see only its ranks. Both equipped rings or trinkets must be listed to show
+a check, and the weaker placement sets its color. Only BiS counts as complete.
 Progress shows equipped BiS picks from the guides. Rings and trinkets need
 both positions filled. Weapon slots follow the equipped weapon type.
 Gear cards have an orange border for equipped items and a blue border for
@@ -946,6 +955,13 @@ items you own but aren't wearing. Bags uses your current inventory. Bank uses
 Syndicator's cached data for this character. Visit the bank to refresh it.
 Compare with equipped shows positions in the same guide and slot, not a
 predicted DPS or healing change.
+
+Your character's Equipment tab shows the best guide rank for each equipped
+item in your active talent tree. Tags show BiS, a number, Listed if the guide
+has no rank for that position, or Unlisted. Tags use the same colors as the
+slot checks, with gray for Unlisted. Empty slots have no tag. For
+Feral, track Feral Tank in BiS to use the tank guide; otherwise the tags use
+Feral DPS. Browsing a different guide does not change these tags.
 
 Click Export IDs in the header to get one comma-separated line for the
 class/spec you are browsing, including alternatives from all its guides.

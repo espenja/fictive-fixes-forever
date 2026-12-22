@@ -112,11 +112,12 @@ local function DrawWorld(x, y, playerMap)
   end
   worldCount, shared = 0, 0
   local used, sites = 0, 0
+  local showLetters = R.ShowSiteLetters()
   for _, route in ipairs(world) do
     if route.map == map then
       worldCount = worldCount + 1
       if map == zone and route.mini then shared = shared + 1 end
-      local locations = route.spawns or route.trailSites
+      local locations = showLetters and (route.spawns or route.trailSites)
       if locations then
         for _, p in ipairs(locations) do
           sites = sites + 1
@@ -136,7 +137,7 @@ local function DrawWorld(x, y, playerMap)
   end
   if ghost then
     used = H.DrawGhost(overlay, overlay.lines, ghost, map, 0.38, 0.87, 1, used)
-    local log = R.ghostLog
+    local log = showLetters and R.ghostLog
     if log then
       for _, entry in ipairs(log.pickups) do
         local point = entry.node and ghost[entry.point]

@@ -6,7 +6,11 @@ local packs, GetCatalog = Catalog.packs, Catalog.GetCatalog
 local DEFAULT_GUIDES = {DRUID = "druid-balance", PALADIN = "paladin-retribution"}
 local PROFILE_EVENTS = {"OnProfileChanged", "OnProfileCopied", "OnProfileReset"}
 local EVENTS = {
-  PLAYER_EQUIPMENT_CHANGED = "RefreshEquipped",
+  PLAYER_EQUIPMENT_CHANGED = "OnEquipmentChanged",
+  PLAYER_LOGIN = "RefreshCharacterRanks",
+  PLAYER_TALENT_UPDATE = "RefreshCharacterRanks",
+  ACTIVE_TALENT_GROUP_CHANGED = "RefreshCharacterRanks",
+  PLAYER_REGEN_ENABLED = "RefreshCharacterRanks",
   GET_ITEM_INFO_RECEIVED = "OnItemInfo",
   MERCHANT_SHOW = "OnMerchantChanged",
   MERCHANT_CLOSED = "OnMerchantChanged",
@@ -58,6 +62,7 @@ function Module:OnEnable()
   self:EnableAlerts()
   self:EnableQuickSearch()
   self:EnableJournal()
+  self:RefreshCharacterRanks()
   Addon:RegisterChatCommand("fffbis", function(input)
     if not input or not input:find("%S") then self:Open(); return end
     if not input:match("^%s*[Tt][Ee][Ss][Tt]%s*$") then self:OpenSearch(input); return end
@@ -84,6 +89,7 @@ function Module:OnDisable()
   self:DisableAlerts()
   self:DisableQuickSearch()
   self:DisableJournal()
+  self:ClearCharacterRanks()
   self.ownedItems = nil
   Addon:UnregisterChatCommand("fffbis")
   self:ClearBagTags()
@@ -101,6 +107,7 @@ function Module:TrackGuide(key, catalog)
   self:ClearLootNotices()
   self:RefreshBagTags()
   self:RefreshQuestTags()
+  self:RefreshCharacterRanks()
 end
 
 function Module:OnItemInfo(_, id, success)

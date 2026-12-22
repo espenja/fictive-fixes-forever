@@ -7,7 +7,8 @@ local SPLIT_SLOTS = BiS.Catalog.SPLIT_SLOTS
 local FindItems = BiS.Catalog.FindItems
 local Widgets = BiS.Widgets
 local COLOR, RANK_COLOR = Widgets.COLOR, Widgets.RANK_COLOR
-local CHECK_COLORS = {COLOR.equipped, {0.80, 0.56, 1}, {0.38, 0.76, 1}, {1, 0.72, 0.30}}
+local EquippedRankColor = Widgets.EquippedRankColor
+local CHECK_MEANINGS = {"Green: Best in slot", "Purple: Rank #2", "Blue: Rank #3", "Amber: Rank #4", "Red: Other listed pick"}
 local OWNED_BORDER_COLOR = {0.38, 0.70, 1}
 local CARD_BORDER_WIDTH = 2
 local Paint, Text, Action = Widgets.Paint, Widgets.Text, Widgets.Action
@@ -69,8 +70,10 @@ function Module:RefreshEquipped()
   local catalog = self.browseCatalog
   for index, slot in ipairs(self.browseCatalog.slots) do
     local check = self.slotButtons[index].check
-    local color = CHECK_COLORS[self:SlotRank(catalog, slot.label, self.guideView)]
+    local rank = self:SlotRank(catalog, slot.label, self.guideView)
+    local color = EquippedRankColor(rank)
     check:SetShown(color ~= nil)
+    self.slotButtons[index].checkHover:SetShown(color ~= nil)
     if color then check:SetVertexColor(unpack(color)) end
   end
   for _, card in pairs(self.rows) do
@@ -405,6 +408,19 @@ local function CreateSlotList(module, surface)
   module.nav = nav
 end
 
+local function ShowCheckTooltip(frame)
+  GameTooltip:SetOwner(frame, "ANCHOR_RIGHT")
+  GameTooltip:SetText("Equipped gear rank")
+  for rank, meaning in ipairs(CHECK_MEANINGS) do
+    GameTooltip:AddLine(meaning, unpack(EquippedRankColor(rank)))
+  end
+  GameTooltip:Show()
+end
+
+local function HideCheckTooltip(frame)
+  if GameTooltip:IsOwned(frame) then GameTooltip:Hide() end
+end
+
 local function UpdateSlotButtons(module)
   local buttons, slots = module.slotButtons, module.browseCatalog.slots
   for index, slot in ipairs(slots) do
@@ -425,6 +441,14 @@ local function UpdateSlotButtons(module)
       button.check = Widgets.Art(button, "Check")
       button.check:SetSize(13, 13)
       button.check:SetPoint("RIGHT", -2, 0)
+      local hover = CreateFrame("Frame", nil, button)
+      hover:SetAllPoints(button.check)
+      hover:SetMouseMotionEnabled(true)
+      hover:SetMouseClickEnabled(false)
+      hover:SetScript("OnEnter", ShowCheckTooltip)
+      hover:SetScript("OnLeave", HideCheckTooltip)
+      hover:SetScript("OnHide", HideCheckTooltip)
+      button.checkHover = hover
       buttons[index] = button
     end
     button.label:SetText(slot.label)
