@@ -22,6 +22,35 @@ Individual features can integrate with other addons, as described below.
 The bundled libraries were copied from the local Questie installation.
 Their original license notices are retained alongside each library.
 
+Startup report
+--------------
+After logging in or running /reload, open /fffstartup. The report sorts each
+section by time. Use /fffstartup memory to sort by Lua heap change. Press
+Ctrl+C to copy the full report. It shows file groups, the gap before core
+initialization (including saved variables), and each startup callback.
+Disabled modules still load their files but do not run OnEnable.
+
+Memory values show changes in the shared Lua heap, not memory held by each
+module after startup. Garbage collection can make a value negative. The
+report does not change garbage collection or measure later timers and events.
+Keep Warmup's GC setting the same when comparing reloads.
+
+To check what takes up space in the saved file, run this from the addon folder:
+  node Tools\analyze-saved-variables.cjs
+Pass a path to FictiveFixesForever.lua if the tool cannot find a single copy.
+It reads the last saved copy without running Lua or changing the file. The
+report groups serialized bytes across all characters and profiles. It does
+not print their names or item data. Changes since the last save are not shown.
+
+WhisperMessenger cleanup
+------------------------
+Enabled by default. At each logout or /reload, the module permanently deletes
+WhisperMessenger conversations below the message minimum, including pinned and
+unread chats. Change "Minimum messages to keep a chat" under /fff >
+WhisperMessenger cleanup. The default is 5: chats with exactly 5 messages stay.
+Set the minimum to 0 or turn off Enable to keep all chats. Separate channel
+history is not affected.
+
 Tooltip price difference
 ------------------------
 Enabled by default. Requires Auctionator, which adds the yellow Vendor/Auction
@@ -816,8 +845,9 @@ Gear Deals
 ----------
 After /reload, run an Auctionator full scan with Gear Deals enabled, then
 type /fffgear or open it under /fff > Gear Deals. Press Escape to
-close the window, even while editing a filter. The latest full
-scan is saved per character; opening Gear Deals never runs a scan. Both the
+close the window, even while editing a filter. Scan results stay in memory
+for 10 minutes after the last full scan, or until you reload or log out.
+Shopping lists still persist. Opening Gear Deals never runs a scan. Both the
 default summary scan and listing scans are supported. If a scan completed
 before Gear Deals could capture it, run another one; older price history
 cannot reconstruct its results.
@@ -1235,6 +1265,7 @@ Automated validation
 --------------------
 With Node.js, the local Auctionator addon, and an existing Fengari installation:
   node Tests\CoreOptions.test.cjs <path-to-installed-fengari-package>
+  node Tests\Startup.test.cjs <path-to-installed-fengari-package>
   node Tests\HerbPanel.test.cjs <path-to-installed-fengari-package>
   node Tests\HerbSession.test.cjs <path-to-installed-fengari-package>
   node Tests\AlchemyProfits.test.cjs <path-to-installed-fengari-package>

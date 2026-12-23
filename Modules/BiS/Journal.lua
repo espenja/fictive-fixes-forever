@@ -475,3 +475,5 @@ function Module:DisableJournal()
   self:UnregisterEvent("ZONE_CHANGED_NEW_AREA")
   if self.journal then self.journal:Hide() end
 end
+
+if addonTable.Startup then addonTable.Startup.EndFileGroup("BiS") end

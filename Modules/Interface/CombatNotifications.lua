@@ -69,3 +69,5 @@ end
 function Module:OnCombatLeft()
   self:ShowNotification("-Combat", 0.2, 1, 0.2)
 end
+
+if addonTable.Startup then addonTable.Startup.EndFileGroup("CombatNotifications") end

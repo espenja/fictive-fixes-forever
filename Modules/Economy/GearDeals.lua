@@ -8,6 +8,8 @@ Module.description = "Browse the latest Auctionator full scan and save gear to a
 local AceGUI = LibStub("AceGUI-3.0")
 local ESCAPE_FRAME = "FictiveFixesForeverGearDealsEscapeFrame"
 local ALL_GEAR = "all"
+local SCAN_LIFETIME = 10 * 60
+local NO_SCAN = "Run an Auctionator full scan while Gear Deals is enabled. Results expire after 10 minutes without a scan."
 table.insert(UISpecialFrames, ESCAPE_FRAME)
 local SLOTS = {
   weapon = "All weapons", armor = "All armor",
@@ -79,6 +81,11 @@ Module.options = {
 
 function Module:OnInitialize()
   self.db = Addon.db:RegisterNamespace("GearDeals", {char = {cart = {}}})
+  -- Remove old scan caches for every character without touching shopping lists.
+  local characters = self.db.sv.char
+  if characters then
+    for _, character in pairs(characters) do character.snapshot = nil end
+  end
   self.filters = {gear = GearSelections(), qualities = {}, stats = {}, statMode = "any", bisList = ALL_GEAR}
 end
 
@@ -135,6 +142,20 @@ local function ReadEquipment(reference)
   return {class = class, slot = slot}
 end
 
+local function ClearScanResults(module)
+  module.itemMetadata, module.results, module.searchNote, module.gearChoices, module.statChoices = nil, nil, nil, nil, nil
+end
+
+local function ExpireScan(module)
+  module.scanTimer, module.snapshot = nil, nil
+  ClearScanResults(module)
+  if module.mode == "results" then
+    module.firstResult = 1
+    module:UpdateFilterMenus()
+    module:RenderResults()
+  end
+end
+
 function Module:ReceiveEvent(event, scan)
   if not self.scanEvents or (event ~= self.scanEvents[1] and event ~= self.browseScanEvent) then
     return
@@ -185,9 +206,10 @@ function Module:ReceiveEvent(event, scan)
     end
   end
 
-  self.db.char.snapshot = {time = time(), listings = listings, summary = summary}
-  self.metadataSnapshot, self.itemMetadata = nil, nil
-  self.results, self.searchNote, self.gearChoices, self.statChoices = nil, nil, nil, nil
+  self.snapshot = {time = time(), listings = listings, summary = summary}
+  ClearScanResults(self)
+  if self.scanTimer then self.scanTimer:Cancel() end
+  self.scanTimer = C_Timer.NewTimer(SCAN_LIFETIME, function() ExpireScan(self) end)
   if self.mode ~= "cart" then
     self.firstResult = 1
   end
@@ -373,13 +395,11 @@ function Module:FindDeals(filters)
   elseif badLoss then
     return nil, "Maximum loss must be a non-negative gold amount (e.g. 0.25 for 25s)."
   end
-  local snapshot = self.db.char.snapshot
+  local snapshot = self.snapshot
   if not snapshot then
-    return nil, "Run an Auctionator full scan while Gear Deals is enabled."
+    return nil, NO_SCAN
   end
-  if self.metadataSnapshot ~= snapshot then
-    self.metadataSnapshot, self.itemMetadata = snapshot, {}
-  end
+  if not self.itemMetadata then self.itemMetadata = {} end
 
   local query = (filters.query or ""):match("^%s*(.-)%s*$"):lower()
   local lossLimit = maxLoss and math.floor(maxLoss * 10000 + 0.000001)
@@ -742,7 +762,7 @@ function Module:BuildWindow()
   end
 
   self.list = Group(window, "List")
-  if self.mode == "results" and self.db.char.snapshot and not self.results then
+  if self.mode == "results" and self.snapshot and not self.results then
     self:Search()
   else
     self:UpdateFilterMenus()
@@ -855,7 +875,7 @@ function Module:RenderResults(backward)
       Label(list, "Your shopping list is empty. Add gear from the results.")
     end
   else
-    local snapshot = self.db.char.snapshot
+    local snapshot = self.snapshot
     if snapshot then
       Section(list, "Scan results", date("%Y-%m-%d %H:%M", snapshot.time) .. "  |  "
         .. (snapshot.summary and "Summary scan: minimum price per item, not an individual listing."
@@ -870,7 +890,7 @@ function Module:RenderResults(backward)
     if self.searchNote then
       Label(list, Tint(MUTED, self.searchNote))
     elseif not snapshot then
-      Label(list, self.scanBus and "No snapshot yet. Run an Auctionator full scan."
+      Label(list, self.scanBus and NO_SCAN
         or "Enable a compatible Auctionator version to capture new full scans.")
     elseif not self.results then
       Label(list, "Click Search to filter the latest capture.")
@@ -1021,3 +1041,5 @@ function Module:Open()
   window.frame.fffGearDealsOnResize = refresh
   self:BuildWindow()
 end
+
+if addonTable.Startup then addonTable.Startup.EndFileGroup("GearDeals") end

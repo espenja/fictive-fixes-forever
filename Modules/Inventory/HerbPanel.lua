@@ -1337,3 +1337,5 @@ function Module:OnDisable()
   end
 end
 
+if addonTable.Startup then addonTable.Startup.EndFileGroup("HerbPanel") end
+

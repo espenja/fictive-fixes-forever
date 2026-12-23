@@ -161,3 +161,5 @@ function Addon:CreateMinimapButton()
     self:GetModule("AlchemyProfits")
   )
 end
+
+if addonTable.Startup then addonTable.Startup.EndFileGroup("Core") end

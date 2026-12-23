@@ -525,3 +525,5 @@ function Module:Refresh()
   self:UpdatePanelLayout()
   DrawDebug(self)
 end
+
+if addonTable.Startup then addonTable.Startup.EndFileGroup("BagValue") end

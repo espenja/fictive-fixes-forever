@@ -1,0 +1,3 @@
+-- Run after the last module file, before WoW loads saved variables.
+local _, addonTable = ...
+addonTable.Startup.FinishFiles(addonTable.Addon)

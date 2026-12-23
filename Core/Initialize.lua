@@ -1,5 +1,6 @@
 -- Load saved settings and apply each profile's module choices.
 local addonName, addonTable = ...
+if addonTable.Startup then addonTable.Startup.EndFileGroup("Bundled libraries") end
 local Addon = LibStub("AceAddon-3.0"):NewAddon(addonName, "AceConsole-3.0", "AceEvent-3.0")
 addonTable.Addon = Addon
 
@@ -23,6 +24,7 @@ local defaults = {
     bisSpecIconPlacement = "topRight",
     bisSpecIconSize = 10,
     mbbButtonScale = 1,
+    whisperCleanupMinMessages = 5,
     herbPanel = {
       lists = {},
       selectedList = "",

@@ -79,3 +79,5 @@ function P.InitializeMerchants(addon)
     wipe(pending)
   end)
 end
+
+if addonTable.Startup then addonTable.Startup.EndFileGroup("Shared pricing and inventory") end

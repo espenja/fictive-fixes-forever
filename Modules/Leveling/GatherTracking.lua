@@ -311,3 +311,5 @@ function Module:OnDisable()
   self.xpFood, self.pendingXPFood = nil, nil
   if self.frame then ShowWarnings(self) end
 end
+
+if addonTable.Startup then addonTable.Startup.EndFileGroup("FindHerbsWarning") end

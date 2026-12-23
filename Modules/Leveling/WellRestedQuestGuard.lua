@@ -208,3 +208,5 @@ function Module:OnDisable()
   self:ClearOverride()
   self:UpdateButtons()
 end
+
+if addonTable.Startup then addonTable.Startup.EndFileGroup("WellRestedQuestGuard") end

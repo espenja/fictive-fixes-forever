@@ -1031,3 +1031,5 @@ Module.options = {
     },
   },
 }
+
+if addonTable.Startup then addonTable.Startup.EndFileGroup("AlchemyProfits") end

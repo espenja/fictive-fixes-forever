@@ -5,9 +5,11 @@
 ## OptionalDeps: Ace3, Auctionator, Baganator, Syndicator, Questie
 ## SavedVariables: FictiveFixesForeverDB
 
+Core\Startup.lua
 Libs\embeds.xml
 
 Core\Initialize.lua
 Core\Options.lua
 
 Modules\Modules.xml
+Core\StartupReady.lua

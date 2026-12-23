@@ -107,3 +107,5 @@ function Module:OnDisable()
   Addon.db.UnregisterAllCallbacks(self)
   self:Refresh()
 end
+
+if addonTable.Startup then addonTable.Startup.EndFileGroup("MBBButtonScale") end

@@ -73,3 +73,5 @@ function Module:OnDisable()
   end
   self:RestoreTrackerAlpha()
 end
+
+if addonTable.Startup then addonTable.Startup.EndFileGroup("QuestieTrackerHover") end

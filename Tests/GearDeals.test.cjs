@@ -67,7 +67,24 @@ try {
     local frame = {textures = {}}
     function frame:HookScript(_, callback) self.resizeHook = callback end
     local resizeTimer
-    C_Timer = {After = function(_, callback) resizeTimer = callback end}
+    local clock, timers = 0, {}
+    C_Timer = {After = function(_, callback) resizeTimer = callback end,
+      NewTimer = function(delay, callback)
+        local timer = {due = clock + delay, callback = callback}
+        function timer:Cancel() timers[self] = nil end
+        timers[timer] = true
+        return timer
+      end,
+    }
+    function advanceScanClock(seconds)
+      clock = clock + seconds
+      for timer in pairs(timers) do
+        if timer.due <= clock then
+          timers[timer] = nil
+          timer.callback()
+        end
+      end
+    end
     function resizeGearWindow(height)
       Module.body.scrollframe.height = height
       frame.resizeHook(frame)
@@ -177,7 +194,11 @@ try {
       return Module
     end
     function Addon.db:RegisterNamespace(_, defaults)
-      saved = saved or defaults
+      if not saved then
+        local current = {cart = defaults.char.cart, snapshot = {listings = {}}}
+        local other = {cart = {lead = {buyout = 250}}, snapshot = {listings = {}}}
+        saved = {char = current, sv = {char = {current = current, other = other}}}
+      end
       return saved
     end
     function Addon:RegisterChatCommand(name, callback) self.commands[name] = callback end
@@ -226,6 +247,8 @@ try {
   load(modulePath, '"FictiveFixesForever", namespace');
   execute(`
     Module:OnInitialize()
+    assert(not saved.char.snapshot and not saved.sv.char.other.snapshot and saved.sv.char.other.cart.lead.buyout == 250,
+      "Remove legacy snapshots for all characters without changing other characters' leads")
     Module:OnEnable()
     local source, bus = {}, Auctionator.EventBus
     bus:RegisterSource(source, "scan")
@@ -363,7 +386,8 @@ try {
     assert(not Module.window and not namespace.Addon.commands.fffgear)
     assert(not background[1].shown and not background[2].shown, "Don't change other windows that reuse this frame")
     bus:Fire(source, "complete", {})
-    assert(saved.char.snapshot.listings[deal.key].buyout == 200000, "Disabled module must not capture scans")
+    assert(Module.snapshot.listings[deal.key].buyout == 200000, "Disabled module must not capture scans")
+    assert(not saved.char.snapshot, "Full scans must not be written to saved variables")
   `, "scan format, exact buyouts, gear filters and read-only shopping list");
   load(modulePath, '"FictiveFixesForever", namespace');
   execute(`
@@ -372,6 +396,9 @@ try {
     namespace.Addon.commands.fffgear()
     local background = Module.window.frame.textures
     assert(#background == 2 and background[1].shown and background[2].shown)
+    click(Module.window, "Search")
+    assert(not Module.results and Module.searchNote:find("Run an Auctionator full scan", 1, true),
+      "A fresh session must ask for a scan rather than show old results")
     click(Module.window, "Shopping list")
     assert(next(saved.char.cart), "Saved shopping list should be available on a fresh module instance")
     assert(findText(Module.list, "Requires level 20"))
@@ -381,7 +408,6 @@ try {
   execute(`
     local source, bus = {}, Auctionator.EventBus
     bus:RegisterSource(source, "summary scan")
-    saved.char.snapshot = nil
     Module.filters.maxLoss = "1"
     click(Module.window, "Gear results")
     click(Module.window, "Search")
@@ -398,7 +424,7 @@ try {
       summary(1, 30, 0, 120000), unresolved,
       summary(1, 35, 52, 118600), summary(1, 35, 70, 118700), summary(4, 0, 0, 1),
     })
-    assert(saved.char.snapshot.summary and #Module.results == 2,
+    assert(Module.snapshot.summary and not saved.char.snapshot and #Module.results == 2,
       "Repeated unresolved results collapse to one estimate per item and item level")
     local summaryDeal = Module.results[1]
     assert(summaryDeal.summary and summaryDeal.baseItem and summaryDeal.requiredLevel == 20)
@@ -540,13 +566,13 @@ try {
     assert(tooltipLink == exactLink, "Hover keeps the complete listing link, including its roll data")
     GameTooltip, Module.tooltipOwner = nil, nil
 
-    local snapshot = saved.char.snapshot
+    local snapshot = Module.snapshot
     bus:Fire(source, "prices_processed", {summary(1, 30, 0, 1)})
-    assert(saved.char.snapshot == snapshot, "Ordinary browse processing does not replace the snapshot")
+    assert(Module.snapshot == snapshot, "Ordinary browse processing does not replace the snapshot")
     Module.enabled = false
     Module:OnDisable()
     bus:Fire(source, "full_incremental_scan_complete", {summary(1, 30, 0, 1)})
-    assert(saved.char.snapshot == snapshot, "Disabled module must not capture summary scans")
+    assert(Module.snapshot == snapshot, "Disabled module must not capture summary scans")
   `, "default incremental scan populates the open window with labeled per-item prices");
   execute(`
     Module.enabled = true
@@ -674,7 +700,37 @@ try {
     assert(#Module.results == 1 and Module.results[1].itemKey.itemSuffix == 1 and Module.results[1].buyout == 150,
       "A summary key can confirm a recommended suffix without an exact listing link")
   `, "BiS class/spec selector, combined filters, and exact and summary auction rolls");
-  console.log("PASS: Gear Deals scan formats, BiS and other filters, pricing, shopping list, Escape, and no auction actions");
+  execute(`
+    local source, bus = {}, Auctionator.EventBus
+    bus:RegisterSource(source, "expiry scan")
+    Module.filters.bisList = "all"
+    local link = item(99001, "Expiry Sword", 2, "INVTYPE_WEAPONMAINHAND", 35, 100, 4)
+    bus:Fire(source, "complete", {row(link, 1, 150)})
+    assert(#Module.results == 1 and Module.itemMetadata and Module.gearChoices and Module.statChoices)
+    click(Module.list, "Add to list")
+    advanceScanClock(599)
+    assert(findText(Module.list, "Expiry Sword"))
+    bus:Fire(source, "full_incremental_scan_complete", {{itemKey = {itemID = 99001}, minPrice = 140}})
+    advanceScanClock(1)
+    assert(Module.results[1].buyout == 140, "A new full scan restarts the timer")
+    advanceScanClock(598)
+    click(Module.window, "Search")
+    bus:Fire(source, "prices_processed", {})
+    assert(findText(Module.list, "Expiry Sword"))
+    advanceScanClock(1)
+    assert(not Module.snapshot and not Module.results and not Module.itemMetadata
+      and not Module.gearChoices and not Module.statChoices and not Module.scanTimer,
+      "Release scan data and search caches at ten minutes, even after a search or normal browse")
+    assert(not findText(Module.list, "Expiry Sword") and findText(Module.list, "Run an Auctionator full scan"))
+    click(Module.window, "Shopping list")
+    assert(findText(Module.list, "Expiry Sword"), "Expiring a scan must not remove saved leads")
+    bus:Fire(source, "complete", {row(link, 1, 160)})
+    advanceScanClock(600)
+    assert(not Module.snapshot and findText(Module.list, "Expiry Sword"), "Expire scans without changing the open shopping list")
+    click(Module.window, "Gear results")
+    assert(findText(Module.list, "Run an Auctionator full scan"))
+  `, "ten-minute scan expiration, timer reset, and saved shopping list");
+  console.log("PASS: Gear Deals scan formats, expiry, BiS and other filters, pricing, shopping list, Escape, and no auction actions");
 } finally {
   lua.lua_close(state);
 }

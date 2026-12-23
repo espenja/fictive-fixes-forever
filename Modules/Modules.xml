@@ -16,4 +16,5 @@
   <Script file="Leveling\GatherTracking.lua"/>
   <Script file="Leveling\WellRestedQuestGuard.lua"/>
   <Include file="BiS\BiS.xml"/>
+  <Script file="Interface\WhisperCleanup.lua"/>
 </Ui>

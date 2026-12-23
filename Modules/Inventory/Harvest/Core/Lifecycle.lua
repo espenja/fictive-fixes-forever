@@ -121,3 +121,5 @@ function Module:OnDisable()
   self.panel:Hide()
   for _, row in ipairs(self.notices) do row:Hide() end
 end
+
+if addonTable.Startup then addonTable.Startup.EndFileGroup("HerbSession") end

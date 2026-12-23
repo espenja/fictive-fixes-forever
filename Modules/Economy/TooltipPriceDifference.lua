@@ -98,3 +98,5 @@ function Module:OnAuctionTip(tooltip, auctionPrice, countString, cannotAuction)
   local difference = math.floor(auctionPrice) - math.floor(vendorPrice)
   tooltip:AddDoubleLine("Auction - vendor" .. countString, FormatDifference(difference))
 end
+
+if addonTable.Startup then addonTable.Startup.EndFileGroup("TooltipPriceDifference") end
