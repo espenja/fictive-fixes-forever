@@ -49,12 +49,18 @@ try {
       return editor
     end
     LibStub.libs['AceGUI-3.0'] = gui
-    LibStub.libs['AceDB-3.0'] = {New = function()
+    LibStub.libs['AceDB-3.0'] = {New = function(_, _, defaults)
       advance(7, 39)
-      return {char = {}, profile = {modules = {Fast = true, Slow = true, Disabled = false}}, RegisterCallback = noop}
+      local modules = setmetatable({Fast = true, Slow = true, Disabled = false}, {__index = defaults.profile.modules})
+      return {char = {}, profile = {modules = modules}, RegisterCallback = noop}
     end}
     ${load('Core/Initialize.lua')}
     local addon = ns.Addon
+    ${load('Core/Performance.lua')}
+    addon.Print = noop
+    local cleanup = addon:NewModule('WhisperCleanup')
+    local cleanups = 0
+    function cleanup:OnEnable() cleanups = cleanups + 1 end
     ns.Pricing = {InitializeMerchants = noop}
     addon.InitializeOptions, addon.CreateMinimapButton = noop, noop
     advance(1, 8)
@@ -109,6 +115,25 @@ try {
     assert(released)
     commands.fffstartup('')
     assert(startupReport == report and selection == report, 'Reopening must preserve the original measurements')
+    assert(cleanups == 0, 'A new profile must not enable permanent chat deletion')
+    addon:SetFeatureEnabled('WhisperCleanup', true)
+    assert(cleanups == 1 and cleanup:IsEnabled(), 'An explicit opt-in must enable cleanup')
+    assert(not ns.Perf)
+    commands.fffperf('on')
+    for _, duration in ipairs({3, 7}) do
+      local start = ns.Perf:Start()
+      advance(duration, 0)
+      ns.Perf:Finish('Test operation', start)
+      ns.Perf:Count('Rows', duration)
+    end
+    commands.fffperf('off')
+    assert(not ns.Perf and report:match('2%s+10%.000%s+5%.000%s+7%.000%s+Test operation'))
+    assert(report:match('10%s+Rows') and selection == report)
+    commands.fffperf('reset')
+    commands.fffperf('')
+    assert(not ns.Perf and not report:find('Test operation') and not report:find('Rows'))
+    commands.fffstartup('')
+    assert(report == startupReport, 'Runtime recording must leave startup data unchanged')
   `));
   if (status !== lua.LUA_OK) throw new Error(to_jsstring(lua.lua_tostring(state, -1)));
   console.log('Startup report: file groups, saved-variable gap, AceAddon lifecycle, signed heap deltas, and copy output passed in Fengari.');

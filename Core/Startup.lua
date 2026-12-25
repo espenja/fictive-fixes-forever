@@ -66,12 +66,10 @@ local function Report(byMemory)
 end
 
 local window, editor
-local function ShowReport(input)
+local function ShowReport(title, help, text)
   if not window then
     local gui = LibStub("AceGUI-3.0")
     window = gui:Create("Frame")
-    window:SetTitle("FictiveFixesForever startup")
-    window:SetStatusText("/fffstartup for time | /fffstartup memory for heap change")
     window:SetLayout("Fill")
     window:SetWidth(680)
     window:SetHeight(470)
@@ -84,12 +82,16 @@ local function ShowReport(input)
     editor:DisableButton(true)
     window:AddChild(editor)
   end
+  window:SetTitle(addonName .. " " .. title)
+  window:SetStatusText(help)
   window:Show()
-  editor:SetText(Report(input:match("^%s*memory%s*$") ~= nil))
+  editor:SetText(text)
   editor:SetFocus()
   editor:SetCursorPosition(0)
   editor:HighlightText()
 end
+
+Startup.ShowReport = ShowReport
 
 function Startup.FinishFiles(addon)
   local beforeTime, beforeHeap
@@ -101,7 +103,9 @@ function Startup.FinishFiles(addon)
     WatchEnables(self)
   end
   for name, module in addon:IterateModules() do Wrap(module, "OnInitialize", initRows, name) end
-  addon:RegisterChatCommand("fffstartup", ShowReport)
+  addon:RegisterChatCommand("fffstartup", function(input)
+    ShowReport("startup", "/fffstartup for time | /fffstartup memory for heap change", Report(input:match("^%s*memory%s*$") ~= nil))
+  end)
   addon:RegisterEvent("PLAYER_ENTERING_WORLD", function()
     startupEnded = true
     addon:UnregisterEvent("PLAYER_ENTERING_WORLD")

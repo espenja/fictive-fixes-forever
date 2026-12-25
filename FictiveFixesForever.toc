@@ -9,6 +9,7 @@ Core\Startup.lua
 Libs\embeds.xml
 
 Core\Initialize.lua
+Core\Performance.lua
 Core\Options.lua
 
 Modules\Modules.xml
