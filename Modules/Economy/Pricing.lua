@@ -25,6 +25,7 @@ end
 
 local function Raw(api, id, link)
   if not api then return false end
+  if addonTable.Perf then addonTable.Perf:Count("Auction price lookups") end
   if link then
     return Copper(api.GetAuctionPriceByItemLink and api.GetAuctionPriceByItemLink(addonName, link))
   end
@@ -69,4 +70,43 @@ function P.CraftLookup(api)
     if materials[id] then return materials[id], sources[id] end
   end
   return Current, Material, Auction
+end
+
+function P.PriceRecipe(recipe, GetRawAuctionPrice, GetMaterialPrice)
+  local ingredients = {}
+  local totalCost, missingCount = 0, 0
+  for index, ingredient in ipairs(recipe.ingredients) do
+    local unitPrice, source = GetMaterialPrice(ingredient.itemID)
+    local cost = unitPrice and unitPrice * ingredient.quantity
+    ingredients[index] = {
+      itemID = ingredient.itemID,
+      quantity = ingredient.quantity,
+      unitPrice = unitPrice,
+      totalCost = cost,
+      source = source,
+    }
+    if cost then
+      totalCost = totalCost + cost
+    else
+      missingCount = missingCount + 1
+    end
+  end
+
+  -- A missing sale price hides profit, but not a complete reagent cost.
+  if missingCount > 0 then totalCost = nil end
+  local outputCount = recipe.outputCount or 1
+  local salePrice = GetRawAuctionPrice(recipe.itemID)
+  local profitPerCraft
+  if totalCost and salePrice then
+    -- Apply the 5% auction cut to the whole output before rounding to copper.
+    profitPerCraft = math.floor(salePrice * outputCount * 0.95 + 0.5) - totalCost
+  end
+  return {
+    totalCost = totalCost,
+    salePrice = salePrice,
+    profitPerCraft = profitPerCraft,
+    outputCount = outputCount,
+    missingCount = missingCount,
+    ingredients = ingredients,
+  }
 end

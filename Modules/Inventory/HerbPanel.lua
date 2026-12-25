@@ -22,46 +22,37 @@ local PANEL_SCROLL_STEP = 36
 local PANEL_HEADER_HEIGHT = 48
 local PANEL_BASE_HEIGHT = 60
 local FALLBACK_ICON = "Interface\\Icons\\INV_Misc_Herb_01"
-local TRADE_GOODS_CLASS_ID = 7
-local HERB_SUBCLASS_ID = 9
--- Full recipe materials support craft pricing; only listed herb IDs count in the herb view.
-local VIAL_ITEM_IDS = {[8925] = true, [3372] = true, [18256] = true}
-local HERB_CRAFT_RECIPES = {
-  {itemID = 13512, name = "Flask of Supreme Power", category = "flasks", ingredients = {{13463, 20}, {13465, 6}, {13468, 1}, {8925, 1}}},
-  {itemID = 13511, name = "Flask of Distilled Wisdom", category = "flasks", ingredients = {{13463, 20}, {13467, 6}, {13468, 1}, {8925, 1}}},
-  {itemID = 13454, name = "Greater Arcane Elixir", category = "flasks", ingredients = {{13463, 2}, {13465, 1}, {8925, 1}}},
-  {itemID = 13452, name = "Elixir of the Mongoose", category = "flasks", ingredients = {{13465, 2}, {13466, 2}, {8925, 1}}},
-  {itemID = 250335, name = "Elixir of Greater Fortitude", category = "flasks", ingredients = {{8838, 3}, {8925, 1}}},
-  {itemID = 250341, name = "Greater Mageblood Elixir", category = "flasks", ingredients = {{8839, 2}, {8836, 1}, {8925, 1}}},
-  {itemID = 250343, name = "Elixir of Nature Power", category = "flasks", ingredients = {{13464, 3}, {8838, 1}, {8925, 1}}},
-  {itemID = 20750, name = "Wizard Oil", category = "oils", ingredients = {{16204, 3}, {4625, 2}, {8925, 1}}},
-  {itemID = 250337, name = "Elixir of the Owl", category = "flasks", ingredients = {{13463, 3}, {13465, 2}, {8925, 1}}},
-  {itemID = 250338, name = "Elixir of Sages", category = "flasks", ingredients = {{13463, 3}, {13464, 2}, {8925, 1}}},
-  {itemID = 250348, name = "Elixir of the Whale", category = "flasks", ingredients = {{13463, 2}, {8846, 1}, {8925, 1}}},
-  {itemID = 274273, name = "Flask of Natural Accuracy", category = "flasks", ingredients = {{248822, 1}, {248821, 12}, {13464, 9}, {18256, 1}}},
-  {itemID = 13444, name = "Major Mana Potion", category = "potions", ingredients = {{13463, 2}, {13467, 1}, {8925, 1}}},
-  {itemID = 13446, name = "Major Healing Potion", category = "potions", ingredients = {{8925, 1}, {3713, 3}, {13464, 1}}},
-  {itemID = 250937, name = "Major Spellblasting Potion", category = "potions", ingredients = {{13463, 2}, {13465, 1}, {8925, 1}}},
-  {itemID = 250954, name = "Potion of Elemental Purging", category = "potions", ingredients = {{3819, 2}, {4625, 2}, {8925, 1}}},
-  {itemID = 13457, name = "Greater Fire Protection Potion", category = "potions", ingredients = {{7068, 1}, {13463, 1}, {8925, 1}}},
-  {itemID = 13459, name = "Greater Shadow Protection Potion", category = "potions", ingredients = {{3824, 1}, {13463, 1}, {8925, 1}}},
-  {itemID = 13458, name = "Greater Nature Protection Potion", category = "potions", ingredients = {{7067, 1}, {13463, 1}, {8925, 1}}},
-  {itemID = 13461, name = "Greater Arcane Protection Potion", category = "potions", ingredients = {{11176, 1}, {13463, 1}, {8925, 1}}},
-  {itemID = 9036, name = "Magic Resistance Potion", category = "potions", ingredients = {{3358, 1}, {8831, 1}, {8925, 1}}},
-  {itemID = 3387, name = "Limited Invulnerability Potion", category = "potions", ingredients = {{8839, 2}, {8845, 1}, {8925, 1}}},
-  {itemID = 5634, name = "Free Action Potion", category = "potions", ingredients = {{6370, 2}, {3820, 1}, {3372, 1}}},
-  {itemID = 3824, name = "Shadow Oil", category = "oils", ingredients = {{3818, 4}, {3369, 4}, {3372, 1}}},
-}
-local HERB_ITEM_IDS = {
-  [13463] = true, [13465] = true, [13468] = true, [13467] = true,
-  [13466] = true, [8838] = true, [8839] = true, [8836] = true,
-  [13464] = true, [4625] = true, [248822] = true, [248821] = true,
-  [3819] = true, [3818] = true, [3369] = true, [3358] = true,
-  [8831] = true, [8845] = true, [3820] = true, [8846] = true,
-}
-local HERB_CRAFT_RECIPES_BY_ITEM_ID = {}
-for _, recipe in ipairs(HERB_CRAFT_RECIPES) do
-  HERB_CRAFT_RECIPES_BY_ITEM_ID[recipe.itemID] = recipe
+local VIAL_ITEM_IDS = {[3371] = true, [3372] = true, [8925] = true, [18256] = true}
+local HERB_CRAFT_RECIPES, HERB_CRAFT_RECIPES_BY_ITEM_ID, HERB_ITEM_IDS = {}, {}, {}
+
+-- Select Alchemy by spell, since different crafts can make the same item.
+-- Saved lists still identify each target by its output item.
+do
+  local catalog = addonTable.AlchemyCatalog
+  local spells = {}
+  for _, recipe in ipairs(catalog.recipes) do spells[recipe.spellID] = recipe end
+  local function Add(category, recipe)
+    HERB_CRAFT_RECIPES[#HERB_CRAFT_RECIPES + 1] = {category = category, recipe = recipe}
+    HERB_CRAFT_RECIPES_BY_ITEM_ID[recipe.itemID] = recipe
+    for _, ingredient in ipairs(recipe.ingredients) do
+      local item = catalog.ingredients[ingredient.itemID]
+      if item and item.herb then HERB_ITEM_IDS[ingredient.itemID] = true end
+    end
+  end
+  local function Alchemy(category, ids)
+    for _, spellID in ipairs(ids) do Add(category, spells[spellID]) end
+  end
+  Alchemy("flasks", {17637, 17636, 17573, 17571, 1250784, 1250790, 1250792})
+  Add("oils", {itemID = 20750, name = "Wizard Oil", ingredients = {
+    {itemID = 16204, quantity = 3}, {itemID = 4625, quantity = 2}, {itemID = 8925, quantity = 1},
+  }})
+  Alchemy("flasks", {1250786, 1250787, 1250797, 1293559})
+  Alchemy("potions", {17580})
+  Add("potions", {itemID = 13446, name = "Major Healing Potion", ingredients = {
+    {itemID = 8925, quantity = 1}, {itemID = 3713, quantity = 3}, {itemID = 13464, quantity = 1},
+  }})
+  Alchemy("potions", {1251734, 1251752, 17574, 17578, 17576, 17577, 11453, 3175, 6624})
+  Alchemy("oils", {3449})
 end
 
 -- Install each preset once per profile without replacing saved lists.
@@ -316,11 +307,12 @@ local function BuildCraftTargetOptions()
   }
   local categoryOrders = {flasks = 0, potions = 0, oils = 0}
   local hasCraftHeading = false
-  for _, recipe in ipairs(HERB_CRAFT_RECIPES) do
+  for _, target in ipairs(HERB_CRAFT_RECIPES) do
+    local recipe, category = target.recipe, target.category
     local itemID, name = recipe.itemID, recipe.name
-    local group = groups[recipe.category]
-    local rowOrder = (categoryOrders[recipe.category] + 1) * 2
-    categoryOrders[recipe.category] = categoryOrders[recipe.category] + 1
+    local group = groups[category]
+    local rowOrder = (categoryOrders[category] + 1) * 2
+    categoryOrders[category] = categoryOrders[category] + 1
     local amountName = hasCraftHeading and "" or "Crafts"
     hasCraftHeading = true
     group.args["recipe_" .. itemID] = {
@@ -835,14 +827,14 @@ end
 local function GetCraftableCount(recipe, counts, api, realm)
   local craftableCount
   for _, ingredient in ipairs(recipe.ingredients) do
-    local ingredientID = ingredient[1]
+    local ingredientID = ingredient.itemID
     if not VIAL_ITEM_IDS[ingredientID] then
       local count = counts[ingredientID]
       if count == nil then
         count = CountRealmItems(ingredientID, api, realm) or GetBagCount(ingredientID)
         counts[ingredientID] = count
       end
-      local possibleCrafts = math.floor(count / ingredient[2])
+      local possibleCrafts = math.floor(count / ingredient.quantity)
       if craftableCount == nil or possibleCrafts < craftableCount then
         craftableCount = possibleCrafts
       end
@@ -854,7 +846,8 @@ end
 local function GetSelectedCraftItemIDs(list)
   local itemIDs = {}
   if not list then return itemIDs end
-  for _, recipe in ipairs(HERB_CRAFT_RECIPES) do
+  for _, target in ipairs(HERB_CRAFT_RECIPES) do
+    local recipe = target.recipe
     if GetCraftCount(list, recipe.itemID) > 0 then
       itemIDs[#itemIDs + 1] = recipe.itemID
     end
@@ -886,8 +879,8 @@ local function FormatCraftPriceDetails(economics, status)
   if economics.missingCount > 0 then
     return "Missing " .. economics.missingCount .. " item price(s); scan and refresh."
   end
-  local each = "Each: cost " .. FormatMoney(economics.unitCost)
-    .. "  sell " .. FormatMoney(economics.salePrice)
+  local each = (economics.outputCount > 1 and "Per craft: cost " or "Each: cost ") .. FormatMoney(economics.unitCost)
+    .. "  sell " .. FormatMoney(economics.salePrice * economics.outputCount)
     .. "  net " .. FormatSignedMoney(economics.unitProfit)
   local total = "x" .. economics.craftCount .. ": cost " .. FormatMoney(economics.totalCost)
     .. "  net " .. FormatSignedMoney(economics.totalProfit)
@@ -918,43 +911,14 @@ local function ShowCraftPriceTooltip(row)
 end
 
 local function PriceCraft(recipe, craftCount, GetRawAuctionPrice, GetMaterialPrice)
-  local ingredients = {}
-  local unitCost, missingCount = 0, 0
-  for index, ingredient in ipairs(recipe.ingredients) do
-    local itemID, quantity = ingredient[1], ingredient[2]
-    local unitPrice, source = GetMaterialPrice(itemID)
-    local cost = unitPrice and quantity * unitPrice
-    ingredients[index] = {
-      itemID = itemID,
-      quantity = quantity,
-      unitPrice = unitPrice,
-      totalCost = cost,
-      source = source,
-    }
-    if cost then
-      unitCost = unitCost + cost
-    else
-      missingCount = missingCount + 1
-    end
-  end
-
-  -- The missing price count includes the sale, but only missing reagents hide costs.
-  local salePrice = GetRawAuctionPrice(recipe.itemID)
-  local economics = {
-    craftCount = craftCount,
-    missingCount = missingCount + (salePrice and 0 or 1),
-    ingredients = ingredients,
-    salePrice = salePrice,
+  local craft = Pricing.PriceRecipe(recipe, GetRawAuctionPrice, GetMaterialPrice)
+  return {
+    craftCount = craftCount, outputCount = craft.outputCount, ingredients = craft.ingredients,
+    missingCount = craft.missingCount + (craft.salePrice and 0 or 1), salePrice = craft.salePrice,
+    unitCost = craft.totalCost, unitProfit = craft.profitPerCraft,
+    totalCost = craft.totalCost and craft.totalCost * craftCount,
+    totalProfit = craft.profitPerCraft and craft.profitPerCraft * craftCount,
   }
-  if missingCount > 0 then return economics end
-  economics.unitCost = unitCost
-  economics.totalCost = unitCost * craftCount
-  if salePrice then
-    -- Round after the 5% auction cut for each sale, not for the entire list.
-    economics.unitProfit = math.floor(salePrice * 0.95 + 0.5) - unitCost
-    economics.totalProfit = economics.unitProfit * craftCount
-  end
-  return economics
 end
 
 function Module:RefreshCraftPrices()
@@ -1004,7 +968,7 @@ local function GetCraftHerbRequirements(module, list)
     local amount = tonumber(craftCount)
     if recipe and amount and amount > 0 then
       for _, ingredient in ipairs(recipe.ingredients) do
-        local herbID, amountPerCraft = ingredient[1], ingredient[2]
+        local herbID, amountPerCraft = ingredient.itemID, ingredient.quantity
         if HERB_ITEM_IDS[herbID] then
           required[herbID] = (required[herbID] or 0) + amountPerCraft * amount
         end
@@ -1019,14 +983,8 @@ local function GetCraftHerbRequirements(module, list)
 end
 
 local function IsBagHerb(module, itemID)
-  local classID, subclassID
-  if C_Item and C_Item.GetItemInfoInstant then
-    local _, _, _, _, _, itemClassID, itemSubclassID = C_Item.GetItemInfoInstant(itemID)
-    classID, subclassID = itemClassID, itemSubclassID
-  end
-  if classID ~= nil and subclassID ~= nil then
-    return classID == TRADE_GOODS_CLASS_ID and subclassID == HERB_SUBCLASS_ID
-  end
+  local herb = addonTable.Resources.IsHerb(itemID)
+  if herb ~= nil then return herb end
 
   -- An uncached item can join the list when its data arrives.
   if C_Item and C_Item.RequestLoadItemDataByID and not module.pendingItemInfo[itemID] then
@@ -1169,9 +1127,8 @@ local function SetHerbCount(row, count, targetCount)
 end
 
 function Module:RefreshPanel()
-  if not self.panel then return end
   if not self:IsEnabled() then
-    self.panel:Hide()
+    if self.panel then self.panel:Hide() end
     return
   end
   local settings = GetSettings()
@@ -1179,9 +1136,10 @@ function Module:RefreshPanel()
   local showAllHerbs = settings.showAllHerbs
   local list = FindList(settings, settings.selectedList)
   if not settings.showPanel or (not craftView and not showAllHerbs and not list) then
-    self.panel:Hide()
+    if self.panel then self.panel:Hide() end
     return
   end
+  if not self.panel then self:CreatePanel() end
 
   -- Shift temporarily expands the herb view without changing the saved scope.
   local showRealmCounts = settings.showRealmCounts or (not craftView and IsShiftKeyDown())
@@ -1240,7 +1198,7 @@ function Module:RefreshPanel()
     if craftView then
       local recipe = HERB_CRAFT_RECIPES_BY_ITEM_ID[itemID]
       local craftCount = GetCraftCount(list, itemID)
-      row.name:SetText(recipe.name)
+      row.name:SetText(recipe.outputCount and (recipe.name .. " (" .. recipe.outputCount .. "x)") or recipe.name)
       local craftableCount = GetCraftableCount(recipe, ingredientCounts, api, realm)
       row.count:SetText(craftableCount .. "x/" .. craftCount .. "x")
       SetTargetCountColor(row.count, craftableCount, craftCount)
@@ -1293,23 +1251,19 @@ local function RunScheduledRefresh()
 end
 
 function Module:ScheduleRefresh()
-  if self.refreshTimer then self:CancelTimer(self.refreshTimer, true) end
+  if self.refreshTimer or not self.panel or not self.panel:IsShown() or GetSettings().collapsed then return end
   self.refreshTimer = self:ScheduleTimer(RunScheduledRefresh, 0.1)
 end
 
 function Module:OnProfileChanged()
-  RestorePanelLayout(self.panel, GetSettings())
+  if self.panel then RestorePanelLayout(self.panel, GetSettings()) end
   RefreshSelectedList(self)
 end
 
 function Module:OnEnable()
   self.pendingItemInfo = {}
   self:LoadDraft()
-  if self.panel then
-    RestorePanelLayout(self.panel, GetSettings())
-  else
-    self:CreatePanel()
-  end
+  if self.panel then RestorePanelLayout(self.panel, GetSettings()) end
   if self.viewMode == "crafts" then self:RefreshCraftPrices() end
   Addon:RegisterChatCommand("fffherbs", function() self:OpenPanel() end)
   self:RegisterEvent("ADDON_LOADED", "OnAddonLoaded")

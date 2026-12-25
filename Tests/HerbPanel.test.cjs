@@ -5,6 +5,8 @@ const { lua, lauxlib, lualib, to_luastring, to_jsstring } = require(process.argv
 
 const modulePath = path.join(__dirname, "..", "Modules", "Inventory", "HerbPanel.lua");
 const moduleSource = fs.readFileSync(modulePath, "utf8");
+const catalogSource = fs.readFileSync(path.join(__dirname, "..", "Modules", "Inventory", "AlchemyCatalog.lua"), "utf8");
+const resourcesSource = fs.readFileSync(path.join(__dirname, "..", "Modules", "Economy", "Resources.lua"), "utf8");
 const pricingSource = fs.readFileSync(path.join(__dirname, "..", "Modules", "Economy", "Pricing.lua"), "utf8");
 const inventorySource = fs.readFileSync(path.join(__dirname, "..", "Modules", "Economy", "Inventory.lua"), "utf8");
 
@@ -12,7 +14,7 @@ function run(settings, assertions, label) {
   const state = lauxlib.luaL_newstate();
   lualib.luaL_openlibs(state);
   const source = `
-    local module = {}
+    local module = {IsEnabled = function() return false end}
     local addon = {db = {char = {merchantPrices = {}}, profile = {herbPanel = ${settings}}}}
     function addon:NewModule(name)
       assert(name == "HerbPanel")
@@ -21,6 +23,8 @@ function run(settings, assertions, label) {
     local addonTable = {Addon = addon}
     assert(load(${JSON.stringify(pricingSource)}, "@Modules/Economy/Pricing.lua"))("FictiveFixesForever", addonTable)
     assert(load(${JSON.stringify(inventorySource)}, "@Modules/Economy/Inventory.lua"))("FictiveFixesForever", addonTable)
+    assert(load(${JSON.stringify(resourcesSource)}, "@Modules/Economy/Resources.lua"))("FictiveFixesForever", addonTable)
+    assert(load(${JSON.stringify(catalogSource)}, "@Modules/Inventory/AlchemyCatalog.lua"))("FictiveFixesForever", addonTable)
     assert(load(${JSON.stringify(moduleSource)}, "@Modules/Inventory/HerbPanel.lua"))("FictiveFixesForever", addonTable)
     ${assertions}
   `;
@@ -656,5 +660,19 @@ run(`{lists = {}, selectedList = "", showPanel = true, showAllHerbs = true}`, `
   module:ToggleCountScope()
   assert(not settings.showRealmCounts and module.rows[1].count.value == "8/120")
 `, "all herbs in bags mode");
+
+run(`{lists = {{id = "oil", name = "Oil", craftQuantities = {[3824] = 3}}}, selectedList = "oil", showPanel = false}`, `
+  local prices = {[3824] = 300, [3818] = 10, [3369] = 20, [3372] = 5}
+  Auctionator = {API = {v1 = {GetAuctionPriceByItemID = function(_, id) return prices[id] end}}}
+  function module:IsEnabled() return true end
+  module:RefreshPanel()
+  module:ScheduleRefresh()
+  assert(not module.panel and not module.refreshTimer)
+  module:RefreshCraftPrices()
+  local oil = module.craftEconomics[3824]
+  assert(oil.totalCost == 375 and oil.totalProfit == 1335, "Sell both oils from each of three crafts")
+  local _, herbs = addonTable.HerbTargets.Requirements(addonTable.HerbTargets.Find("oil"))
+  assert(herbs[3818] == 12 and herbs[3369] == 12 and not herbs[3372])
+`, "multi-output targets and hidden panels");
 
 console.log("Herb Panel tests passed.");
