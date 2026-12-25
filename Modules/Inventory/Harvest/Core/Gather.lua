@@ -108,10 +108,9 @@ local function Slots(a, followup)
       a.guid, a.nodeProfession, a.object = guid, profession, object
       a.pair = Resources.NodePair(object)
     elseif guid and guid ~= a.guid then return false, "source changed" end
-    if not Secret(quantity) and (not quantity or quantity <= 0) and GetLootSlotInfo then
-      quantity = select(3, GetLootSlotInfo(i))
-    end
-    if not Secret(quantity) and quantity and quantity > 0 then
+    local shown = GetLootSlotInfo and select(3, GetLootSlotInfo(i))
+    if not Secret(shown) and shown and (not quantity or shown > quantity) then quantity = shown end
+    if quantity and quantity > 0 then
       if id then
         slots[id] = (slots[id] or 0) + quantity
         if guid and not a.nodeProfession and not a.primary then
@@ -126,7 +125,7 @@ local function Slots(a, followup)
     end
   end
   if followup then
-    -- Keep pending chat and consumed pair markers across windows.
+    -- Keep pending quantities and consumed item IDs across windows.
     for id, remaining in pairs(a.slots) do
       if not slots[id] or slots[id] < remaining then slots[id] = remaining end
     end
@@ -168,7 +167,7 @@ end
 
 function M:OnLootClosed()
   -- Forever can close the same window twice before auto-loot chat arrives.
-  -- Only the first close starts the grace period for outstanding object slots.
+  -- Only the first close starts the grace period for the object's loot chat.
   if not action or action.closed then return end
   if action.open and action.guid and (next(action.slots) or action.unlinked > 0 or action.pair) then
     action.open, action.closed, action.ready, action.expires = nil, true, nil, GetTime() + 1
@@ -188,28 +187,28 @@ function H.LootAction(entry, link)
   if a.slots then
     local remaining = a.slots[entry.id]
     local paired = a.pair and a.pair[entry.id]
-    local sizes = paired and a.pairSizes and a.pairSizes[entry.id]
+    local sizes = a.stackSizes and a.stackSizes[entry.id]
     if remaining and remaining > 0 then
       if entry.count > remaining and not a.guid then Miss(entry, "unverified stack size"); return end
       -- Explicit slots can confirm even two stacks of the same size.
       local left = remaining - entry.count
-      a.slots[entry.id] = left > 0 and left or (a.pair and 0 or nil)
+      a.slots[entry.id] = left > 0 and left or (a.guid and 0 or nil)
     elseif remaining == nil and a.unlinked > 0 and Resources.Kind(entry.id, a.profession) then
       a.unlinked = a.unlinked - 1
       a.slots[entry.id] = 0
-    elseif paired and not (sizes and sizes[entry.count]) then
-      -- Paired herbs can arrive in separate chat stacks beyond the slot count.
-      -- Without another slot, identical stacks are indistinguishable from repeats.
+    elseif a.guid and (remaining ~= nil or paired) and not (sizes and sizes[entry.count]) then
+      -- A verified item can arrive in several chat stacks beyond the slot count.
+      -- Without more slot quantity, identical stacks could be repeats.
       a.slots[entry.id] = 0
     else
       Miss(entry, remaining and "slot already consumed" or "item missing from loot window")
       return
     end
-    if paired then
+    if a.guid then
       if not sizes then
         sizes = {}
-        a.pairSizes = a.pairSizes or {}
-        a.pairSizes[entry.id] = sizes
+        a.stackSizes = a.stackSizes or {}
+        a.stackSizes[entry.id] = sizes
       end
       sizes[entry.count] = true
     end

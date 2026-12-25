@@ -198,9 +198,9 @@ items, even when auto-loot closes the window before the message arrives.
 A Marefoil node can give both Dreamfoil and Marefoil. A Demonsage node can
 also give Mountain Silversage. If a second loot window shows another stack
 from the same node, Harvest counts that stack without adding a visit.
-For Demonsage and Marefoil, Harvest also counts different stack sizes of
-the same paired herb in loot chat. Harvest counts equal stacks only when
-the loot window confirms more of that herb.
+If a pickup fills one bag stack and starts another, Harvest counts both loot
+messages as part of the same gather. When both messages report the same size,
+Harvest needs the loot window to confirm the extra quantity.
 Herbalism includes Death Lotus, Frilled Lichen, Stranglevine,
 Rosecap and herb seeds. Mining includes Heavy Thorium Ore, Pyrite, Bauxite
 and Pitchblende. Smelted bars don't count as mining yields.

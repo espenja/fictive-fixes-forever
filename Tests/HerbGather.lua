@@ -23,7 +23,7 @@ Auctionator={API={v1={GetAuctionPriceByItemID=function(_,id) if id~=unknown or l
 C_Container={GetContainerNumSlots=function() return 0 end, GetContainerNumFreeSlots=function() return 5,0 end}
 GetNumLootItems=function() return #slots end
 GetLootSlotLink=function(i) if not slots[i].uncached then return '|Hitem:'..slots[i][1]..'|h[Material]|h' end end
-GetLootSlotInfo=function(i) return nil,nil,slots[i][2] end
+GetLootSlotInfo=function(i) return nil,nil,slots[i].shown or slots[i][2] end
 GetLootSourceInfo=function(i) return source,slots[i][2] end
 local function loot(id, n)
   m:OnLoot(nil,'You receive loot: |Hitem:'..id..'|h[Material]|h'..(n and 'x'..n or '')..'.')
@@ -140,6 +140,30 @@ do
   assert(m.quantity==21 and m.counts[silver]==12, 'Explicit quantity allows two equal stacks, not three')
   m:Reset()
 end
+do
+  local firebloom, icecap = 4625, 13467
+  local bloom = 'GameObject-0-1-2-3-2866-1'
+  prices[firebloom], prices[icecap] = 779, 1022
+  m:StartSession()
+  ns.Addon.fffharvest('miss')
+  local lastMiss = ns.Addon.lastMessage
+  autoLoot(11993,bloom,{{firebloom,3}}); loot(firebloom,3); loot(firebloom)
+  assert(m.quantity==4 and m.counts[firebloom]==4 and m.value==3116, 'Count both parts of a bag stack split')
+  assert(m.session.nodes==1 and m.session.actions==1 and m.history[1].action==m.history[2].action)
+  ns.Addon.fffharvest('miss'); assert(ns.Addon.lastMessage==lastMiss, 'Do not report a matching split as missed loot')
+  loot(firebloom); loot(firebloom,3); loot(icecap)
+  assert(m.quantity==4, 'Reject repeats and unrelated herbs even during the split window')
+
+  cast(11993,plant,{{icecap,1}}); loot(icecap); m:OnLootClosed(); loot(icecap,3)
+  assert(m.quantity==8 and m.counts[icecap]==4 and m.session.nodes==2,
+    'Allow the larger part to arrive after the last slot is consumed and the window closes')
+
+  autoLoot(11993,plant,{{icecap,1,shown=2}}); loot(icecap); loot(icecap); loot(icecap)
+  assert(m.quantity==10 and m.session.nodes==3, 'Count equal stacks only up to the quantity shown by the loot window')
+  cast(11993,nil,{{icecap,1}}); loot(icecap); loot(icecap,3); m:OnLootClosed()
+  assert(m.quantity==11 and m.session.nodes==4, 'Do not infer splits beyond the slot count without a source')
+  m:Reset()
+end
 -- Forever closes twice without LOOT_OPENED. Chat can award more than the source count.
 local silver, ice, vine = 13465, 13467, 249274
 prices[silver], prices[ice], prices[vine] = 500, 1022, 253
@@ -158,8 +182,9 @@ for _,mode in ipairs({'herbs','all','herbs','both','herbs'}) do
   assert(m.history[1].id==ice and m.history[2].id==vine and #m.history==2)
   assert(m.panel.rows[1].amount.text=='+5' and m.panel.rows[2].amount.text=='+1' and not m.panel.empty.shown)
 end
+now=now+1.01
 loot(ice); loot(herb)
-assert(m.quantity==6 and m.log.count==8, 'Consumed and unrelated IDs must remain ordinary loot')
+assert(m.quantity==6 and m.log.count==8, 'Expired and unrelated loot must remain ordinary loot')
 autoLoot(11993,plant,{{ice,2}})
 now=now+0.8; m:OnLootClosed(); now=now+0.3; loot(ice,5)
 assert(m.quantity==6, 'Another close must not extend the deadline')
