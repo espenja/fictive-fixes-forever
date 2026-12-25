@@ -74,8 +74,9 @@ end
 -- Review builds private drafts. A failed plan never replaces a route with too few stops.
 function R.Propose(route, expand)
   local master = R.Master(route)
-  local selected
-  if not expand then selected = R.SourceSet(master) end
+  local selected, problem
+  if not expand then selected, problem = R.SourceSet(master) end
+  if problem then return nil, problem end
   local draft, err = R.Generate(route.map, selected, route.herbs, route.minVisits or 1,
     false, route.mode, route.radius, route.adaptive, route, route.rule)
   if not draft then return nil, err end
@@ -83,110 +84,106 @@ function R.Propose(route, expand)
   return draft
 end
 
+function R.ReviewEntry(route, master, draft, err, dependency)
+  return {route = route, draft = draft, error = err, revision = route.revision,
+    master = master, masterRevision = master.revision, dependency = dependency}
+end
+
 function R.ReviewPlans(route, family, expand)
   local master = R.Master(route)
   local proposals = {}
-  local function Add(target)
-    local draft, err = R.Propose(target, expand)
-    proposals[#proposals + 1] = {route = target, draft = draft, error = err, revision = target.revision}
+  local function Add(target, dependency)
+    local draft, err
+    if master.trashed and expand or dependency and not dependency.draft then
+      err = "The master route cannot be updated."
+    else
+      draft, err = R.Propose(target, expand)
+    end
+    local entry = R.ReviewEntry(target, master, draft, err, dependency)
+    proposals[#proposals + 1] = entry
+    return entry
   end
-  if not family then Add(route); return proposals end
-  if expand and not master.trashed then Add(master) end
+  if not family and not (expand and route ~= master) then Add(route); return proposals end
+  local dependency = expand and Add(master)
   for _, child in ipairs(R.items) do
-    if child.parentID == master.id and not child.trashed then Add(child) end
+    if child.parentID == master.id and not child.trashed and (family or child == route) then Add(child, dependency) end
   end
   return proposals
 end
 
 function R.ApplyProposals(proposals)
-  local changed, skipped = 0, 0
+  local changed, applied = 0, {}
   for _, entry in ipairs(proposals) do
     local route = entry.route
-    if entry.draft and not route.trashed and route.revision == entry.revision then
-      local ok, err = R.ApplyFilters(route, entry.draft, nil, "Reviewed update")
-      if ok then changed = changed + 1 else entry.error = err; skipped = skipped + 1 end
-    else
-      skipped = skipped + 1
+    local master = entry.master
+    local ready = entry.dependency and applied[entry.dependency]
+      or not entry.dependency and master.revision == entry.masterRevision
+    if entry.draft and ready and not route.trashed and route.revision == entry.revision and R.Master(route) == master then
+      local ok, err = R.ApplyFilters(route, entry.draft, nil, "Reviewed update", true)
+      if ok then applied[entry], changed = true, changed + 1 else entry.error = err end
     end
   end
-  return changed, skipped
+  if changed > 0 then H.Storage.Optimize(); R.Changed() end
+  return changed, #proposals - changed
 end
 
--- Index a zone only when a mapped gather can affect a saved route. Discard the
--- temporary index at session end; independent sources hold the lasting record.
-local index, summaries = {}, {}
-local function Add(grid, id, p)
-  local herb = grid[id]
-  if not herb then
-    herb = R.NewZone(p.map)
-    herb.points = {}
-    grid[id] = herb
-  end
-  local i = #herb.points + 1
-  herb.points[i] = p
-  if R.AddStop(herb, herb.points, i) then return true end
-  herb.points[i] = nil
+local summaries, anchor = {}, {}
+
+local function Relevant(route, map, kind)
+  return route.map == map and not route.trashed and (route.profession == "both" or R.Profession(route) == kind)
 end
 
 function R.Discover(log, e)
-  local p = e.location or (e.point and log.route and log.route[e.point])
   local kind = H.Origin(e, log)
-  if not kind or not p or not R.items or not R.items[1] then return end
-  local map = p.map
-  local grid = index[map] and index[map][kind]
-  if not grid then
-    local relevant = false
+  if not kind then return end
+  if anchor.log ~= log then anchor = {log = log} end
+  local p = R.GatherPoint(anchor, e, kind, log)
+  if not p then return end
+  local summary = summaries[p.map]
+  if not summary and R.items then
     for _, route in ipairs(R.items) do
-      if route.map == map and not route.trashed and (route.profession == "both" or R.Profession(route) == kind) then
-        relevant = true
+      if Relevant(route, p.map, kind) then
+        summary = {new = 0, revisited = 0, affected = {}}
+        summaries[p.map] = summary
         break
       end
     end
-    if not relevant then return end
-    grid = {}
-    index[map] = index[map] or {}
-    index[map][kind] = grid
-    R.EachHerb(map, nil, function(entry, point)
-      if entry ~= e then
-        Add(grid, entry.id, point)
-        Add(grid, "sites", point)
-      end
-    end, kind)
   end
-  if e.visit then
-    if grid.visit == e.visit and grid.log == log then p = grid.anchor
-    else grid.visit, grid.log, grid.anchor = e.visit, log, p end
-  end
-  local summary = summaries[map] or {new = 0, revisited = 0, affected = {}}
-  summaries[map] = summary
-  local newSite = Add(grid, "sites", p)
+  R.IndexGather(log, e, p, kind, summary)
+end
+
+function R.RecordDiscovery(summary, e, p, kind, newSite, newItem)
   if newSite then summary.new = summary.new + 1
   elseif e.node then summary.revisited = summary.revisited + 1 end
-  if not Add(grid, e.id, p) then return end
+  if not newItem then return end
   local affected = false
   for _, route in ipairs(R.items) do
-    if route.map == map and not route.trashed and (route.profession == "both" or R.Profession(route) == kind)
-        and (not route.herbs or route.rule or route.herbs[e.id])
+    if Relevant(route, p.map, kind) and (not route.herbs or route.rule or route.herbs[e.id])
         and not R.IsExcluded(route, p) then
       affected, summary.affected[route] = true, true
       route.pendingUpdate = true
     end
   end
   if affected and newSite and not H.settings().calm then
-    addonTable.Addon:Print("New " .. R.ProfessionName(kind) .. " site: " .. e.name .. " · " .. R.ZoneName(map) .. ". Review it in Routes.")
+    addonTable.Addon:Print("New " .. R.ProfessionName(kind) .. " site: " .. e.name .. " · " .. R.ZoneName(p.map) .. ". Review it in Routes.")
   end
 end
 
 function R.ReviewDiscoveries()
-  local new, revisited, routes = 0, 0, {}
-  for _, summary in pairs(summaries) do
-    new, revisited = new + summary.new, revisited + summary.revisited
-    for route in pairs(summary.affected) do routes[#routes + 1] = route end
-  end
-  index, summaries = {}, {}
-  if #routes > 0 and not H.settings().calm then R.OfferUpdates(routes, new, revisited) end
+  local finished = summaries
+  summaries, anchor = {}, {}
+  if not next(finished) then return end
+  R.AfterDiscoveries(function()
+    local new, revisited, routes = 0, 0, {}
+    for _, summary in pairs(finished) do
+      new, revisited = new + summary.new, revisited + summary.revisited
+      for route in pairs(summary.affected) do routes[#routes + 1] = route end
+    end
+    if #routes > 0 and not H.settings().calm then R.OfferUpdates(routes, new, revisited) end
+  end)
 end
 
 function R.ResetDiscoveryIndex()
-  index, summaries = {}, {}
+  R.ClearSiteIndex()
+  summaries, anchor = {}, {}
 end

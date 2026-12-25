@@ -4,6 +4,7 @@ local _, addonTable = ...
 local H = addonTable.Harvest
 local R = H.Routes
 local detached = setmetatable({}, {__mode = "kv"})
+R.knowledgeRevision = 0
 
 function R.SourceID(log)
   if not log.routeSourceID then
@@ -13,34 +14,93 @@ function R.SourceID(log)
   return log.routeSourceID
 end
 
+-- Use the same page separator as session archives. Older discoveries are one page.
+local function Pack(rows)
+  if #rows <= 64 then return H.Storage.Pack("pickups", rows) end
+  local parts = {}
+  for first = 1, #rows, 64 do
+    local page = {}
+    for i = first, math.min(first + 63, #rows) do page[#page + 1] = rows[i] end
+    local data = H.Storage.Pack("pickups", page)
+    if not data then return end
+    parts[#parts + 1] = data
+  end
+  return table.concat(parts, ":")
+end
+
 local function Store(log, rows)
   if #rows == 0 then return end
   local id = R.SourceID(log)
-  local data = H.Storage.Pack("pickups", rows)
+  local maps = {}
+  for _, row in ipairs(rows) do maps[row.location.map] = true end
+  local data = Pack(rows)
   local knowledge = R.db.knowledge or {}
   R.db.knowledge = knowledge
-  knowledge[id] = {start = log.start, data = data, rows = not data and rows or nil, imported = log.imported}
+  knowledge[id] = {start = log.start, data = data, rows = not data and rows or nil, imported = log.imported,
+    maps = maps, count = #rows}
+  R.knowledgeRevision = R.knowledgeRevision + 1
+  if log.imported then R.IndexImportedSites(rows) end
   return id
+end
+
+function R.SitePages(key, block)
+  local data, count, first = block.data, 0, 1
+  return function()
+    if type(data) ~= "string" or data == "" then return nil, "Missing archive data" end
+    if first > #data + 1 then
+      if block.count and count ~= block.count then return nil, "Archive row count mismatch" end
+      return
+    end
+    local last = data:find(":", first, true) or #data + 1
+    local page, err = H.Storage.Unpack(key, data:sub(first, last - 1))
+    if not page then return nil, err end
+    count, first = count + #page, last + 1
+    return page
+  end
+end
+
+function R.ReadSitePages(key, block, consume)
+  local nextPage = R.SitePages(key, block)
+  while true do
+    local page, err = nextPage()
+    if err then return nil, err end
+    if not page then return true end
+    consume(page)
+  end
+end
+
+function R.ReadKnowledge(id, saved, consume)
+  if saved.rows then consume(saved.rows); return true end
+  local ok, err = R.ReadSitePages("pickups", saved, consume)
+  if ok then return true end
+  local message = "Cannot read saved discoveries #" .. id .. ": " .. tostring(err)
+  if H.Storage.db then H.Storage.db.problem = message end
+  return nil, message
 end
 
 local function Load(id, saved)
   local log = detached[saved]
-  if not log then
-    local pickups = saved.rows or H.Storage.Unpack("pickups", saved.data)
-    if not pickups then return end
-    log = {knowledge = true, routeSourceID = id, start = saved.start, pickups = pickups,
-      name = saved.imported and "Imported discoveries" or "Saved discoveries", imported = saved.imported}
-    detached[saved] = log
-  end
+  if log and log.data == saved.data then return log end
+  local pickups
+  local ok, err = R.ReadKnowledge(id, saved, function(page)
+    if not pickups then pickups = page
+    else for _, row in ipairs(page) do pickups[#pickups + 1] = row end end
+  end)
+  if not ok then return nil, err end
+  log = {knowledge = true, routeSourceID = id, start = saved.start, pickups = pickups, data = saved.data,
+    name = saved.imported and "Imported discoveries" or "Saved discoveries", imported = saved.imported}
+  detached[saved] = log
   return log
 end
 
-function R.Sources()
+function R.Sources(map, ids)
   if not R.db or not R.db.knowledge then return H.module.sessions end
-  local list = {}
+  local list, problem = {}
   for id, saved in pairs(R.db.knowledge) do
-    local log = Load(id, saved)
-    if log then list[#list + 1] = log end
+    if (not ids or ids[id]) and (not map or not saved.maps or saved.maps[map]) then
+      local log, err = Load(id, saved)
+      if log then list[#list + 1] = log else problem = problem or err end
+    end
   end
   table.sort(list, function(a, b)
     if a.start == b.start then return a.routeSourceID < b.routeSourceID end
@@ -48,29 +108,47 @@ function R.Sources()
   end)
   -- Keep the live session last and the order of the user's history unchanged.
   for _, log in ipairs(H.module.sessions) do list[#list + 1] = log end
-  return list
+  return list, problem
 end
 
 -- A visit may span several actions. Anchor all its mapped yields to its first
 -- known position, not the player's position on each loot message.
+function R.GatherPoint(state, e, kind, log)
+  local visit = state.visit
+  if not visit or kind ~= state.kind or e.node or e.visit ~= visit.visit or not e.visit and not visit.node then
+    state.visit, state.kind, state.point = e, kind, nil
+  end
+  state.point = state.point or e.location
+  if not state.point and e.point then
+    if state.lookup then state.point = state.lookup(e.point)
+    elseif log.route then state.point = log.route[e.point] end
+  end
+  return state.point
+end
+
 function R.WalkGathered(log, map, callback, profession)
-  local visit, origin, point
+  local state = {}
   for _, e in ipairs(log.pickups) do
     local kind = H.Origin(e, log)
     if kind and (not profession or profession == "both" or profession == kind) then
-      if not visit or kind ~= origin or e.node or e.visit ~= visit.visit or not e.visit and not visit.node then
-        visit, origin, point = e, kind, nil
-      end
-      point = point or e.location or (e.point and log.route and log.route[e.point])
-      if point and (not map or point.map == map) then callback(e, point, log, visit) end
+      local point = R.GatherPoint(state, e, kind, log)
+      if point and (not map or point.map == map) then callback(e, point, log, state.visit) end
     end
   end
 end
 
 function R.EachHerb(map, selected, callback, profession)
-  for _, log in ipairs(R.Sources()) do
+  local ids
+  if selected and R.db and R.db.knowledge then
+    ids = {}
+    for log in pairs(selected) do if log.knowledge then ids[log.routeSourceID] = true end end
+  end
+  local sources, err = R.Sources(map, ids)
+  if err then return nil, err end
+  for _, log in ipairs(sources) do
     if not selected or selected[log] then R.WalkGathered(log, map, callback, profession) end
   end
+  return true
 end
 
 function R.KeepKnowledge(log)
@@ -98,7 +176,8 @@ function R.MergeKnowledge(map, rows)
     if R.AddStop(grid, grid.points, index) then return true end
     grid.points[index] = nil
   end
-  R.EachHerb(map, nil, function(e, point, log) Include(e.id, point, H.Origin(e, log)) end)
+  local ok, err = R.EachHerb(map, nil, function(e, point, log) Include(e.id, point, H.Origin(e, log)) end)
+  if not ok then return nil, err end
   local now, lastSite, lastKind = time()
   for _, row in ipairs(rows) do
     local kind = row.profession or "herbs"
@@ -125,8 +204,9 @@ function R.SourceSet(route)
   local ids = R.Master(route).sources
   if not ids then return end
   local selected = {}
-  for _, log in ipairs(R.Sources()) do
+  local sources, err = R.Sources(route.map, ids)
+  for _, log in ipairs(sources) do
     if ids[log.routeSourceID] then selected[log] = true end
   end
-  return selected
+  return selected, err
 end

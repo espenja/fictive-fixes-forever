@@ -29,6 +29,7 @@ do
   end
   I.VisitSample(b, 0.25, 0.5, 17, false)
   I.VisitSample(b, 0.25, 0.5, 19, 'herbs')
+  while H.Routes.StepDiscoveryIndex() do end
   cfg.detectionYards = 0
   I.VisitSample(b, 0.25, 0.5, 17, 'herbs')
   I.EndVisits()

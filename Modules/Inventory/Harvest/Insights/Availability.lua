@@ -3,7 +3,7 @@ local _, addonTable = ...
 local H = addonTable.Harvest
 local M, I = H.module, H.Insights
 local floor, max, min = math.floor, math.max, math.min
-local zones, active = {}, {}
+local active = {}
 local lastVisit, lastPass, lastSite
 local cell = 100
 
@@ -18,7 +18,8 @@ local function Remember(site, id)
   site.ids[id] = true
 end
 
-local function Site(zone, p, id, profession)
+function I.IndexSite(zone, p, id, profession)
+  if not zone.stride then zone.stride = floor(zone.width / cell) + 3 end
   -- Preserve historical herb clusters. Keep nearby veins apart even when
   -- a route would combine them into one waypoint.
   local merge = profession == "mining" and 1 or 15
@@ -39,24 +40,6 @@ local function Site(zone, p, id, profession)
   local site = {x = p.x, y = p.y, map = p.map, id = id, profession = profession, next = zone.cells[key]}
   zone.cells[key] = site
   return site
-end
-
-local function Zone(map)
-  if zones[map] then return zones[map] end
-  local width, height = H.MapYards(map)
-  -- Approximate distances can group pickups, but cannot establish a miss.
-  local zone = {width = width or 4500, height = height or 3000, scaled = width ~= nil, cells = {}}
-  zone.stride = floor(zone.width / cell) + 3
-  zones[map] = zone
-  for _, log in ipairs(M.sessions) do
-    for _, p in ipairs(H.Storage.Catalog(log)) do
-      if p.map == map then
-        local site = Site(zone, p, p.id, p.profession or "herbs")
-        if p.ids then for id in pairs(p.ids) do Remember(site, id) end end
-      end
-    end
-  end
-  return zone
 end
 
 local function Observe(site, b, nearby)
@@ -94,7 +77,7 @@ end
 function I.ResetSites()
   lastVisit, lastPass, lastSite = nil, nil, nil
   wipe(active)
-  wipe(zones)
+  H.Routes.ClearSiteIndex()
 end
 
 function I.VisitSample(b, x, y, map, tracking, nearby)
@@ -104,8 +87,8 @@ function I.VisitSample(b, x, y, map, tracking, nearby)
   end
   local range = H.settings().detectionYards or 0
   if range <= 0 then I.EndVisits(); return end
-  local zone = Zone(map)
-  if not zone.scaled then I.EndVisits(); return end
+  local zone = H.Routes.SiteZone(map, true)
+  if not zone.scaled or not zone.stride then I.EndVisits(); return end
 
   -- Leave a five-yard margin so small movements at the edge of detection
   -- don't turn a single pass into several missed visits.
@@ -143,9 +126,9 @@ function I.VisitPickup(b, e, nearby)
   local p = e.gathered and e.location
   if not p or not b or not I.Enabled("positions") then return end
   local visits = I.Enabled("visits")
-  local zone = visits and Zone(p.map) or zones[p.map]
+  local zone = H.Routes.SiteZone(p.map, visits)
   if not zone then return end
-  local site = Site(zone, p, e.id, H.Origin(e, M.log))
+  local site = I.IndexSite(zone, p, e.id, H.Origin(e, M.log))
   lastSite = site
   if not visits then return end
   -- Two confirmed visits can share one estimated site. Only the first

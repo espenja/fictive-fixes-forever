@@ -16,6 +16,7 @@
   <Script file="Routes\Library.lua"/>
   <Script file="Routes\Loop.lua"/>
   <Script file="Routes\Knowledge.lua"/>
+  <Script file="Routes\DiscoveryIndex.lua"/>
   <Script file="Routes\Families.lua"/>
   <Script file="Insights\Observations.lua"/>
   <Script file="Storage\Storage.lua"/>

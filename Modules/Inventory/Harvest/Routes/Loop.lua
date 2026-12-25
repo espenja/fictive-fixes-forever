@@ -214,9 +214,10 @@ local function Mark(kinds, stop, profession)
 end
 
 -- Count one visit even when several casts and stacks match the filter.
-local function Collect(map, selected, herbs, minVisits, existing, adaptive, context, logSet, profession)
+local function Collect(map, selected, herbs, minVisits, existing, adaptive, context, logSet, profession, cache)
   local zone = NewZone(map)
-  local points, visits, kinds, lastVisit = {}, {}, {}, nil
+  local points, visits, lastVisit = {}, {}, nil
+  local kinds = not cache and {}
   local stats = adaptive and {prices = {}}
   -- Saved stops already qualified. Their original recordings may have expired.
   if existing then
@@ -230,13 +231,12 @@ local function Collect(map, selected, herbs, minVisits, existing, adaptive, cont
     end
   end
   local contributions = logSet and {}
-  R.EachHerb(map, selected, function(e, p, log, visit)
-    if (herbs and not herbs[e.id]) or R.IsExcluded(context, p) then return end
+  local function Include(p, log, visit, e)
     local index = #points + 1
     points[index] = p
     local added, stop = AddStop(zone, points, index)
     if not added then points[index] = nil end
-    Mark(kinds, stop, H.Origin(e, log))
+    if kinds then Mark(kinds, stop, H.Origin(e, log)) end
     if not log.imported then
       local newVisit = visit ~= lastVisit
       if stats then AddValue(stats, stop, e, newVisit) end
@@ -247,7 +247,20 @@ local function Collect(map, selected, herbs, minVisits, existing, adaptive, cont
       contributions[stop] = contributions[stop] or {}
       contributions[stop][log] = true
     end
+  end
+  if cache then
+    local perf = addonTable.Perf
+    if perf then perf:Count("Harvest.RouteFilterIndex") end
+    for i = 1, #cache, 4 do
+      if not herbs or herbs[cache[i]] then Include(cache[i+1], cache[i+2], cache[i+3]) end
+    end
+    cache.visits, cache.contributions = visits, contributions
+    return zone
+  end
+  local _, err = R.EachHerb(map, selected, function(e, p, log, visit)
+    if (not herbs or herbs[e.id]) and not R.IsExcluded(context, p) then Include(p, log, visit, e) end
   end, profession)
+  if err then return nil, err end
   local stops = zone.stops
   local n = 0
   for _, index in ipairs(stops) do
@@ -264,14 +277,40 @@ local function Collect(map, selected, herbs, minVisits, existing, adaptive, cont
   return zone, points, stats, kinds
 end
 
-function R.CountStops(map, selected, herbs, minVisits, context, logSet, profession)
-  local zone = Collect(map, selected, herbs, minVisits, nil, false, context, logSet, R.Profession(context, profession))
-  return #zone.stops
+local function SameFilter(a, b)
+  if not a or not b then return a == b end
+  for id in pairs(a) do if not b[id] then return false end end
+  for id in pairs(b) do if not a[id] then return false end end
+  return true
+end
+
+function R.CountStops(map, selected, herbs, minVisits, context, logSet, profession, cache)
+  if not cache then
+    local zone, err = Collect(map, selected, herbs, minVisits, nil, false, context, logSet, R.Profession(context, profession))
+    if not zone then return nil, err end
+    return #zone.stops
+  end
+  -- Changing the minimum only filters the existing groups. A different set of
+  -- yields can move the first point in each group, so rebuild those groups.
+  if not cache.visits or not SameFilter(cache.herbs, herbs) then
+    Collect(map, selected, herbs, minVisits, nil, false, context, logSet, profession, cache)
+    cache.herbs = herbs and {}
+    if herbs then for id in pairs(herbs) do cache.herbs[id] = true end end
+  end
+  local count = 0
+  for stop, logs in ipairs(cache.contributions) do
+    if (cache.visits[stop] or 1) >= minVisits then
+      count = count + 1
+      for log in pairs(logs) do logSet[log] = true end
+    end
+  end
+  return count
 end
 
 function H.MergeHerbStops(map, selected, herbs, minVisits, existing, adaptive, context, profession)
   profession = R.Profession(context, profession)
   local zone, points, stats, kinds = Collect(map, selected, herbs, minVisits, existing, adaptive, context, nil, profession)
+  if not zone then return nil, points end
   local stops = zone.stops
   if #stops < 2 then return end
   local first = stats and Adapt(zone, points, stats, map, selected, herbs, kinds)

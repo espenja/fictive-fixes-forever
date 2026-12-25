@@ -42,6 +42,7 @@ R.ResetDiscoveryIndex()
 local discovery=herb(0.95)
 second.pickups[2]=discovery
 R.Discover(second,discovery)
+while R.StepDiscoveryIndex() do end
 assert(child.pendingUpdate and #child.points==2 and #master.points==3)
 R.ReviewDiscoveries()
 local updates=R.ReviewPlans(master,true,true)
@@ -99,3 +100,59 @@ R.ResetDiscoveryIndex()
 R.CloseTools()
 if not busy then H.Storage.Stop() end
 m.sessions, R.db, R.items = sessions, db, items
+
+do
+  local S, current, origin, settings = H.Storage, m.log, H.Origin, H.settings
+  local unpackPage = S.Unpack
+  local data = assert(S.Pack('catalog', {{map=17, x=0.1, y=0.4, profession='mining', id=10620,
+    ids={[10620]=true,[12363]=true}}}))
+  local unrelated = assert(S.Pack('catalog', {{map=18, x=0.5, y=0.4, id=13463}}))
+  H.settings = function() return {calm=true} end
+  for _, size in ipairs({8, 512}) do
+    local reads, visits = 0, 0
+    S.Unpack = function(key, bytes)
+      reads = reads + 1
+      assert(key=='catalog', 'A catalog must not require opening the pickup archive')
+      return unpackPage(key, bytes)
+    end
+    H.Origin = function(e, log)
+      visits = visits + 1
+      return origin(e, log)
+    end
+    local old = {pickups={}}
+    for i=1,size do old.pickups[i]=herb(0.4) end
+    local live = {pickups={}}
+    local known = {map=17, profession='mining', herbs={[12363]=true}}
+    local fresh = {map=17, profession='mining', herbs={[7909]=true}}
+    R.items = {known, fresh}
+    R.db = {items=R.items}
+    m.log, m.sessions = live, {old, {archive={catalog={data=unrelated,count=1}}},
+      {archive={catalog={data=data,count=1}}}, live}
+    R.ResetDiscoveryIndex()
+    local function gather(x, id, first)
+      local e=herb(x,id)
+      e.profession, e.visit, e.node = 'mining', 1, first
+      live.pickups[#live.pickups+1]=e
+      R.Discover(live,e)
+    end
+    R.SiteZone(17,true)
+    gather(0.1,10620,true)
+    gather(0.9,12363)
+    assert(reads==0 and visits==2 and not known.pendingUpdate, 'Loot and first zone access must not inspect history')
+    assert(R.StepDiscoveryIndex() and visits<=66 and reads<=1, 'One worker step must bound rows and archive reads')
+    local before = reads
+    gather(0.9,7909)
+    assert(reads==before and not fresh.pendingUpdate, 'Keep discoveries queued while older sources load')
+    R.ReviewDiscoveries()
+    local steps=1
+    while R.StepDiscoveryIndex() do steps=steps+1; assert(steps<30) end
+    assert(reads==2 and steps>=size/64 and fresh.pendingUpdate and not known.pendingUpdate,
+      'Finish queued discoveries after session end, using catalog yields and the first visit position')
+    fresh.pendingUpdate=nil
+    gather(0.1,7909,true)
+    assert(not fresh.pendingUpdate and reads==2, 'Keep the warm site index across sessions')
+    R.ResetDiscoveryIndex()
+  end
+  H.settings, H.Origin, S.Unpack = settings, origin, unpackPage
+  m.sessions, m.log, R.db, R.items = sessions, current, db, items
+end

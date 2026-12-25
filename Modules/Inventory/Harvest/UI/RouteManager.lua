@@ -197,7 +197,7 @@ local function CreateRow(w, i)
     local route = row.route
     local draft, err = R.UpdateDraft(route)
     if not draft then Status(w, err); return end
-    R.ShowReview({{route = route, draft = draft, revision = route.revision}})
+    R.ShowReview({R.ReviewEntry(route, R.Master(route), draft)})
   end, -27)
   row.recorded = Line(actions, 511, -33, 132, "GameFontDisableSmall", "Recorded · no updates")
   row.trash = H.UI.Button(actions, "Trash", -4, 81, function()

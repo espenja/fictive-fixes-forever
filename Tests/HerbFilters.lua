@@ -62,8 +62,37 @@ assert(b.summary.text:find('Locations: 4/4'))
 b.search:SetText('ICE'); b.search.scripts.OnTextChanged()
 b.herbs.rows[1].scripts.OnClick()
 assert(b.herbs.selected[dream] and not b.herbs.selected[ice] and b.summary.text:find('Locations: 2/4'))
+local schedule, cancel = m.ScheduleTimer, m.CancelTimer
+local pending
+function m:ScheduleTimer(fn)
+  assert(not pending, 'Cancel the previous summary before scheduling another one')
+  pending=fn
+  return fn
+end
+function m:CancelTimer(fn)
+  assert(fn==pending)
+  pending=nil
+end
+local function flush()
+  local fn=pending
+  pending=nil
+  fn()
+end
+local each, count = R.EachHerb, R.CountStops
+local walks, counts = 0, 0
+function R.EachHerb(...) walks=walks+1; return each(...) end
+function R.CountStops(...) counts=counts+1; return count(...) end
+b.minUnit:SetText('1'); b.minUnit.scripts.OnTextChanged()
+b.minUnit:SetText(''); b.minUnit.scripts.OnTextChanged()
+b.visits:SetText('1'); b.visits.scripts.OnTextChanged()
 b.visits:SetText('2'); b.visits.scripts.OnTextChanged()
+assert(counts==0 and walks==0)
+flush()
+assert(counts==1 and walks==0, 'A burst of edits should recount once without walking history')
 assert(b.summary.text:find('Locations: 1/4') and b.summary.text:find('Matching sessions: 2/2'))
+b.herbs.all.scripts.OnClick()
+assert(walks==0 and b.summary.text:find('Locations: 1/4'))
+R.EachHerb, R.CountStops = each, count
 b.sessions.rows[1].scripts.OnClick()
 assert(b.summary.text:find('Locations: 0/4') and b.herbs.stats[1].count==3)
 local parent = R.Generate(17,selected,nil,1,false,'Exact',0)
@@ -76,6 +105,41 @@ assert(b.sessions.count==1 and b.sessions.selected[first] and not b.sessions.sel
 assert(tonumber(b.minUnit:GetText())==50.5 and b.herbs.selected[dream])
 b.herbs.rows[2].scripts.OnClick()
 assert(b.herbs.selected[ice] and not linked.herbs[ice], 'Editing pins must not mutate the saved route')
+b.visits:SetText('1'); b.visits.scripts.OnTextChanged()
+b.preview.scripts.OnClick()
+assert(not pending and b.draft and b.draft.minVisits==1)
+R.ClosePreview()
+b.visits:SetText('2'); b.visits.scripts.OnTextChanged()
+b.save.scripts.OnClick()
+assert(not pending and not b.draft and linked.minVisits==1, 'Never apply a preview from before the last edit')
+R.CloseBuilder()
+
+-- Only the master can expand the source set inherited by a linked route.
+linked.id, R.items[2] = 4, linked
+parent.minVisits=99
+local plans = R.ReviewPlans(parent,true,true)
+assert(not plans[1].draft and not plans[2].draft and R.Propose(linked,true))
+local changed, skipped = R.ApplyProposals(plans)
+assert(changed==0 and skipped==2 and not linked.versions)
+parent.minVisits=1
+plans=R.ReviewPlans(parent,true,true)
+R.Touch(parent)
+assert(R.ApplyProposals(plans)==0 and not linked.versions, 'Stale master must block dependent drafts')
+local refresh, optimize = R.Changed, H.Storage.Optimize
+local redraws, optimizations = 0, 0
+function R.Changed() redraws=redraws+1 end
+function H.Storage.Optimize() optimizations=optimizations+1 end
+plans=R.ReviewPlans(parent,true,true)
+local remember=R.Remember
+function R.Remember(route,...)
+  if route==parent then return nil,'History unavailable' end
+  return remember(route,...)
+end
+assert(R.ApplyProposals(plans)==0 and not linked.versions and redraws==0 and optimizations==0)
+R.Remember=remember
+assert(R.ApplyProposals(R.ReviewPlans(parent,true,true))==2)
+assert(redraws==1 and optimizations==1 and #parent.points==4 and not linked.pendingUpdate)
+R.Changed, H.Storage.Optimize = refresh, optimize
 
 local function ore(x, action, visit, first)
   local e=pickup(10620,x,2)
@@ -95,6 +159,7 @@ local row=b.herbs.stats[1]
 assert(b.profession=='mining' and #b.herbs.stats==1 and row.id==10620 and not b.herbs.selected)
 assert(row.count==10 and row.visits==3 and row.locations==2)
 b.visits:SetText('2'); b.visits.scripts.OnTextChanged()
+flush()
 assert(b.summary.text:find('Locations: 1/2'))
 b.professionButton.scripts.OnClick(); b.professionButton.scripts.OnClick()
 assert(b.herbs.selected[dream] and b.summary.text:find('Locations: 0/2'))
@@ -107,5 +172,8 @@ local importedRows=R.HerbStats(17,{[imported]=true},nil,'mining')
 assert(#importedRows==2 and importedRows[1].locations==1 and importedRows[1].visits==0 and importedRows[1].count==0)
 importedRows[1].price=10000
 assert(not next(R.ResolveRule(17,nil,nil,{minNode=1},nil,importedRows)))
+b.visits:SetText('3'); b.visits.scripts.OnTextChanged()
 R.CloseBuilder()
+assert(not pending)
+m.ScheduleTimer, m.CancelTimer = schedule, cancel
 m.sessions, R.db, R.items = sessions, db, items

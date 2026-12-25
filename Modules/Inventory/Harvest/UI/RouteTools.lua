@@ -213,10 +213,11 @@ function R.ShowTools(route)
   for _, child in ipairs(R.items) do
     if child.parentID == master.id and not child.trashed then linked = linked + 1 end
   end
-  local selected = R.SourceSet(route)
-  local herbs, err = R.ResolveRule(route.map, selected, route.herbs, route.rule, route)
+  local selected, err = R.SourceSet(route)
+  local herbs
+  if not err then herbs, err = R.ResolveRule(route.map, selected, route.herbs, route.rule, route) end
   local names, seen, logs, first, last, quantity = {}, {}, {}, nil, nil, 0
-  R.EachHerb(route.map, selected, function(e, point, log)
+  local function Include(e, point, log)
     if (herbs and not herbs[e.id]) or R.IsExcluded(route, point) then return end
     if not logs[log] then logs[log], sessions = true, sessions + 1 end
     if not seen[e.id] then names[#names+1], seen[e.id] = e.name or tostring(e.id), true end
@@ -225,7 +226,8 @@ function R.ShowTools(route)
       first, last = math.min(first or at, at), math.max(last or at, at)
       quantity = quantity + e.count
     end
-  end, R.Profession(route))
+  end
+  if not err then local _, problem = R.EachHerb(route.map, selected, Include, R.Profession(route)); err = problem end
   table.sort(names)
   w.route = route
   w.title:SetText(route.name .. "  ·  v" .. (route.revision or 1))

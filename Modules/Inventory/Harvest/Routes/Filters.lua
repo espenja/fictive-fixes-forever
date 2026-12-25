@@ -8,11 +8,16 @@ local function ByName(a, b)
   return a.name < b.name
 end
 
-function R.HerbStats(map, selected, route, profession)
+function R.HerbStats(map, selected, route, profession, observations)
   local rows, groups = {}, {}
-  R.EachHerb(map, selected, function(entry, point, log, visit)
+  local _, err = R.EachHerb(map, selected, function(entry, point, log, visit)
     if R.IsExcluded(route, point) then return end
     local id = entry.id
+    if observations then
+      -- Preserve visit order without allocating a table per pickup.
+      local i = #observations
+      observations[i+1], observations[i+2], observations[i+3], observations[i+4] = id, point, log, visit
+    end
     local group = groups[id]
     if not group then
       local row = {id = id, name = entry.name, price = H.Price(id) or false,
@@ -33,6 +38,7 @@ function R.HerbStats(map, selected, route, profession)
     group.points[index] = point
     if R.AddStop(group.zone, group.points, index) then row.locations = index end
   end, R.Profession(route, profession))
+  if err then return nil, err end
   table.sort(rows, ByName)
   return rows
 end
@@ -60,7 +66,12 @@ function R.ResolveRule(map, selected, herbs, rule, route, rows, profession)
     end
   end
   local priced = rule.minUnit or rule.minNode or rule.top
-  for _, row in ipairs(rows or R.HerbStats(map, selected, route, profession)) do
+  if not rows then
+    local err
+    rows, err = R.HerbStats(map, selected, route, profession)
+    if err then return nil, err end
+  end
+  for _, row in ipairs(rows) do
     local id, price = row.id, row.price
     if not result[id] and (not priced or price) and (not required or required[id])
       and (not rule.minUnit or price >= rule.minUnit)

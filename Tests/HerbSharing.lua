@@ -15,6 +15,18 @@ local plan = {name='Private name', encounters={{name='Private encounter'}}, map=
 local text, sites = R.ExportRoute(plan)
 assert(text, sites)
 assert(sites == 1, 'Only selected herbs and sources near a spawn count, once per site')
+local problem = H.Storage.db and H.Storage.db.problem
+R.db.knowledge = {[13]={start=1230,data='broken'}}
+assert(R.ExportRoute(plan)==text, 'Unselected discoveries must not block export')
+plan.sources[13]=true
+local failed, why=R.ExportRoute(plan)
+assert(not failed and why:find('#13',1,true))
+assert(not R.Propose(plan) and not R.Generate(17,nil,nil,1,false,'Exact',0), 'Never rebuild from incomplete discoveries')
+plan.sources=nil
+failed, why=R.ExportRoute(plan)
+assert(not failed and why:find('#13',1,true))
+plan.sources, R.db.knowledge = {[11]=true}, nil
+if H.Storage.db then H.Storage.db.problem=problem end
 local settings = H.settings()
 local goalList = settings.goalList
 settings.goalList, plan.rule = nil, {plan=true}

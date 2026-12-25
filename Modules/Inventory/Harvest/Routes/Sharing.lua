@@ -51,13 +51,14 @@ local function CheckResource(known, id, profession)
 end
 
 local function Discoveries(route, spawns, out, profession)
-  local selected = R.SourceSet(route)
+  local selected, problem = R.SourceSet(route)
+  if problem then return nil, problem end
   local herbs, err = R.ResolveRule(route.map, selected, route.herbs, route.rule, route)
   if err then return nil, err end
   local lookup = R.SpawnLookup(route.map, spawns)
   local seen, count = {}, 0
   local known = {herbs = {}, mining = {}}
-  R.EachHerb(route.map, selected, function(entry, point, log)
+  local _, readError = R.EachHerb(route.map, selected, function(entry, point, log)
     if herbs and not herbs[entry.id] or R.IsExcluded(route, point) then return end
     local origin = H.Origin(entry, log)
     local index = lookup(point, origin)
@@ -72,6 +73,7 @@ local function Discoveries(route, spawns, out, profession)
     out[#out + 1] = Number(index)
     out[#out + 1] = Number(entry.id)
   end, profession)
+  if readError then return nil, readError end
   return count
 end
 
@@ -239,7 +241,9 @@ end
 
 function R.ImportRoute(draft, rows, merge)
   local duplicate = R.FindSharedRoute(draft)
-  local added = merge and #rows > 0 and R.MergeKnowledge(draft.map, rows)
+  local added, err
+  if merge and #rows > 0 then added, err = R.MergeKnowledge(draft.map, rows) end
+  if err then return nil, err end
   if duplicate then
     if added then R.Changed(); return duplicate, "Added new resource discoveries. Route already saved." end
     return nil, duplicate.trashed and "This route is in Trash. Restore it instead." or "Route already saved. No new sites added."

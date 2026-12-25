@@ -90,7 +90,8 @@ function R.Generate(map, selected, herbs, minVisits, recorded, mode, radius, ada
   profession = R.Profession(context, profession)
   local resolved, err = R.ResolveRule(map, selected, herbs, rule, context, nil, profession)
   if err then return nil, err end
-  local points = H.MergeHerbStops(map, selected, resolved, minVisits or 1, nil, adaptive, context, profession)
+  local points, problem = H.MergeHerbStops(map, selected, resolved, minVisits or 1, nil, adaptive, context, profession)
+  if problem then return nil, problem end
   if not points then return nil, "Need two distinct resource locations. Try more sessions or fewer filters." end
   local route = Draft(map, points, false, herbs, minVisits, profession)
   route.adaptive, route.rule = adaptive, rule
@@ -151,7 +152,7 @@ function R.Duplicate(route, linked)
 end
 
 -- Replace only the plan. Keep the route identity, map visibility and style of the edited copy.
-function R.ApplyFilters(route, draft, style, reason)
+function R.ApplyFilters(route, draft, style, reason, deferRefresh)
   local ok, err = R.Remember(route, reason or "Edit filters")
   if not ok then return nil, err end
   if style then
@@ -165,8 +166,7 @@ function R.ApplyFilters(route, draft, style, reason)
   route.points, route.spawns, route.closed = draft.points, draft.spawns, draft.closed
   route.recorded, route.legacy, route.pendingUpdate = false, nil, nil
   R.Touch(route)
-  H.Storage.Optimize()
-  R.Changed()
+  if not deferRefresh then H.Storage.Optimize(); R.Changed() end
   return true
 end
 
@@ -177,7 +177,8 @@ function R.UpdateDraft(route)
     draft, err = R.Propose(route, not route.parentID)
   else
     -- Keep untagged locations from older plans whose sessions predate saved discoveries.
-    local points = H.MergeHerbStops(route.map, nil, route.herbs, route.minVisits or 1, route.spawns, route.adaptive, route)
+    local points, problem = H.MergeHerbStops(route.map, nil, route.herbs, route.minVisits or 1, route.spawns, route.adaptive, route)
+    if problem then return nil, problem end
     if not points then return nil, "No matching recorded resources in this zone." end
     draft = Draft(route.map, points, false, route.herbs, route.minVisits, R.Profession(route))
     draft.adaptive, draft.allSources = route.adaptive, true
