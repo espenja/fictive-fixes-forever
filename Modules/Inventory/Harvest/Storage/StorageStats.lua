@@ -24,16 +24,23 @@ local function KeyBytes(key)
   return type(key) == "string" and #key + 6 or #tostring(key) + 4
 end
 
-local function Size(value)
+local function Size(value, tick)
   if type(value) == "string" then return #value + 2 end
   if type(value) ~= "table" then return #tostring(value) end
   local bytes = 2
-  for key, v in next, value do bytes = bytes + KeyBytes(key) + Size(v) end
+  for key, v in next, value do
+    bytes = bytes + KeyBytes(key) + Size(v, tick)
+    if tick then
+      tick()
+      -- The active session can change while suspended. Never resume next with a removed key.
+      if rawget(value, key) == nil then break end
+    end
+  end
   return bytes
 end
 
 local function Feature(stats, key, value, packed)
-  local bytes = KeyBytes(key) + Size(value)
+  local bytes = KeyBytes(key) + Size(value, stats.tick)
   local feature = stats.features[key]
   if feature then
     feature.bytes = feature.bytes + bytes
@@ -55,17 +62,19 @@ local function Record(stats, record)
     else
       bytes = bytes + Feature(stats, key, value, false)
     end
+    if stats.tick and rawget(record, key) == nil then break end
   end
   return bytes
 end
 
-local function CountRowsWithField(log, key, field, countKey)
+local function CountRowsWithField(log, key, field, countKey, tick)
   -- Normal indexing can unpack an archive. Use its saved count until the rows are loaded.
   local rows = rawget(log, key)
   if not rows then return rawget(log, countKey) or 0 end
   local count = 0
   for _, row in ipairs(rows) do
     if row[field] then count = count + 1 end
+    if tick then tick() end
   end
   return count
 end
@@ -76,8 +85,9 @@ local function SessionBytes(stats)
   for i, log in ipairs(M.sessions) do
     sessions = sessions + KeyBytes(i) + Record(stats, log)
     stats.seconds = stats.seconds + log.seconds
-    stats.locations = stats.locations + CountRowsWithField(log, "pickups", "location", "locations")
-    stats.encounters = stats.encounters + CountRowsWithField(log, "observations", "watched", "encounters")
+    stats.locations = stats.locations + CountRowsWithField(log, "pickups", "location", "locations", stats.tick)
+    stats.encounters = stats.encounters + CountRowsWithField(log, "observations", "watched", "encounters", stats.tick)
+    if stats.tick then stats.tick() end
   end
   return sessions
 end
@@ -90,10 +100,12 @@ local function RouteBytes(stats)
       routes = routes + 2
       for i, route in ipairs(value) do
         routes = routes + KeyBytes(i) + Record(stats, route)
+        if stats.tick then stats.tick() end
       end
     else
-      routes = routes + Size(value)
+      routes = routes + Size(value, stats.tick)
     end
+    if stats.tick and rawget(R.db, key) == nil then break end
   end
   return routes
 end
@@ -101,8 +113,17 @@ end
 local featureKeys = {"pickups", "route", "catalog", "observations", "sites", "quotes", "points", "spawns", "trailSites"}
 
 -- Maintenance needs only the total. The dashboard also groups the same bytes by feature.
-function S.Estimate(stats)
-  if not stats then return Size(M.sessions) + Size(R.db) + Size(S.db) end
+function S.Estimate(stats, check)
+  local tick
+  if check then
+    local remaining = 128
+    tick = function()
+      remaining = remaining - 1
+      if remaining == 0 then remaining = 128; check() end
+    end
+  end
+  if not stats then return Size(M.sessions, tick) + Size(R.db, tick) + Size(S.db, tick) end
+  stats.tick = tick
   stats.features = {}
   for _, key in ipairs(featureKeys) do
     stats.features[key] = {bytes = 0, count = 0}
@@ -110,7 +131,8 @@ function S.Estimate(stats)
   stats.raw, stats.printable = 0, 0
   stats.sessions = SessionBytes(stats)
   stats.routes = RouteBytes(stats)
-  return stats.sessions + stats.routes + Size(S.db)
+  stats.tick = nil
+  return stats.sessions + stats.routes + Size(S.db, tick)
 end
 
 local function Bytes(n)
@@ -128,11 +150,11 @@ local function Memory()
   return kib and Bytes(kib * 1024) or "Unavailable"
 end
 
-function S.DataRows()
+function S.DataRows(check)
   local stats = {}
-  local total, limit = S.Estimate(stats), S.Budget()
+  local total, limit = S.Estimate(stats, check), S.Budget()
   local f, db = stats.features, S.db
-  local unique = S.UniqueCount()
+  local unique = S.UniqueCount(check)
   local rate = stats.seconds > 0 and stats.sessions / stats.seconds * 3600
   local status = total > limit and "Over " or total >= limit * 0.9 and "Near " or "Within "
   local rows = {}
@@ -143,7 +165,7 @@ function S.DataRows()
   Row("Soft budget", limit == 0 and "Unlimited" or status .. Bytes(limit),
     "At 90%, optimization can summarize data early. Saved routes, favorites and Trash stay intact.")
   Row("Last successful optimization", db.lastOptimized and date("%Y-%m-%d %H:%M", db.lastOptimized) or "Never",
-    db.problem or (S.busy and "Optimization in progress." or "Local time. Change the budget and retention in Harvest options."))
+    db.problem or (S.busy and not check and "Optimization in progress." or "Local time. Change the budget and retention in Harvest options."))
   Row("Addon memory", Memory(), "All of FictiveFixesForever, including other modules and temporary data. Not saved file size.")
   Row("Archived payloads", ("%d B saved / %d B raw"):format(stats.printable, stats.raw),
     stats.raw > 0 and ("Printable strings vs. compact binary before compression: %.1f%% of raw size. Excludes headers."):format(100 * stats.printable / stats.raw)

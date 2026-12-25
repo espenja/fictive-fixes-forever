@@ -52,8 +52,14 @@ local function Draw(w, refresh)
   w.reset:SetShown(w.tab ~= "Data")
 end
 
-function S.RefreshStats()
-  if window and window.tab == "Data" and window:IsShown() then Draw(window,true) end
+function S.StatsVisible()
+  return window and window.tab == "Data" and window:IsShown()
+end
+
+function S.RefreshStats(results)
+  if not S.StatsVisible() then return end
+  if results then window.results = results end
+  Draw(window, not results)
 end
 
 local function CollectChoices(w)

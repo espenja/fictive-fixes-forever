@@ -1,4 +1,5 @@
 local H,I,R,m,addon,options=...
+local setProfileStep=select(7,...)
 local S=H.Storage
 local stamp=time()
 local function session(n)
@@ -70,9 +71,13 @@ assert(S.Count(route,'points')==2 and S.Has(saved,'route') and reads==0)
 local farms=H.Report({tab='Farms',farms='Names'})
 assert(farms[1].left=='Field' and farms[1].detail:find('2 sessions') and reads==0,
   'Farm names and totals should not unpack archived pickups')
+local function pages(block)
+  local _,separators=block.data:gsub(':','')
+  return separators+1
+end
 local filtered=H.View(saved)
-assert(filtered.pickups[65].name=='Dreamfoil' and filtered.nodes==65 and reads==2)
-assert(saved.route[65].t==130 and reads==3)
+assert(filtered.pickups[65].name=='Dreamfoil' and filtered.nodes==65 and reads==pages(saved.archive.pickups))
+assert(saved.route[65].t==130 and reads==pages(saved.archive.pickups)+pages(saved.archive.route))
 assert(S.UniqueCount()==65)
 assert(route.points[2].x==0.43 and not rawget(route,'points'))
 S.Unpack=unpackRows
@@ -186,6 +191,93 @@ assert(mixed.pickups[5].visit==2 and mixed.pickups[5].action==4 and mixed.pickup
 assert(mixed.pickups[6].at==mixed.start+6 and mixed.pickups[6].location.x==location.x)
 assert(H.View(mixed,'mining').value==290 and H.View(legacy,'both').count==1)
 assert(S.HerbNames(legacy,'herbs')[13463]=='Dreamfoil' and not S.HerbNames(legacy,'mining')[13463])
+do
+  -- A clock step larger than one slice exposes each checkpoint as a separate frame.
+  local large=session(256)
+  local live=session(192)
+  addon.db.char.herbSessions={large,live}
+  H.LoadLog()
+  setProfileStep(2)
+  local function frame()
+    worker.scripts.OnUpdate(worker)
+    assert(not S.db.problem,S.db.problem)
+  end
+  S.Optimize()
+  for i=1,5 do frame() end
+  assert(S.busy and not large.herbSummary and not large.catalog and not large.archive,
+    'Do not publish partial summaries or catalogs while indexing a large session')
+  S.Stop()
+  assert(#large.pickups==256 and not large.herbSummary)
+
+  -- Reuse a legacy page to exercise multi-page reads without writing a large fixture.
+  local rows={}
+  for i=1,16 do
+    rows[i]={zone='Field',date=20230101,day=1,hour=1,at=stamp-365*86400,seconds=1,nodes=1}
+  end
+  local block=archived('observations',rows)
+  block.data=block.data..(':'..block.data):rep(7)
+  block.count,block.raw=128,block.raw*8
+  local old=session(1)
+  old.archive,old.cityChecked,old.herbSummary={observations=block},true,{total=1}
+  addon.db.char.herbSessions={old,live}
+  H.LoadLog()
+  reads=0
+  S.Unpack=function(...) reads=reads+1; return unpackRows(...) end
+  S.Optimize()
+  for i=1,12 do
+    local beforeReads=reads
+    frame()
+    assert(reads-beforeReads<=1,'Never decode a whole archived stream after the deadline')
+    if reads==3 then
+      InCombatLockdown=function() return true end
+      frame()
+      assert(reads==3 and S.busy)
+      InCombatLockdown=function() return false end
+    end
+    if reads==8 then break end
+  end
+  assert(reads==8 and old.archive.observations==block)
+  S.Unpack=unpackRows
+  for i=1,3 do frame() end
+  local original=old.observations
+  assert(#original==128 and original[1].seconds==1 and old.archive.observations==block,
+    'An unfinished rollup must not change archived rows in the read cache')
+  S.Stop()
+  assert(#old.observations==128 and old.observations[1].seconds==1)
+  run(S.Optimize())
+  assert(not S.db.problem,S.db.problem)
+  assert(#old.observations==1 and old.observations[1].seconds==128 and old.observations[1].nodes==128)
+  assert(not live.archive and #live.pickups==192)
+
+  -- All finished streams are now archived. Measuring the live session still needs slices.
+  S.Optimize()
+  for i=1,10 do frame() end
+  assert(S.busy,'The final budget check must yield while measuring a large active session')
+  S.Stop()
+
+  -- Replace a route after validation starts but before its last page commits.
+  local editing={points={{map=17,x=0.25,y=0.3}}}
+  R.items[#R.items+1]=editing
+  local decoded=false
+  S.Unpack=function(key,...)
+    if key=='points' then decoded=true end
+    return unpackRows(key,...)
+  end
+  S.Optimize()
+  for i=1,20 do
+    frame()
+    if decoded then break end
+  end
+  S.Unpack=unpackRows
+  assert(decoded and not editing.archive)
+  local replacement={{map=17,x=0.65,y=0.3}}
+  editing.points=replacement
+  setProfileStep(0)
+  run(worker)
+  assert(editing.points==replacement and not editing.archive,'Do not overwrite edits during validation')
+  R.items[#R.items]=nil
+  assert(not S.db.problem and not live.archive,S.db.problem)
+end
 addon.db.char.herbSessions={saved,active}
 H.LoadLog()
 S.Stop()

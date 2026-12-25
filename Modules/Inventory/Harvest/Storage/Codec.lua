@@ -290,7 +290,10 @@ function S.Pack(key, rows, older)
 end
 
 function S.Unpack(key, data)
+  local perf = addonTable.Perf
+  local started = perf and perf:Start()
   local ok, rows = pcall(Unpack, key, data)
+  if perf then perf:Finish("Harvest.archive.decode", started) end
   if ok then return rows end
   return nil, rows
 end

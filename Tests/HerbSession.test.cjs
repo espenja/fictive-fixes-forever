@@ -23,7 +23,7 @@ function fixture(name, prelude = '') {
 }
 const insightCases = ['Encounters', 'Background', 'Intelligence', 'Availability', 'Population', 'Observations',
   'Codec', 'Rollup', 'StorageStats', 'Storage', 'Families', 'Revisions', 'Filters', 'Performance', 'Sharing', 'Maps'].map(name =>
-  `${fixture(name, 'local H,I,R,m,addon,options=...\n')}(H,H.Insights,H.Routes,m,addon,options)`
+  `${fixture(name, 'local H,I,R,m,addon,options=...\n')}(H,H.Insights,H.Routes,m,addon,options,function(step) profileStep = step end)`
 ).join('\n');
 const status = lauxlib.luaL_dostring(state, to_luastring(`
   unpack = table.unpack

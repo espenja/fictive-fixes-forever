@@ -26,14 +26,30 @@ local function ObservationKey(b, before, pending)
     b.zone or "", b.sub or "", b.route or "")
 end
 
+-- A suspended worker must not expose partially merged totals or change cached rows.
+local function Copy(row, check)
+  local result, n = {}, 0
+  for key, value in pairs(row) do
+    result[key] = type(value) == "table" and Copy(value, check) or value
+    n = n + 1
+    if n % 64 == 0 then check() end
+  end
+  return result
+end
+
 -- The impact map compares buckets to a mean that changes with the selected
 -- sessions. Only buckets with encounters can ever fall above that mean.
-local function AppendImpact(samples, mining, b)
+local function Append(samples, values, check)
+  for i, v in ipairs(values) do
+    samples[#samples + 1] = v
+    if check and i % 128 == 0 then check() end
+  end
+end
+
+local function AppendImpact(samples, mining, b, check)
   if b.impact then
-    for _, v in ipairs(b.impact) do samples[#samples + 1] = v end
-    if mining then
-      for _, v in ipairs(b.miningImpact) do mining[#mining + 1] = v end
-    end
+    Append(samples, b.impact, check)
+    if mining then Append(mining, b.miningImpact, check) end
   elseif b.encounters and b.encounters > 0 then
     local n = #samples
     samples[n + 1], samples[n + 2], samples[n + 3] = b.watched, b.encounters, b.nodes
@@ -44,7 +60,7 @@ local function AppendImpact(samples, mining, b)
   end
 end
 
-local function MergeImpact(a, b)
+local function MergeImpact(a, b, check)
   if not a.map or not a.x or not a.y or not a.watched or a.watched <= 0 then return end
   if not a.impact and not b.impact and (a.encounters or 0) * b.watched == (b.encounters or 0) * a.watched then return end
   if not a.impact then
@@ -52,7 +68,7 @@ local function MergeImpact(a, b)
     AppendImpact(samples, mining, a)
     a.impact, a.miningImpact = samples, mining
   end
-  AppendImpact(a.impact, a.miningImpact, b)
+  AppendImpact(a.impact, a.miningImpact, b, check)
 end
 
 local totals = {
@@ -82,13 +98,14 @@ local function MergeTotals(a, b)
   end
 end
 
-local function MergeObservation(a, b)
-  MergeImpact(a, b)
+local function MergeObservation(a, b, check)
+  MergeImpact(a, b, check)
   MergeTotals(a, b)
   if b.byProfession then
     for origin, stats in pairs(b.byProfession) do
       local previous = a.byProfession[origin]
-      if previous then MergeTotals(previous, stats) else a.byProfession[origin] = stats end
+      if previous then MergeTotals(previous, stats)
+      else a.byProfession[origin] = check and Copy(stats, check) or stats end
     end
   end
   return a
@@ -123,11 +140,7 @@ end
 local function PriceKey(q, before, pending)
   if not q.date or not q.prices then return end
   local changed = not q.samples
-  if changed then
-    if not Due(q.at, "prices", before, pending) then return end
-    q.hour, q.samples = nil, {}
-    for id in pairs(q.prices) do q.samples[id] = 1 end
-  end
+  if changed and not Due(q.at, "prices", before, pending) then return end
   return ("%d:%q%q%q"):format(q.date, q.zone or "", q.sub or "", q.route or ""), changed
 end
 
@@ -147,28 +160,44 @@ local function MergePrice(a, b)
   return a
 end
 
--- Reuse the working copy and keep the first occurrence of each group in place.
-local function Fold(rows, keyFor, merge, before, pending)
+local function Fold(log, field, keyFor, merge, before, pending, check)
+  local rows = log[field]
   if not rows or #rows == 0 then return false end
+  local out = check and {} or rows
+  local owned = check and {}
   local groups, kept, changed = {}, 0, false
-  for _, row in ipairs(rows) do
+  for i, row in ipairs(rows) do
+    if check and i % 16 == 0 then check() end
     local key, updated = keyFor(row, before, pending)
+    if updated then
+      if check then row = Copy(row, check) end
+      row.hour, row.samples = nil, {}
+      for id in pairs(row.prices) do row.samples[id] = 1 end
+      changed = true
+    end
     local index = key and groups[key]
-    local merged = index and merge(rows[index], row)
+    local target = index and out[index]
+    if target and check and not owned[index] then target = Copy(target, check) end
+    local merged = target and merge(target, row, check)
     if merged then
-      rows[index], changed = merged, true
+      out[index], changed = merged, true
+      if check then owned[index] = true end
     else
       kept = kept + 1
-      rows[kept] = row
+      out[kept] = row
+      if check and updated then owned[kept] = true end
       if key then groups[key] = kept end
-      if updated then changed = true end
     end
   end
-  for i = #rows, kept + 1, -1 do rows[i] = nil end
+  if check then
+    if changed then log[field] = out end
+  else
+    for i = #rows, kept + 1, -1 do rows[i] = nil end
+  end
   return changed
 end
 
-function S.Rollup(log, now, days, pressure)
+function S.Rollup(log, now, days, pressure, check)
   local function Cutoff(n)
     if pressure then return math.huge end
     return n > 0 and now - n * 86400 or -math.huge
@@ -177,8 +206,8 @@ function S.Rollup(log, now, days, pressure)
     sites = Cutoff(days.sites), prices = Cutoff(days.prices)}
   before.shared = min(before.activity, before.encounters)
   local pending = {}
-  local changed = Fold(log.observations, ObservationKey, MergeObservation, before, pending)
-  changed = Fold(log.sites, SiteKey, MergeSite, before, pending) or changed
-  changed = Fold(log.quotes, PriceKey, MergePrice, before, pending) or changed
+  local changed = Fold(log, "observations", ObservationKey, MergeObservation, before, pending, check)
+  changed = Fold(log, "sites", SiteKey, MergeSite, before, pending, check) or changed
+  changed = Fold(log, "quotes", PriceKey, MergePrice, before, pending, check) or changed
   return changed, pending
 end
