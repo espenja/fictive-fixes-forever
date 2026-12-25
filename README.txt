@@ -295,8 +295,12 @@ Each theme button previews its colors and crest before you select it.
 Theme changes apply immediately. Try several, then click Back to return to Quick settings.
 Choose a session goal or turn it off. Use Farming goals to set amounts,
 the material or the list. Switching goals keeps those choices. Click either
-map button to cycle through Off, Visible when farming and Always visible.
-Choose All settings for the full Harvest options. Right-click again to close.
+map ring button to cycle through Off, Visible when farming and Always visible.
+Click Map paint to turn coverage on or off for both maps. Click Clear paint in
+current area to erase coverage where your character is. Clear all reminder
+circles appears just below the paint controls when you have pending reminders.
+It removes them from every zone. Choose All settings for the full Harvest
+options. Right-click again to close.
 
 Choose Bag value breakdown or Shift-right-click the crest to inspect carried
 materials by ID. The report follows your profession view. All loot shows both
@@ -673,6 +677,19 @@ Gathering detection and coverage
   opacity applies only to the world map. Minimap paint opacity limit caps how
   strong overlapping paint can get on the minimap. It defaults to 12% so
   gathering nodes stay visible. A single pass uses half the limit.
+
+  Shift-right-click a spot on the minimap to leave a reminder circle. It
+  appears on the minimap and that zone's world map, even with Map paint off.
+  Shift-right-click inside an existing circle to clear just that reminder.
+  If circles overlap, the one with the closest center is cleared.
+  When the circle is completely out of minimap range, an arrow on the edge
+  points toward it. The arrow disappears as soon as any part of the circle
+  comes into view.
+  The circle clears when you come within 25 yards of its center. If you mark
+  a spot that close to you, leave the circle first and then come back.
+  Change Reminder circle color under Options > Map rings. Harvest saves your
+  character's last 24 pending reminders across reloads. Placement and
+  return checks pause in combat and need working map coordinates.
 
   The circle is a distance guide, not a guarantee that tracking will
   reveal every node inside it. It doesn't change route detection settings.

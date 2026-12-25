@@ -32,6 +32,7 @@
   <Script file="UI\Planning.lua"/>
   <Script file="Routes\MiniTrail.lua"/>
   <Script file="Visuals\MapPaint.lua"/>
+  <Script file="Visuals\MapReminders.lua"/>
   <Script file="UI\Calibration.lua"/>
   <Script file="Routes\RouteLayers.lua"/>
   <Script file="UI\RoutePreview.lua"/>

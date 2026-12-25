@@ -84,6 +84,7 @@ function Module:OnEnable()
   H.ResetGoal()
   H.Filter()
   self:ProfileChanged()
+  H.MapReminders.Enable()
   H.UpdateCityPrompt()
   H.RestoreGuide()
   H.Storage.Optimize()
@@ -96,6 +97,7 @@ function Module:OnEnable()
 end
 
 function Module:OnDisable()
+  H.MapReminders.Disable()
   H.ShowHerbRange(false)
   if self.scanBus then
     self.scanBus:Unregister(self, self.scanEvents)

@@ -250,6 +250,14 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
     quick.minimap.scripts.OnClick(); assert(options.showHerbRange.get()=='farming')
     quick.minimap.scripts.OnClick(); assert(options.showHerbRange.get()=='always')
     quick.minimap.scripts.OnClick(); assert(options.showHerbRange.get()=='off')
+    local oldCombat=InCombatLockdown
+    InCombatLockdown=function() return false end
+    assert(quick.paint.text=='Map paint: Off')
+    quick.paint.scripts.OnClick()
+    assert(quick.paint.text=='Map paint: On' and options.mapPaint.get())
+    quick.paint.scripts.OnClick()
+    assert(quick.paint.text=='Map paint: Off' and not options.mapPaint.get())
+    InCombatLockdown=oldCombat
     toggle(nil,'RightButton'); assert(not quick.shown)
     panel.GetCenter=function() return 1750,250 end
     toggle(nil,'RightButton'); assert(quick.shown and quick.x==-6)
@@ -1355,8 +1363,24 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
         C_Minimap={GetViewRadius=function() return viewRadius end}
       end
       assert(xpcall(paintCases,debug.traceback,H,R,options,ghost,timers,paintMove,
-        function(value) combat=value end,function() return mini end,setPaintView))
+        function(value) combat=value end,function() return mini end,setPaintView,panel))
       now,mini,C_Minimap=start,nil,nil
+      rotating,square=false,false
+    end
+    do
+      local function reminderMove(_,a,b,id)
+        x,y,map=a,b,id
+        local tick=timers[0.1] or timers[0.5]
+        if tick then tick() end
+      end
+      local function setReminderView(heading, shape, viewRadius)
+        rotating,square=heading,shape
+        C_Minimap={GetViewRadius=function() return viewRadius end}
+      end
+      local reminderCases=assert(load(${JSON.stringify(fs.readFileSync(path.join(__dirname,'HerbMapReminders.lua'),'utf8'))}, '@HerbMapReminders.lua'))
+      assert(xpcall(reminderCases,debug.traceback,H,R,addon,options,ghost,timers,reminderMove,
+        function(value) combat=value end,function() return mini end,setReminderView,panel))
+      mini,C_Minimap=nil,nil
       rotating,square=false,false
     end
     map,x,y=17,0.5,0.4

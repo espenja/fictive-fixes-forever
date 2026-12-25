@@ -1,7 +1,7 @@
 -- Coordinate visible map layers and run one shared timer for selected routes.
 local _, addonTable = ...
 local H = addonTable.Harvest
-local M, R, P = H.module, H.Routes, H.MapPaint
+local M, R, P, Q = H.module, H.Routes, H.MapPaint, H.MapReminders
 local world, mini = {}, {}
 local events, listening, timer, interval
 local zone, ghost, overlay
@@ -73,7 +73,7 @@ local function HideWorld()
   worldCount, shared = 0, 0
 end
 
-local showRange, showPaint = false, false
+local showRange, showPaint, showReminders = false, false, false
 local function DrawWorld(x, y, playerMap)
   local frame = WorldMapFrame
   if not frame or not frame:IsShown() then return HideWorld() end
@@ -107,8 +107,9 @@ local function DrawWorld(x, y, playerMap)
   overlay.map, overlay.width, overlay.height = map, w, h
   local ringVisible = R.DrawWorldRange(overlay, showRange and x, y, playerMap)
   local paintVisible = P.Draw(overlay, showPaint)
+  local reminderVisible = (showReminders or overlay.reminders ~= nil) and Q.DrawWorld(overlay)
   if cached then
-    overlay:SetShown(overlay.used > 0 or overlay.sites.used > 0 or ringVisible or paintVisible)
+    overlay:SetShown(overlay.used > 0 or overlay.sites.used > 0 or ringVisible or paintVisible or reminderVisible)
     return
   end
   worldCount, shared = 0, 0
@@ -154,7 +155,7 @@ local function DrawWorld(x, y, playerMap)
   end
   overlay.used = used
   H.TrimMapSites(overlay.sites, sites)
-  overlay:SetShown(used > 0 or sites > 0 or ringVisible or paintVisible)
+  overlay:SetShown(used > 0 or sites > 0 or ringVisible or paintVisible or reminderVisible)
 end
 
 local function ClearLayers()
@@ -163,12 +164,14 @@ local function ClearLayers()
   ghost = nil
   HideWorld()
   P.HideMini()
+  Q.HideMini()
   R.DrawMini(nil)
 end
 
 local function Draw(x, y, map)
-  if #world > 0 or ghost or showRange or showPaint then DrawWorld(x, y, map) end
+  if #world > 0 or ghost or showRange or showPaint or showReminders then DrawWorld(x, y, map) end
   if showPaint then P.DrawMini(x, y, map) end
+  if showReminders then Q.DrawMini(x, y, map) end
   local onMini = #mini > 0 and R.DrawMini(mini, x, y, map)
   -- Count each active route once, even when both maps show the same zone.
   SetCount(worldCount + (onMini and #mini - shared or 0))
@@ -177,10 +180,11 @@ end
 local function Tick()
   if InCombatLockdown() then return R.RefreshMaps() end
   local x, y, map
-  if showPaint or #mini > 0 or (showRange and WorldMapFrame and WorldMapFrame:IsShown()) then
+  if showPaint or showReminders or #mini > 0 or (showRange and WorldMapFrame and WorldMapFrame:IsShown()) then
     x, y, map = H.PlayerPosition()
     if showPaint then P.Sample(x, y, map) end
-    if map and map ~= zone then return R.RefreshMaps() end
+    local removed = showReminders and Q.Sample(x, y, map)
+    if removed or (map and map ~= zone) then return R.RefreshMaps() end
   end
   Draw(x, y, map)
 end
@@ -232,9 +236,10 @@ function R.RefreshMaps(_, event)
   for map, choice in pairs(choices) do
     if type(choice) == "table" and choice.trashed then choices[map] = nil end
   end
-  showRange, showPaint = H.RangeVisible("showWorldHerbRange"), P.Enabled()
+  showRange, showPaint, showReminders = H.RangeVisible("showWorldHerbRange"), P.Enabled(), Q.Has()
   local routesEnabled = not db.hidden and (db.world or db.mini)
-  if not showRange and not showPaint and (not routesEnabled or (#R.items == 0 and not (db.world and R.ghost))) then
+  local hasRoute = routesEnabled and (#R.items > 0 or (db.world and R.ghost))
+  if not (showRange or showPaint or showReminders or hasRoute) then
     return R.StopMaps()
   end
   Listen()
@@ -261,8 +266,8 @@ function R.RefreshMaps(_, event)
     end
   end
   ghost = routesEnabled and db.world and R.ghost
-  if #mini > 0 or showRange or showPaint then SetTimer(0.1)
-  elseif #world > 0 or ghost then SetTimer(0.5)
+  if #mini > 0 or showRange or showPaint or (showReminders and zone and Q.Has(zone)) then SetTimer(0.1)
+  elseif #world > 0 or ghost or showReminders then SetTimer(0.5)
   else SetTimer(nil) end
   Draw(x, y, map)
 end

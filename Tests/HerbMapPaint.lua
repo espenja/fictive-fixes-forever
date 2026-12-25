@@ -1,4 +1,4 @@
-local H, R, options, overlay, timers, move, setCombat, getMini, setView = ...
+local H, R, options, overlay, timers, move, setCombat, getMini, setView, panel = ...
 local toggle, radius, color, fade, clear = options.mapPaint, options.herbRangeRadius,
   options.mapPaintColor, options.mapPaintFade, options.clearMapPaint
 local showMini, opacity = options.showMinimapPaint, options.minimapPaintOpacity
@@ -182,8 +182,16 @@ assert(not minimap.shown)
 setCombat(false)
 R.RefreshMaps(nil, 'PLAYER_REGEN_ENABLED')
 assert(minimap.shown, 'Show paint again outside combat')
-clear.func()
-assert(not minimap.shown and not overlay.shown, 'Clear coverage on both maps')
+local tooltip, shift = GameTooltip, IsShiftKeyDown
+GameTooltip = {Hide = function() end}
+IsShiftKeyDown = function() return false end
+local clickCrest = panel.refreshPrices.scripts.OnClick
+clickCrest(nil, 'RightButton')
+panel.quickSettings.clearPaint.scripts.OnClick()
+assert(not minimap.shown and not overlay.shown, 'Quick settings clears coverage on both maps')
+assert(toggle.get(), 'Clearing does not turn off map paint')
+clickCrest(nil, 'RightButton')
+GameTooltip, IsShiftKeyDown = tooltip, shift
 toggle.set(nil, false)
 fade.set(nil, 0)
 opacity.set(nil, 12)

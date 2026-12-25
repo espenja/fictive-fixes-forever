@@ -145,7 +145,8 @@ end
 
 local function CreateQuickSettings(panel)
   local ui = H.UI
-  local menu = ui.Dialog(244, 426)
+  local normalHeight = 478
+  local menu = ui.Dialog(244, normalHeight)
   menu:SetScript("OnDragStart", nil)
   menu.title = Label(menu, "GameFontNormal", "TOPLEFT", 12, -12, "Quick settings")
   ui.Window(menu)
@@ -167,9 +168,16 @@ local function CreateQuickSettings(panel)
       local state = option.values and option.values[value] or (value and "On" or "Off")
       control:SetText(control.caption .. ": " .. state)
     end
+    menu.refreshReminders()
+  end
+  local rowY, rowParent = -65, main
+  local function Row(text, click)
+    local button = ui.Button(rowParent, text, -10, 224, click, rowY)
+    rowY = rowY - 26
+    return button
   end
   local function Add(key, caption, option)
-    local button = ui.Button(main, "", -10, 224, function()
+    local button = Row("", function()
       local value = option.get()
       if option.values then
         value = value == "off" and "farming" or value == "farming" and "always" or "off"
@@ -179,7 +187,7 @@ local function CreateQuickSettings(panel)
       option.set(nil, value)
       RefreshFullSettings()
       Draw()
-    end, -65 - #controls * 26)
+    end)
     button.caption, button.option = caption, option
     controls[#controls + 1] = button
     menu[key] = button
@@ -188,9 +196,18 @@ local function CreateQuickSettings(panel)
   Add("greyscale", "Greyscale", tracker.greyscale)
   Add("lights", "Fairy and stars", tracker.lights)
   Add("notices", "Floating pickups", tracker.notices)
-  Add("minimap", "Minimap", rings.showHerbRange)
-  Add("world", "World map", rings.showWorldHerbRange)
+  Add("minimap", "Minimap ring", rings.showHerbRange)
+  Add("world", "World map ring", rings.showWorldHerbRange)
   Add("facing", "Facing line", rings.showHerbFacing)
+  Add("paint", "Map paint", rings.mapPaint)
+  menu.clearPaint = Row(rings.clearMapPaint.name, rings.clearMapPaint.func)
+  local reminders = H.MapReminders
+  menu.clearReminders = ui.Button(main, "Clear all reminder circles", -10, 224, reminders.Clear, rowY)
+  menu.clearReminders:Hide()
+  local lower = CreateFrame("Frame", nil, main)
+  lower:SetPoint("BOTTOMLEFT", main, "BOTTOMLEFT", 0, 0)
+  lower:SetPoint("TOPRIGHT", main, "TOPRIGHT", 0, 0)
+  rowParent = lower
   Add("encounters", "Player encounters", tracker.showEncounters)
   Add("stats", nil, tracker.showStats)
 
@@ -206,7 +223,7 @@ local function CreateQuickSettings(panel)
       button:SetText((value == current and "[x] " or "") .. option.values[value])
     end
   end
-  local function Picker(key, title, option, keys, y)
+  local function Picker(key, title, option, keys, y, parent)
     local function Open()
       local picker = menu[key .. "Picker"]
       if not picker then
@@ -229,20 +246,28 @@ local function CreateQuickSettings(panel)
       main:Hide()
       picker:Show()
     end
-    menu[key] = ui.Button(main, "", -10, 224, Open, y)
+    menu[key] = ui.Button(parent, "", -10, 224, Open, y)
     return Open
   end
   local keys = {}
   for key in pairs(theme.values) do keys[#keys + 1] = key end
   table.sort(keys, function(a, b) return theme.values[a] < theme.values[b] end)
-  menu.openMode = Picker("mode", "Tracking", mode, H.modeOrder, -39)
-  Picker("goal", "Session goal", goal, {"none", "gold", "herb", "nodes", "materials", "plan"}, -299)
-  Picker("theme", "Theme", theme, keys, -325)
-  menu.breakdown = ui.Button(main, "Bag value breakdown", -10, 224, function() ToggleBreakdown(panel) end, -359)
-  menu.options = ui.Button(main, "All settings", -10, 224, function()
+  menu.openMode = Picker("mode", "Tracking", mode, H.modeOrder, -39, main)
+  Picker("goal", "Session goal", goal, {"none", "gold", "herb", "nodes", "materials", "plan"}, rowY, lower)
+  Picker("theme", "Theme", theme, keys, rowY - 26, lower)
+  menu.breakdown = ui.Button(lower, "Bag value breakdown", -10, 224, function() ToggleBreakdown(panel) end, rowY - 60)
+  menu.options = ui.Button(lower, "All settings", -10, 224, function()
     menu:Hide()
     Settings.OpenToCategory(Module.settingsCategoryID)
-  end, -387, "primary")
+  end, rowY - 88, "primary")
+  menu.refreshReminders = function()
+    local shown = reminders.Has()
+    if menu.picker or menu.clearReminders:IsShown() == shown then return end
+    local extra = shown and 26 or 0
+    menu.clearReminders:SetShown(shown)
+    lower:SetPoint("TOPRIGHT", main, "TOPRIGHT", 0, -extra)
+    menu:SetHeight(normalHeight + extra)
+  end
   menu.back = Back
   menu.refresh = function()
     if menu.picker then MarkSelection(menu.picker, menu.picker.option) else Draw() end

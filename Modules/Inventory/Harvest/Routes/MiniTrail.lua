@@ -56,6 +56,7 @@ local function Clip(x, y, u, v, edge, square)
   return (1 + x + first * dx) / 2, (1 + y + first * dy) / 2,
     (1 + x + final * dx) / 2, (1 + y + final * dy) / 2
 end
+H.ClipMinimapLine = Clip
 
 -- The player stays centered even on a rotating minimap. Turning only moves the
 -- heading line; the ring doesn't need a route timer or an active session.
