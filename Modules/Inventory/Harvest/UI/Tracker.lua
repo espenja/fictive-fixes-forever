@@ -92,13 +92,6 @@ function Module:Notify(entry, price)
   Animate(row, 0)
 end
 
-local function CreateCrest(panel)
-  local art = panel:CreateTexture(nil, "ARTWORK")
-  art:SetSize(322, 76)
-  art:SetPoint("TOP")
-  return art
-end
-
 local function Shimmer(panel, elapsed)
   panel.pulse = panel.pulse + elapsed
   if panel.pulse >= 0.8 then
@@ -366,7 +359,7 @@ function H.UpdateCityPrompt()
     H.UI.Window(prompt)
     Label(prompt, "GameFontHighlightSmall", "TOP", 0, -39, "Stop this session and keep it in History?")
     prompt.detail = Label(prompt, "GameFontHighlightSmall", "TOP", 0, -57)
-    prompt.stop = H.UI.Button(prompt, "Stop session", -188, 164, function() Module:Reset() end, -85, "primary")
+    prompt.stop = H.UI.Button(prompt, "Stop session", -188, 164, function() Module:FinishSession() end, -85, "primary")
     prompt.keep = H.UI.Button(prompt, "Keep session", -16, 164, function() prompt:Hide() end, -85)
     Module.cityPrompt = prompt
   end
@@ -402,11 +395,7 @@ function Module:CreatePanel()
   panel.strip:SetDrawLayer("ARTWORK")
   panel.header = Fill(panel, 72)
   panel.header:SetDrawLayer("BORDER")
-  panel.crest = CreateCrest(panel)
-  panel.glow = CreateCrest(panel)
-  panel.glow:SetBlendMode("ADD")
-  panel.glow:Hide()
-  panel.lights = H.CreateLights(panel)
+  H.CreateHeaderArt(panel, true)
   panel.refreshPrices = CreatePriceRefresh(panel)
   AllowDrag(panel.refreshPrices)
   panel.mode = Action(panel, "", -248, 70, function(_, mouse)
@@ -425,7 +414,7 @@ function Module:CreatePanel()
   panel.title = Label(panel, "GameFontNormalSmall", "TOPLEFT", 76, -10)
   panel.pause = Action(panel, "Pause", -72, 58, function() self:Pause() end)
   panel.session = Action(panel, "Start", -26, 46, function()
-    if self.log then self:Reset() else self:StartSession() end
+    if self.log then self:FinishSession() else self:StartSession() end
   end)
   Action(panel, "x", -4, 22, function() SettingsForProfile().hidden = true; panel:Hide() end)
   panel.bagLabel = Label(panel, "GameFontHighlightSmall", "TOPLEFT", 12, -33)

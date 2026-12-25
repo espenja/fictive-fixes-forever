@@ -237,6 +237,14 @@ shows Paused (city). Use Finish to end a paused session later. Start and
 Resume are available only outside cities. Reloads and logins retain
 sessions you started, without counting offline time. An active session from
 an older version waits for you to click Resume or Stop.
+When you end a session, a recap window opens with the tracker's themed crest,
+fairy, twinkling stars, and seasonal effects. It respects Calm mode and the
+fairy and stars toggle. It shows icons, quantities, and estimated values for
+the items in your current tracking view. Use the page buttons or mouse wheel
+for longer lists. The recap shows
+active time, nodes gathered, zones visited, recorded player encounters, and
+progress toward your selected goal. It uses current prices and marks missing
+prices. Paused and offline time do not count toward the hourly rate.
 
 Right-click the crest and choose Tracking, or right-click the top-left
 shortcut. You can also use Options > Tracker and appearance. Left-click
@@ -648,6 +656,24 @@ Gathering detection and coverage
   until the line crosses its icon. The line points straight up on a rotating
   minimap. It follows the ring's visibility, color and transparency, stopping
   at the map edge if you zoom in past the ring. It never selects a target.
+  Under Options > Map rings, turn on Paint explored areas to see where you've
+  traveled, even with the world map closed or no session running.
+  The brush uses the Ring radius in yards, even when the ring is hidden.
+  Change Paint color to set the color and opacity. The default is translucent
+  green. Each pass leaves one continuous coat. Paint gets darker only after
+  the brush leaves an area and comes back. Standing still adds nothing.
+  Set Paint fade in minutes to fade each coat from when you painted it. Zero
+  turns fading off. Clear paint in current area clears your character's map,
+  not the map you're browsing. Turning the mode off hides the paint and stops
+  recording. Paint pauses in combat and needs working map coordinates. Older
+  paint is dropped when the coverage limit is reached. Paint does not survive
+  /reload.
+  Show paint on minimap shows the same trail on the minimap. Turn it off to
+  keep paint on the world map only. Paint color applies to both maps, but its
+  opacity applies only to the world map. Minimap paint opacity limit caps how
+  strong overlapping paint can get on the minimap. It defaults to 12% so
+  gathering nodes stay visible. A single pass uses half the limit.
+
   The circle is a distance guide, not a guarantee that tracking will
   reveal every node inside it. It doesn't change route detection settings.
   Try approaching a visible node from outside tracking range. Note how far

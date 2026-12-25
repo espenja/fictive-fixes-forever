@@ -146,13 +146,30 @@ local function FreeSlots(module, mode)
   return free
 end
 
+function H.SessionValue(module, prices)
+  local quote = module.mode == "all" and LootPrice or H.Price
+  local value, missing = module.cash, false
+  for id, count in pairs(module.counts) do
+    local price
+    if type(id) == "string" then
+      price = LootPrice(tonumber(id:match("^item:(%d+)")), id)
+      if prices then prices[id] = price end
+    elseif prices then
+      price = UnitPrice(prices, id, quote)
+    else
+      price = quote(id)
+    end
+    if price then value = value + count * price else missing = true end
+  end
+  return value, missing
+end
+
 function H.RefreshValues(module, compact)
   local prices = module.prices or {}
   wipe(prices)
   module.prices = prices
   local mode = module.mode or "herbs"
   local all = mode == "all"
-  local quote = all and LootPrice or H.Price
   local bags, unknown = 0, false
   local counts = module.bagCounts
   if counts then wipe(counts) end
@@ -175,16 +192,6 @@ function H.RefreshValues(module, compact)
     end
   end
 
-  module.value, module.missing = module.cash, false
-  for id, count in pairs(module.counts) do
-    local price
-    if type(id) == "string" then
-      price = LootPrice(tonumber(id:match("^item:(%d+)")), id)
-      prices[id] = price
-    else
-      price = UnitPrice(prices, id, quote)
-    end
-    if price then module.value = module.value + count * price else module.missing = true end
-  end
+  module.value, module.missing = H.SessionValue(module, prices)
   return bags, unknown, free
 end

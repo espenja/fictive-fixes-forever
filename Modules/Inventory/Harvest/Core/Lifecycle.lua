@@ -13,6 +13,7 @@ local function OpenTracker(input)
 end
 
 local function LeaveWorld()
+  H.MapPaint.BreakStroke()
   H.ClearGather()
   H.DismissStart()
   H.Insights.Stop()
@@ -117,6 +118,7 @@ function Module:OnDisable()
   H.Routes.CloseTools()
   H.Routes.Close()
   H.Insights.Close()
+  H.CloseRecap()
   if self.playback then self.playback:Hide() end
   self.panel:Hide()
   for _, row in ipairs(self.notices) do row:Hide() end

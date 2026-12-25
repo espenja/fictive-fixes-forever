@@ -27,6 +27,7 @@ end
 function UI.Refresh()
   local theme = H.Theme()
   for _, surface in ipairs(surfaces) do Paint(surface, theme) end
+  UI.RefreshRecap()
 end
 
 local function Surface(owner, shade, title, preview)

@@ -124,18 +124,64 @@ function H.PreviewCrest(button, key)
   return art
 end
 
+local function CreateCrest(panel)
+  local art = panel:CreateTexture(nil, "ARTWORK")
+  art:SetSize(322, 76)
+  art:SetPoint("TOP")
+  return art
+end
+
+-- Stretch the sides of a wide header, not the emblem or its animated stars.
+local function CreateCrestWings(panel)
+  local center = panel.crest
+  center:SetWidth(161)
+  center:SetPoint("TOP", 0, -2)
+  local left = panel:CreateTexture(nil, "ARTWORK")
+  left:SetPoint("TOPLEFT", 2, -2)
+  left:SetPoint("BOTTOMRIGHT", center, "BOTTOMLEFT")
+  local right = panel:CreateTexture(nil, "ARTWORK")
+  right:SetPoint("TOPLEFT", center, "TOPRIGHT")
+  right:SetPoint("BOTTOMRIGHT", panel, "TOPRIGHT", -2, -78)
+  panel.crestLeft, panel.crestRight = left, right
+end
+
+function H.CreateHeaderArt(panel, pickupGlow, wide)
+  panel.crest = CreateCrest(panel)
+  if wide then CreateCrestWings(panel) end
+  if pickupGlow then
+    panel.glow = CreateCrest(panel)
+    panel.glow:SetBlendMode("ADD")
+    panel.glow:Hide()
+  end
+  panel.lights = H.CreateLights(panel)
+end
+
 function H.ApplyCrest(panel, key)
   local grey = H.settings().greyscale or false
   if panel.crestKey == key and panel.crestGrey == grey then return end
   panel.crestKey, panel.crestGrey = key, grey
   local theme = H.themes[key]
   local texture, top, bottom = CrestRegion(key)
-  panel.crest:SetTexture(texture)
-  panel.crest:SetTexCoord(0, 1, top, bottom)
-  panel.glow:SetTexture(texture)
-  panel.glow:SetTexCoord(0, 1, top, bottom)
-  panel.crest:SetDesaturated(grey)
-  panel.glow:SetDesaturated(grey)
+  local center = panel.crest
+  center:SetTexture(texture)
+  center:SetDesaturated(grey)
+  if panel.crestLeft then
+    local left, right = panel.crestLeft, panel.crestRight
+    left:SetTexture(texture)
+    center:SetTexCoord(0.25, 0.75, top, bottom)
+    left:SetTexCoord(0, 0.25, top, bottom)
+    right:SetTexture(texture)
+    right:SetTexCoord(0.75, 1, top, bottom)
+    left:SetDesaturated(grey)
+    right:SetDesaturated(grey)
+  else
+    center:SetTexCoord(0, 1, top, bottom)
+  end
+  if panel.glow then
+    panel.glow:SetTexture(texture)
+    panel.glow:SetTexCoord(0, 1, top, bottom)
+    panel.glow:SetDesaturated(grey)
+  end
 
   local frame = panel.lights
   frame.season = theme.animate

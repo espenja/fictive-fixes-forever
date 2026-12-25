@@ -1,7 +1,7 @@
 -- Coordinate visible map layers and run one shared timer for selected routes.
 local _, addonTable = ...
 local H = addonTable.Harvest
-local M, R = H.module, H.Routes
+local M, R, P = H.module, H.Routes, H.MapPaint
 local world, mini = {}, {}
 local events, listening, timer, interval
 local zone, ghost, overlay
@@ -73,7 +73,7 @@ local function HideWorld()
   worldCount, shared = 0, 0
 end
 
-local showRange = false
+local showRange, showPaint = false, false
 local function DrawWorld(x, y, playerMap)
   local frame = WorldMapFrame
   if not frame or not frame:IsShown() then return HideWorld() end
@@ -105,9 +105,10 @@ local function DrawWorld(x, y, playerMap)
     and (not ghost or overlay.mode == M.mode)
   overlay.mode = M.mode
   overlay.map, overlay.width, overlay.height = map, w, h
-  local visible = R.DrawWorldRange(overlay, showRange and x, y, playerMap)
+  local ringVisible = R.DrawWorldRange(overlay, showRange and x, y, playerMap)
+  local paintVisible = P.Draw(overlay, showPaint)
   if cached then
-    overlay:SetShown(overlay.used > 0 or overlay.sites.used > 0 or visible)
+    overlay:SetShown(overlay.used > 0 or overlay.sites.used > 0 or ringVisible or paintVisible)
     return
   end
   worldCount, shared = 0, 0
@@ -153,7 +154,7 @@ local function DrawWorld(x, y, playerMap)
   end
   overlay.used = used
   H.TrimMapSites(overlay.sites, sites)
-  overlay:SetShown(used > 0 or sites > 0 or visible)
+  overlay:SetShown(used > 0 or sites > 0 or ringVisible or paintVisible)
 end
 
 local function ClearLayers()
@@ -161,11 +162,13 @@ local function ClearLayers()
   wipe(mini)
   ghost = nil
   HideWorld()
+  P.HideMini()
   R.DrawMini(nil)
 end
 
 local function Draw(x, y, map)
-  if #world > 0 or ghost or showRange then DrawWorld(x, y, map) end
+  if #world > 0 or ghost or showRange or showPaint then DrawWorld(x, y, map) end
+  if showPaint then P.DrawMini(x, y, map) end
   local onMini = #mini > 0 and R.DrawMini(mini, x, y, map)
   -- Count each active route once, even when both maps show the same zone.
   SetCount(worldCount + (onMini and #mini - shared or 0))
@@ -174,8 +177,9 @@ end
 local function Tick()
   if InCombatLockdown() then return R.RefreshMaps() end
   local x, y, map
-  if #mini > 0 or (showRange and WorldMapFrame and WorldMapFrame:IsShown()) then
+  if showPaint or #mini > 0 or (showRange and WorldMapFrame and WorldMapFrame:IsShown()) then
     x, y, map = H.PlayerPosition()
+    if showPaint then P.Sample(x, y, map) end
     if map and map ~= zone then return R.RefreshMaps() end
   end
   Draw(x, y, map)
@@ -194,6 +198,7 @@ function R.StopMaps()
     listening = false
   end
   SetTimer(nil)
+  P.BreakStroke()
   ClearLayers()
   SetCount(0)
 end
@@ -227,14 +232,15 @@ function R.RefreshMaps(_, event)
   for map, choice in pairs(choices) do
     if type(choice) == "table" and choice.trashed then choices[map] = nil end
   end
-  showRange = H.RangeVisible("showWorldHerbRange")
+  showRange, showPaint = H.RangeVisible("showWorldHerbRange"), P.Enabled()
   local routesEnabled = not db.hidden and (db.world or db.mini)
-  if not showRange and (not routesEnabled or (#R.items == 0 and not (db.world and R.ghost))) then
+  if not showRange and not showPaint and (not routesEnabled or (#R.items == 0 and not (db.world and R.ghost))) then
     return R.StopMaps()
   end
   Listen()
   ClearLayers()
   if event == "PLAYER_REGEN_DISABLED" or InCombatLockdown() then
+    P.BreakStroke()
     SetTimer(nil)
     return SetCount(0)
   end
@@ -255,7 +261,7 @@ function R.RefreshMaps(_, event)
     end
   end
   ghost = routesEnabled and db.world and R.ghost
-  if #mini > 0 or showRange then SetTimer(0.1)
+  if #mini > 0 or showRange or showPaint then SetTimer(0.1)
   elseif #world > 0 or ghost then SetTimer(0.5)
   else SetTimer(nil) end
   Draw(x, y, map)

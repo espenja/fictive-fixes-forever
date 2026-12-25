@@ -70,8 +70,9 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   methods.SetBlendMode = noop
   methods.SetVertexColor = noop
   function methods:SetDesaturated(value) self.desaturated=value end
-  function methods:SetTexCoord(_,_,top) self.top=top end
+  function methods:SetTexCoord(left,right,top,bottom) self.u0,self.u1,self.top,self.uvBottom=left,right,top,bottom end
   methods.CreateTexture, methods.CreateFontString, methods.CreateMaskTexture = CreateFrame, CreateFrame, CreateFrame
+  function methods:SetTexture(texture) self.texture=texture end
   function methods:SetSize(w,h) self.width,self.height=w,h end
   function methods:GetHeight() return self.height end
   function methods:SetText(value) self.text=value:gsub('|c%x%x%x%x%x%x%x%x',''):gsub('|r','') end
@@ -536,10 +537,83 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   local red=panel.bg.red
   pages.tracker.args.theme.set(nil,'ember')
   assert(panel.bg.red~=red)
-  panel.session.scripts.OnClick()
+  set('goalGold','20')
+  set('goal','gold')
+  m:Pause()
+  now=now+120
+  do
+    local lastMessage = addon.lastMessage
+    panel.session.scripts.OnClick()
+    local w = m.recapWindow
+    assert(w.shown and w.subtitle.text=='Herbalism' and addon.lastMessage==lastMessage)
+    assert(w.active.text=='00:30:00' and w.total.text=='16' and w.value.text=='50g 0c + ?' and w.rate.text=='100g 0c + ?')
+    assert(w.goal.text=='Goal: Session value 50g 0c + ? / 20g' and w.activity.text:find('2 zones visited',1,true))
+    assert(w.rows[1].name.text=='Dreamfoil' and w.rows[1].amount.text=='15' and w.rows[1].icon.texture==1
+      and w.rows[1].value.text=='No price')
+    assert(w.rows[2].name.text=='Black Lotus' and w.rows[2].amount.text=='1' and w.rows[2].value.text=='50g 0c')
+    assert(not w.rows[3].shown and not w.next.shown and not w.previous.shown)
+    local recapLights = w.lights
+    assert(w.crest.texture == panel.crest.texture and recapLights.shown)
+    assert(w.crest.width == panel.crest.width / 2 and w.crest.height == panel.crest.height
+      and panel.crest.u0 == 0 and panel.crest.u1 == 1,
+      'Keep the center at its original scale and leave the tracker crest unchanged')
+    assert(w.crestLeft.u0 == 0 and w.crestLeft.u1 == w.crest.u0
+      and w.crest.u1 == w.crestRight.u0 and w.crestRight.u1 == 1,
+      'The slices must span the atlas row without gaps or overlaps')
+    local starAlpha, fairyY = recapLights.stars[1].alpha, recapLights.seed.y
+    recapLights.scripts.OnUpdate(recapLights,0.1)
+    assert(recapLights.stars[1].alpha ~= starAlpha and recapLights.seed.y ~= fairyY,
+      'Stars and fairy animate while the recap is open')
+    options.theme.set(nil,'moonwell')
+    local ripple = recapLights.motes[1]
+    local width = ripple.width
+    recapLights.scripts.OnUpdate(recapLights,0.1)
+    assert(w.crest.texture == panel.crest.texture and w.crestLeft.texture == w.crest.texture
+      and w.crestRight.texture == w.crest.texture and w.crestLeft.top == w.crest.top
+      and w.crestRight.uvBottom == w.crest.uvBottom and ripple.shown and ripple.width ~= width,
+      'Changing the theme updates the crest and animates the seasonal art')
+    options.theme.set(nil,'forest')
+    assert(not ripple.shown)
+    pages.tracker.args.lights.set(nil,false)
+    assert(not recapLights.shown and not recapLights.scripts.OnUpdate)
+    pages.tracker.args.lights.set(nil,true)
+    options.calm.set(nil,true)
+    assert(not recapLights.shown and not recapLights.scripts.OnUpdate and w.shown)
+    options.calm.set(nil,false)
+    assert(recapLights.shown and recapLights.scripts.OnUpdate)
+    options.greyscale.set(nil,true)
+    assert(w.rows[1].icon.desaturated and w.strip.red==w.strip.blue and w.crest.desaturated
+      and w.crestLeft.desaturated and w.crestRight.desaturated
+      and recapLights.wings.desaturated and recapLights.stars[1].desaturated)
+    options.greyscale.set(nil,false)
+    w.close.scripts.OnClick()
+    assert(not w.shown and not w.recap and not recapLights.scripts.OnUpdate and not m.log)
+  end
+  now=now-120
+  set('goal','none')
   assert(panel.empty.shown and not panel.rows[1].shown and m.quantity==0 and not m.timer)
   assert(not panel.statsDivider.shown)
   assert(panel.session.text=='Start' and panel.clock.text=='Stopped' and not m.log)
+  do
+    local prior, mode = #m.sessions, m.mode
+    H.SetMode('all')
+    m:StartSession()
+    for i=1,8 do loot('|Hitem:'..(20000+i)..'|h[Material '..i..']|hx'..i) end
+    panel.session.scripts.OnClick()
+    local w=m.recapWindow
+    assert(w.total.text=='36' and w.pageText.text=='1 / 2' and w.rows[1].name.text=='Material 8')
+    assert(w.lights.shown and w.lights.scripts.OnUpdate, 'The next recap restarts animation')
+    w.next.scripts.OnClick()
+    assert(w.pageText.text=='2 / 2' and w.rows[1].name.text=='Material 1' and not w.rows[2].shown and not w.next.shown)
+    w.scripts.OnMouseWheel(w,1)
+    assert(w.pageText.text=='1 / 2' and w.rows[7].name.text=='Material 2')
+    m:StartSession()
+    panel.session.scripts.OnClick()
+    assert(w.shown and w.empty.shown and w.total.text=='0' and not w.rows[1].shown and not w.pageText.shown)
+    w.close.scripts.OnClick()
+    for i=#m.sessions,prior+1,-1 do table.remove(m.sessions,i) end
+    H.SetMode(mode)
+  end
   do
     local prior=#m.sessions
     local quick=panel.quickSettings
@@ -576,8 +650,12 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   assert(m.log and m.quantity==0, 'Manual Start works during the delay without counting declined loot')
   openHerb()
   loot(herb)
-  m:OnDisable()
-  m:OnEnable()
+  do
+    local lastMessage=addon.lastMessage
+    m:OnDisable()
+    m:OnEnable()
+    assert(addon.lastMessage==lastMessage, 'Resuming after a reload does not announce a finish')
+  end
   m:Open()
   m:ShowJournal('Pickups')
   assert(j.rows[1].right.text=='No price' and j.rows[2].right.text=='1g 0c')
@@ -1030,7 +1108,17 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
     loot(cloth)
     local second=m.log
     assert(second.pickups[2].point)
-    m:Reset()
+    map=1456
+    m:OnWorld()
+    assert(m.cityPrompt.shown)
+    m.cityPrompt.stop.scripts.OnClick()
+    assert(not m.log and m.recapWindow.shown and m.recapWindow.subtitle.text=='All loot'
+      and m.recapWindow.active.text=='00:00:00' and m.recapWindow.total.text=='2' and m.recapWindow.rate.text=='—'
+      and m.recapWindow.rows[1].amount.text=='2' and not m.recapWindow.rows[2].shown,
+      'Stopping from the city prompt reuses the recap without leaving old rows visible')
+    m.recapWindow.close.scripts.OnClick()
+    map=18
+    m:OnWorld()
     H.OpenPlayback(log)
     assert(w:GetScale()==1.25)
     w.resize.scripts.OnMouseDown(w.resize,'RightButton')
@@ -1254,6 +1342,22 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
       m:ProfileChanged(); assert(ring.shown)
       toggle.set(nil,'off')
       C_Minimap,mini=nil,nil
+    end
+    do
+      local start=now
+      local function paintMove(dt,a,b,id)
+        now,x,y,map=now+dt,a,b,id
+        if timers[0.1] then timers[0.1]() end
+      end
+      local paintCases=assert(load(${JSON.stringify(fs.readFileSync(path.join(__dirname,'HerbMapPaint.lua'),'utf8'))}, '@HerbMapPaint.lua'))
+      local function setPaintView(heading, shape, viewRadius)
+        rotating,square=heading,shape
+        C_Minimap={GetViewRadius=function() return viewRadius end}
+      end
+      assert(xpcall(paintCases,debug.traceback,H,R,options,ghost,timers,paintMove,
+        function(value) combat=value end,function() return mini end,setPaintView))
+      now,mini,C_Minimap=start,nil,nil
+      rotating,square=false,false
     end
     map,x,y=17,0.5,0.4
     analysis.useLoop.scripts.OnClick()

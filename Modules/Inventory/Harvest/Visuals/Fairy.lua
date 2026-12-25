@@ -324,6 +324,7 @@ function H.UpdateLights(frame, accent)
 end
 
 local function Refresh()
+  H.UI.RefreshRecap()
   if M.panel then M:Refresh() end
 end
 

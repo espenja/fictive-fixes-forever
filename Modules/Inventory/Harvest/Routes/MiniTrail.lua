@@ -21,6 +21,12 @@ function H.MinimapRadius()
   return (inside and indoor or outdoor)[zoom], true
 end
 
+function H.MinimapRotation()
+  if GetCVar("rotateMinimap") ~= "1" then return 0 end
+  local facing = GetPlayerFacing()
+  if not issecretvalue or not issecretvalue(facing) then return facing end
+end
+
 -- Coordinates are in minimap radii from the center. Both ends can be outside a visible crossing.
 local function Clip(x, y, u, v, edge, square)
   if (x < -edge and u < -edge) or (x > edge and u > edge)
@@ -59,6 +65,7 @@ local ring
 local function Radius()
   return H.settings().herbRangeRadius or DEFAULT_RADIUS
 end
+H.HerbRangeRadius = Radius
 
 local function Color()
   local settings = H.settings()
@@ -329,11 +336,8 @@ function R.DrawMini(routes, x, y, map)
   if not width then return Clear() end
   local radius = H.MinimapRadius()
   if not radius then return Clear() end
-  local facing = 0
-  if GetCVar("rotateMinimap") == "1" then
-    facing = GetPlayerFacing()
-    if (issecretvalue and issecretvalue(facing)) or not facing then return Clear() end
-  end
+  local facing = H.MinimapRotation()
+  if not facing then return Clear() end
   local square = GetMinimapShape and GetMinimapShape() == "SQUARE"
   local w, h = Minimap:GetWidth(), Minimap:GetHeight()
   -- Leave room for the stroke and its antialiased edge inside the mask.

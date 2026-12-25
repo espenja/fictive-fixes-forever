@@ -5,6 +5,7 @@
   <Script file="Core\Values.lua"/>
   <Script file="UI\Tracker.lua"/>
   <Script file="UI\Windows.lua"/>
+  <Script file="UI\Recap.lua"/>
   <Script file="UI\ValueDebug.lua"/>
   <Script file="Core\Log.lua"/>
   <Script file="Insights\Reports.lua"/>
@@ -30,6 +31,7 @@
   <Script file="Visuals\Corridor.lua"/>
   <Script file="UI\Planning.lua"/>
   <Script file="Routes\MiniTrail.lua"/>
+  <Script file="Visuals\MapPaint.lua"/>
   <Script file="UI\Calibration.lua"/>
   <Script file="Routes\RouteLayers.lua"/>
   <Script file="UI\RoutePreview.lua"/>

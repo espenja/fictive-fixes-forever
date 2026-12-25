@@ -102,6 +102,13 @@ function Module:Reset()
   self:Refresh()
 end
 
+function Module:FinishSession()
+  if not self.log then return end
+  local recap = H.CaptureRecap(self)
+  self:Reset()
+  H.ShowRecap(recap)
+end
+
 function H.LootPatterns()
   local patterns = {}
   for _, suffix in ipairs({"_SELF_MULTIPLE", "_PUSHED_SELF_MULTIPLE", "_SELF", "_PUSHED_SELF"}) do
@@ -327,6 +334,7 @@ Module.options = {
       get = function() return not SettingsForProfile().stillHeader end,
       set = function(_, value)
         SettingsForProfile().stillHeader = not value
+        H.UI.RefreshRecap()
         if Module.panel then Module:Refresh() end
       end},
     askToStart = {type = "toggle", name = "Ask to start when gathering", order = 4.25, width = "full",

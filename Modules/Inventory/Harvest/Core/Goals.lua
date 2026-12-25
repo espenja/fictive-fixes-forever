@@ -40,7 +40,7 @@ local function CompleteRequirement(id, owned, picked, need)
   plan.completed[id] = true
 end
 
-local function UpdatePlan(settings)
+local function UpdatePlan(settings, quiet)
   local list = settings.goalList and targets.Find(settings.goalList)
   if not list then
     if plan.list then plan = {} end
@@ -64,7 +64,7 @@ local function UpdatePlan(settings)
     have = have + math.min(owned, need)
     if left <= 0 then
       done = done + 1
-      CompleteRequirement(id, owned, picked, need)
+      if not quiet then CompleteRequirement(id, owned, picked, need) end
     else
       if plan.completed[id] == nil then plan.completed[id] = false end
       local price = M.prices[id]
@@ -184,14 +184,12 @@ function H.TickGoal(seconds)
   bar.eta:SetText(text)
 end
 
-function H.RefreshGoal()
-  local settings, bar = H.settings(), M.panel.goal
-  if settings.goalList or plan.list then UpdatePlan(settings) end
+local function GoalProgress(settings, value, missing)
   local current, goal, title, amount, remaining, factor
   if settings.goal == "gold" then
-    current, goal = M.value, (settings.goalGold or 100) * GOLD
+    current, goal = value, (settings.goalGold or 100) * GOLD
     title = "Session value"
-    amount = H.Money(current, M.missing) .. " / " .. (settings.goalGold or 100) .. "g"
+    amount = H.Money(current, missing) .. " / " .. (settings.goalGold or 100) .. "g"
     remaining = H.Money(math.max(0, goal - current)) .. " left"
   elseif settings.goal == "herb" then
     local id = settings.goalHerb or 13463
@@ -204,10 +202,23 @@ function H.RefreshGoal()
   elseif settings.goal == "plan" and plan.list and not plan.unavailable and plan.total > 0 then
     current, goal, title, factor = plan.have, plan.total, plan.list.name, plan.eta
     remaining = (goal - current) .. " left   ·   " .. H.Money(plan.cost, plan.missing)
-  else
-    bar:Hide()
-    return 0
   end
+  return current, goal, title, amount, remaining, factor
+end
+
+function H.GoalRecap(value, missing)
+  local settings = H.settings()
+  if settings.goal == "plan" then UpdatePlan(settings, true) end
+  local current, goal, title, amount = GoalProgress(settings, value, missing)
+  if current then return "Goal: " .. title .. " " .. (amount or current .. " / " .. goal) end
+  if settings.goal == "plan" then return "Goal: progress unavailable" end
+end
+
+function H.RefreshGoal()
+  local settings, bar = H.settings(), M.panel.goal
+  if settings.goalList or plan.list then UpdatePlan(settings) end
+  local current, goal, title, amount, remaining, factor = GoalProgress(settings, M.value, M.missing)
+  if not current then bar:Hide(); return 0 end
   if settings.goal ~= "plan" and current > 0 then factor = (goal - current) / current end
   bar.factor, bar.complete = factor, current >= goal
   if bar.complete and not achieved then
