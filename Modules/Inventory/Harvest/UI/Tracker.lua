@@ -443,13 +443,15 @@ function Module:CreatePanel()
   AllowDrag(panel.refreshPrices)
   panel.mode = Action(panel, "", -248, 70, function(_, mouse)
     if mouse == "RightButton" then return ToggleSettings(panel, true) end
-    H.SetMode(self.allLoot and "herbs" or "all")
+    H.SetMode(self.allLoot and (SettingsForProfile().lastGatherMode or "herbs") or "all")
     RefreshFullSettings()
   end)
   panel.mode:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   panel.mode:SetScript("OnEnter", function(button)
     GameTooltip:SetOwner(button, "ANCHOR_TOP")
     GameTooltip:SetText("Tracking: " .. H.modeNames[self.mode])
+    local target = self.allLoot and (SettingsForProfile().lastGatherMode or "herbs") or "all"
+    GameTooltip:AddLine("Click to show " .. H.modeNames[target] .. ".", 1, 1, 1)
     GameTooltip:AddLine("Right-click to choose any tracking view.", 1, 1, 1)
     GameTooltip:Show()
   end)
@@ -516,7 +518,8 @@ function Module:CreatePanel()
   panel.compact = Action(footer, "Compact", -1, 55, function()
     local settings = SettingsForProfile()
     settings.compact = not settings.compact
-    self:Refresh()
+    if not settings.compact and not self.allLoot and self.bagValue == nil then self:Refresh()
+    else self:RedrawTracker() end
   end, -20)
   panel.summaryOffset = 0
   panel:SetScript("OnMouseWheel", H.ScrollSummary)
@@ -529,6 +532,7 @@ function Module:CreatePanel()
   end
   panel:SetScript("OnShow", function() self:Refresh() end)
   panel:SetScript("OnHide", function()
+    self:CancelTrackerRefresh()
     panel:SetScript("OnUpdate", nil)
     panel.lights:SetScript("OnUpdate", nil)
     panel.glow:Hide()
@@ -544,7 +548,12 @@ end
 function H.ShowPickup(entry)
   local self, price = Module, entry.price
   local settings = SettingsForProfile()
-  if not settings.calm and not settings.hidden and not self.panel:IsShown() then self.panel:Show() else self:Refresh() end
+  if self.panel:IsShown() then
+    H.AddPickupValue(self, entry)
+    self:RedrawTracker("pickup")
+  elseif not settings.calm and not settings.hidden then
+    self.panel:Show()
+  end
   H.AfterPickup(entry)
   if settings.calm then return end
   if self.panel:IsShown() then PulseCrest(self.panel) end

@@ -84,7 +84,10 @@ end
 
 function H.SetMode(mode)
   if not H.modeNames[mode] then return end
-  SettingsForProfile().mode = mode
+  local settings = SettingsForProfile()
+  local previous = H.Mode()
+  if previous ~= "all" then settings.lastGatherMode = previous end
+  settings.mode = mode
   if Module:IsEnabled() then ChangeView(mode) end
 end
 
@@ -177,7 +180,7 @@ local function OfferStart(self, entry, price)
     self.pendingHerbs = {}
     H.ShowStartPrompt(entry.name)
   end
-  entry.at, entry.price = time(), price
+  entry.at, entry.price = entry.at or time(), price
   self.pendingHerbs[#self.pendingHerbs + 1] = entry
 end
 
@@ -199,16 +202,24 @@ function Module:OnLoot(_, text)
   if action ~= false then H.ReceiveLoot(entry, link, action) end
 end
 
-function H.ReceiveLoot(entry, link, action)
-  if action then H.TagGather(entry, action) end
+local function ReceiveLoot(entry, link, action)
+  local deferred = action and H.TagGather(entry, action, link)
   if not Module.log and not entry.gathered then return end
   entry.icon = select(5, C_Item.GetItemInfoInstant(entry.id))
   local price, vendorOnly, variant = H.LootPrice(entry.id, link)
   entry.variant = variant
-  if entry.gathered then entry.vendorOnly = vendorOnly end
-  if not price and not C_Item.GetItemInfo(entry.id) then C_Item.RequestLoadItemDataByID(entry.id) end
+  if entry.gathered or deferred then entry.vendorOnly = vendorOnly end
+  if not deferred and not price and not C_Item.GetItemInfo(entry.id) then C_Item.RequestLoadItemDataByID(entry.id) end
   if not Module.log then return OfferStart(Module, entry, price) end
   Pickup(Module, entry, price)
+end
+
+function H.ReceiveLoot(entry, link, action)
+  local perf = addonTable.Perf
+  if not perf then return ReceiveLoot(entry, link, action) end
+  local started = perf:Start()
+  ReceiveLoot(entry, link, action)
+  perf:Finish("Harvest loot", started)
 end
 
 -- Use income events, not wallet changes: selling a tracked item isn't new loot.
@@ -233,10 +244,11 @@ function Module:OnQuest(_, _, _, reward)
 end
 
 function Module:OnItemInfo(_, id, success)
+  local resolved = H.RetryResource(id, success)
   if not success then return end
   local pendingHerb = self.bagCounts and self.bagCounts[id] and self.bagCounts[id] < 0
   local pendingLoot = self.counts[id] and self.prices and not self.prices[id]
-  if H.RetryResource(id) or pendingHerb or pendingLoot or self.pendingBagFamily and self.pendingBagFamily[id] then self:Refresh() end
+  if resolved or pendingHerb or pendingLoot or self.pendingBagFamily and self.pendingBagFamily[id] then self:Refresh() end
 end
 
 function Module:Open()
@@ -266,6 +278,7 @@ function Module:ProfileChanged()
   local settings = SettingsForProfile()
   H.ConfigurePauseChecks()
   H.ShowHerbRange(H.RangeVisible("showHerbRange"))
+  H.MapReminders.ApplyGuideSettings()
   H.Routes.RefreshMaps()
   ApplyDisplaySettings()
   H.Insights.Load()
@@ -290,7 +303,7 @@ local function DisplayRow(key, name, order, default)
       if key == "showStats" or key == "showEncounters" then
         H.RefreshTrackerLayout()
       elseif Module.panel then
-        Module:Refresh()
+        Module:RedrawTracker()
       end
     end}
 end
@@ -313,7 +326,7 @@ Module.options = {
         SettingsForProfile().theme = value
         H.UI.Refresh()
         H.RefreshHerbRange()
-        if Module.panel then Module:Refresh() end
+        if Module.panel then Module:RedrawTracker() end
       end},
     notices = {type = "toggle", name = "Show floating harvests", order = 2,
       get = function() return not SettingsForProfile().quiet end,
@@ -328,7 +341,7 @@ Module.options = {
       set = function(_, value)
         SettingsForProfile().greyscale = value
         ApplyDisplaySettings()
-        if Module.panel then Module:Refresh() end
+        if Module.panel then Module:RedrawTracker() end
       end},
     calm = {type = "toggle", name = "Calm mode", order = 1.2,
       desc = "Keep tracking quietly. Hide effects, reward sounds, floating pickups, suggestions and automatic prompts. Start sessions manually.",
@@ -336,7 +349,7 @@ Module.options = {
       set = function(_, value)
         SettingsForProfile().calm = value
         ApplyDisplaySettings()
-        if Module.panel then Module:Refresh() end
+        if Module.panel then Module:RedrawTracker() end
       end},
     open = {type = "execute", name = "Show tracker", order = 3,
       disabled = function() return not Module:IsEnabled() end, func = function() Module:Open() end},
@@ -345,7 +358,7 @@ Module.options = {
       set = function(_, value)
         SettingsForProfile().stillHeader = not value
         H.UI.RefreshRecap()
-        if Module.panel then Module:Refresh() end
+        if Module.panel then Module:RedrawTracker() end
       end},
     askToStart = {type = "toggle", name = "Ask to start when gathering", order = 4.25, width = "full",
       get = function() return SettingsForProfile().askToStart ~= false end,

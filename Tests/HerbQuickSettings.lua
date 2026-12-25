@@ -108,3 +108,38 @@ C_Container.GetContainerNumFreeSlots=function() return 0,0 end
 m:Refresh(); assert(panel.space.text=='Bags full')
 C_Container.GetContainerNumFreeSlots=slots
 m:Refresh()
+
+-- A market update reuses stack counts. A mixed burst reads the final inventory once.
+local schedule,cancel,numSlots=m.ScheduleTimer,m.CancelTimer,C_Container.GetContainerNumSlots
+local pending,scans=nil,0
+function m:ScheduleTimer(fn)
+  assert(not pending,'Only one tracker update may be pending')
+  pending=fn
+  return fn
+end
+function m:CancelTimer(timer)
+  if timer==pending then pending=nil else cancel(self,timer) end
+end
+local function Flush()
+  local fn=pending
+  pending=nil
+  fn()
+end
+C_Container.GetContainerNumSlots=function(bag)
+  if bag==0 then scans=scans+1 end
+  return numSlots(bag)
+end
+prices[13463]=20000
+m:QueuePriceRefresh(); m:QueuePriceRefresh()
+assert(panel.bags.text=='12g 0c')
+Flush()
+assert(scans==0 and panel.bags.text=='24g 0c' and m.value==105025)
+m:QueuePriceRefresh(); m:QueueBagRefresh(); m:QueueBagRefresh(); m:QueuePriceRefresh()
+items[1].stackCount=13
+Flush()
+assert(scans==1 and panel.bags.text=='26g 0c')
+m:QueueBagRefresh()
+items[1].stackCount,prices[13463]=12,10000
+panel.refreshPrices.scripts.OnClick()
+assert(not pending and scans==2 and panel.bags.text=='12g 0c' and m.value==55025)
+m.ScheduleTimer,m.CancelTimer,C_Container.GetContainerNumSlots=schedule,cancel,numSlots

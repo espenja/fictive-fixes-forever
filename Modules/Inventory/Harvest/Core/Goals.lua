@@ -215,9 +215,9 @@ function H.GoalRecap(value, missing)
   if settings.goal == "plan" then return "Goal: progress unavailable" end
 end
 
-function H.RefreshGoal()
+function H.RefreshGoal(skipPlan)
   local settings, bar = H.settings(), M.panel.goal
-  if settings.goalList or plan.list then UpdatePlan(settings) end
+  if not skipPlan and (settings.goalList or plan.list) then UpdatePlan(settings) end
   local current, goal, title, amount, remaining, factor = GoalProgress(settings, M.value, M.missing)
   if not current then bar:Hide(); return 0 end
   if settings.goal ~= "plan" and current > 0 then factor = (goal - current) / current end
@@ -247,7 +247,7 @@ function H.RefreshGoal()
 end
 
 local function Refresh()
-  if M.panel then M:Refresh() end
+  if M.panel then M:RedrawTracker("plan") end
 end
 
 function targets.Changed(id)

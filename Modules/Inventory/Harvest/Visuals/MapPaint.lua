@@ -5,16 +5,20 @@ local R = H.Routes
 local P = {}
 H.MapPaint = P
 
-local RESOLUTION, UNTIMED_CELL_LIMIT, COAT_LIMIT = 512, 32768, 8
+local RESOLUTION, COAT_LIMIT = 512, 8
+local UNTIMED_LIMIT, TIMED_LIMIT, CLEANUP_BATCH = 32768, 65536, 512
+local options = H.module.options.args.rings.args
 P.coatLimit = COAT_LIMIT
 local Now = GetTimePreciseSec and function() return GetTimePreciseSec() * 1000 end or debugprofilestop
-local worldOverlay, sampleMS = nil, 0
+local worldOverlay, sampleMS, worstMS = nil, 0, 0
+local allocatedCells, evictions, expiredThrough = 0, 0, -math.huge
+local freeCells = {}
 local areas, oldest, newest, cellCount = {}, nil, nil, 0
 local previousMap, previousX, previousY, previousTime, previousRadius
 local defaultColor = {0.22, 0.9, 0.28, 0.22}
 local MINI_CELLS = 64
 local miniLayer
-local roundInset, miniStrength = {}, {}
+local roundInset, miniStrength = {}, {[0] = 0}
 for line = 1, MINI_CELLS do
   local half = MINI_CELLS / 2
   local edge = math.abs(line - half - 0.5) + 0.5
@@ -36,41 +40,56 @@ local function Unlink(cell)
   if after then after.before = before else newest = before end
 end
 
-local function Remove(cell)
+local function Remove(cell, reuse)
   Unlink(cell)
   local row, area = cell.row, cell.area
   row[cell.column] = nil
   row.count = row.count - 1
   if row.count == 0 then area.rows[cell.line] = nil end
-  area.complete = false
+  if area.complete then
+    local dx, dy = (cell.column - 0.5) * area.dx - area.x, (cell.line - 0.5) * area.dy - area.y
+    if dx * dx + dy * dy <= area.radius2 then area.complete = false end
+  end
   area.revision = area.revision + 1
   local chunk = cell.chunk
   chunk.count, chunk.revision = chunk.count - 1, area.revision
   if chunk.count == 0 then area.chunks[chunk.key] = nil end
   area.count = area.count - 1
+  if area.count == 0 then areas[area.map] = nil end
   cellCount = cellCount - 1
-end
-
--- Timed coats expire by age. Only paint without an expiry needs a count cap.
-local function TrimUntimed()
-  while cellCount > UNTIMED_CELL_LIMIT do Remove(oldest) end
-end
-
-local function Expire(now, duration)
-  if duration <= 0 then return TrimUntimed() end
-  local cutoff = now - duration
-  while oldest and oldest[#oldest] <= cutoff do Remove(oldest) end
-end
-
-local function DropOldCoats(cell, cutoff)
-  local count, kept = #cell, 0
-  for i = 1, count do
-    if cell[i] > cutoff then
-      kept = kept + 1
-      cell[kept] = cell[i]
-    end
+  if reuse then
+    -- Coat replaces all links and coordinates immediately.
+    for i = #cell, 1, -1 do cell[i] = nil end
+    return cell
   end
-  for i = kept + 1, count do cell[i] = nil end
+  if #freeCells < 8192 then
+    wipe(cell)
+    freeCells[#freeCells + 1] = cell
+  end
+end
+
+-- Hide expired coats immediately, even if the player changes the fade time
+-- before cleanup catches up. Reclaim old cells in small batches on map ticks.
+local function Expire(now, duration)
+  if duration > 0 then expiredThrough = math.max(expiredThrough, now - duration) end
+  local limit = duration > 0 and TIMED_LIMIT or UNTIMED_LIMIT
+  for i = 1, CLEANUP_BATCH do
+    if not oldest then break end
+    if oldest[#oldest] > expiredThrough then
+      if cellCount <= limit then break end
+      evictions = evictions + 1
+    end
+    Remove(oldest)
+  end
+  return limit
+end
+
+function P.LiveCoats(cell)
+  local n = #cell
+  if cell[1] > expiredThrough then return n end
+  for i = n, 1, -1 do
+    if cell[i] <= expiredThrough then return n - i end
+  end
 end
 
 local function Coat(area, row, column, line, cell, now)
@@ -81,7 +100,19 @@ local function Coat(area, row, column, line, cell, now)
       cell[COAT_LIMIT] = nil
     end
   else
-    cell = {area = area, row = row, column = column, line = line}
+    if cellCount >= area.limit then
+      if oldest[#oldest] > expiredThrough then evictions = evictions + 1 end
+      cell = Remove(oldest, true)
+      -- The victim may have been the last cell in this row or map.
+      if area.count == 0 then areas[area.map] = area end
+      if row.count == 0 then area.rows[line] = row end
+    elseif #freeCells > 0 then
+      cell = table.remove(freeCells)
+    else
+      cell = {}
+      allocatedCells = allocatedCells + 1
+    end
+    cell.area, cell.row, cell.column, cell.line = area, row, column, line
     row[column] = cell
     P.AddToChunk(area, cell)
     area.count = area.count + 1
@@ -97,12 +128,17 @@ local function Coat(area, row, column, line, cell, now)
   cell.chunk.revision = area.revision
 end
 
-local function Area(map, w, h)
+local function Area(map, w, h, radius)
   local area = areas[map]
   if not area then
-    local step = math.max(w, h) / RESOLUTION
-    local columns, lines = math.ceil(w / step), math.ceil(h / step)
-    area = {rows = {}, chunks = {}, count = 0, columns = columns, lines = lines,
+    -- Aim for at most 52 cells per radius. Leave room for the largest
+    -- selectable brush (64 cells per radius) without regridding old paint.
+    -- Tiny maps can keep 96 cells across: even the entire grid fits.
+    local span = math.max(w, h)
+    local step = math.max(span / RESOLUTION, math.min(span / 96,
+      math.max(radius / 52, options.herbRangeRadius.max / 64)))
+    local columns, lines = math.min(RESOLUTION, math.ceil(w / step)), math.min(RESOLUTION, math.ceil(h / step))
+    area = {map = map, rows = {}, chunks = {}, count = 0, columns = columns, lines = lines,
       dx = w / columns, dy = h / lines, revision = 0}
     areas[map] = area
   end
@@ -116,8 +152,8 @@ local function Sweep(area, sx, sy, x, y, radius, now, continuing)
   local minX, maxX = math.min(sx, x), math.max(sx, x)
   local minY, maxY = math.min(0, dy), math.max(0, dy)
   -- Expiry and eviction can punch holes in the previous brush footprint.
-  local solid = continuing and area.complete
-  area.complete = true
+  local solid = continuing and area.complete and oldest[#oldest] > expiredThrough
+  area.complete, area.x, area.y, area.radius2 = true, x, y, radius2
   local top = math.max(1, math.floor((math.min(sy, y) - radius) / area.dy) + 1)
   local bottom = math.min(area.lines, math.ceil((math.max(sy, y) + radius) / area.dy))
   for line = top, bottom do
@@ -140,7 +176,7 @@ local function Sweep(area, sx, sy, x, y, radius, now, continuing)
       local cell = row and row[column]
       local u = (column - 0.5) * area.dx - sx
       -- A cell still inside the starting ring is part of the same coat.
-      if not (continuing and cell and u * u + v * v <= radius2) then
+      if not (continuing and cell and cell[#cell] > expiredThrough and u * u + v * v <= radius2) then
         local t = length2 > 0 and math.max(0, math.min(1, (u * dx + v * dy) / length2)) or 0
         local a, b = u - t * dx, v - t * dy
         if a * a + b * b <= radius2 then
@@ -156,19 +192,19 @@ local function Sweep(area, sx, sy, x, y, radius, now, continuing)
   end
 end
 
-function P.Sample(x, y, map)
-  local started, now = Now(), GetTime()
-  local duration = FadeMinutes() * 60
-  Expire(now, duration)
+local function Sample(x, y, map)
+  local now = GetTime()
+  local limit = Expire(now, FadeMinutes() * 60)
   if not x then return P.BreakStroke() end
-  if previousMap == map and x == previousX and y == previousY then
+  local radius = H.HerbRangeRadius()
+  if previousMap == map and x == previousX and y == previousY and radius == previousRadius then
     previousTime = now
     return
   end
   local w, h = H.MapYards(map)
   if not w then return P.BreakStroke() end
-  local radius = H.HerbRangeRadius()
-  local area = Area(map, w, h)
+  local area = Area(map, w, h, radius)
+  area.limit = limit
   -- A brush smaller than a map cell still needs to leave a connected line.
   local coverage = math.max(radius, math.sqrt(area.dx * area.dx + area.dy * area.dy) / 2)
   local px, py = x * w, y * h
@@ -181,9 +217,22 @@ function P.Sample(x, y, map)
     end
   end
   Sweep(area, sx, sy, px, py, coverage, now, continuing)
-  if duration == 0 then TrimUntimed() end
-  sampleMS = Now() - started
   previousMap, previousX, previousY, previousTime, previousRadius = map, x, y, now, radius
+end
+
+function P.Sample(x, y, map)
+  local perf = addonTable.Perf
+  local start = perf and perf:Start()
+  local allocated, dropped = allocatedCells, evictions
+  local started = Now()
+  Sample(x, y, map)
+  sampleMS = Now() - started
+  worstMS = math.max(worstMS, sampleMS)
+  if perf then
+    perf:Finish("Harvest.Paint.Sample", start)
+    if allocatedCells > allocated then perf:Count("Harvest.Paint.Allocations", allocatedCells - allocated) end
+    if evictions > dropped then perf:Count("Harvest.Paint.Evictions", evictions - dropped) end
+  end
 end
 
 local function Trim(paint, count)
@@ -201,7 +250,8 @@ end
 
 local function FadedOpacity(cell, alpha, now, duration)
   local clear = 1
-  for i = 1, #cell do
+  for i = #cell, 1, -1 do
+    if cell[i] <= expiredThrough then break end
     clear = clear * (1 - alpha * math.max(0, 1 - (now - cell[i]) / duration))
   end
   return 1 - clear
@@ -295,7 +345,10 @@ local function Advance(overlay)
   if job.frame == now then return end
   job.frame, job.started = now, Now()
   job.deadline = job.started + SLICE_MS
+  local perf = addonTable.Perf
+  local start = perf and perf:Start()
   local ok, message = coroutine.resume(job.thread, overlay, paint, job)
+  if perf then perf:Finish("Harvest.Paint.WorldSlice", start) end
   if not ok then Cancel(overlay); error(message) end
   local elapsed = Now() - job.started
   job.total, job.slices = job.total + elapsed, job.slices + 1
@@ -336,7 +389,7 @@ function P.Draw(overlay, enabled)
     overlay.paint, worldOverlay = paint, overlay
   end
   local duration, now = FadeMinutes() * 60, GetTime()
-  local step = P.WorldStep(overlay)
+  local step = P.WorldStep(overlay, area)
   local fade = duration > 0 and math.floor(now * 2)
   local job = paint.job
   if job then
@@ -378,9 +431,10 @@ function P.PrintStats()
   local allocated = paint and paint.used + #paint.free or 0
   local detail, budget = "hidden", "no"
   if visible and paint.step then
-    detail = tostring(math.floor(RESOLUTION / paint.step))
+    local resolution = math.max(paint.area.columns, paint.area.lines)
+    detail = tostring(math.ceil(resolution / paint.step))
     if paint.coarsest and paint.coarsest > paint.step then
-      detail = detail .. " (down to " .. math.floor(RESOLUTION / paint.coarsest) .. ")"
+      detail = detail .. " (down to " .. math.ceil(resolution / paint.coarsest) .. ")"
       budget = "yes, reduced detail"
     elseif paint.used == P.worldBudget then budget = "yes" end
   end
@@ -393,9 +447,11 @@ function P.PrintStats()
   if paint and paint.job then
     timing = timing .. " Rebuilding."
   end
-  addonTable.Addon:Print(("Harvest paint: %d stored cells. World: %d visible, %d allocated textures. " ..
-    "Resolution: %s. Budget %d reached: %s. Last coverage: %.3f ms. %s")
-    :format(cellCount, visible and paint.used or 0, allocated, detail, P.worldBudget, budget, sampleMS, timing))
+  addonTable.Addon:Print(("Harvest paint: %d stored cells, %d allocated cells total, %d evictions. " ..
+    "World: %d visible, %d allocated textures. Resolution: %s. Budget %d reached: %s. " ..
+    "Last coverage: %.3f ms. Worst sample: %.3f ms. %s")
+    :format(cellCount, allocatedCells, evictions, visible and paint.used or 0, allocated, detail,
+      P.worldBudget, budget, sampleMS, worstMS, timing))
 end
 
 function P.HideMini()
@@ -432,6 +488,8 @@ function P.DrawMini(x, y, map)
     return
   end
 
+  local perf = addonTable.Perf
+  local started = perf and perf:Start()
   local used, size, half = 0, MINI_CELLS, MINI_CELLS / 2
   local w, h = width / size, height / size
   local scale = radius / half
@@ -469,7 +527,7 @@ function P.DrawMini(x, y, map)
       if cell ~= previous then
         local nextAlpha = 0
         if cell then
-          local strength = duration == 0 and miniStrength[#cell]
+          local strength = duration == 0 and miniStrength[P.LiveCoats(cell)]
             or math.floor(FadedOpacity(cell, 0.5, now, duration) * 255 + 0.5) / 255
           nextAlpha = strength * limit
         end
@@ -490,6 +548,7 @@ function P.DrawMini(x, y, map)
   paint.x, paint.y, paint.radius, paint.facing = x, y, radius, facing
   paint.width, paint.height, paint.square = width, height, square
   miniLayer:SetShown(used > 0)
+  if perf then perf:Finish("Harvest.Paint.Mini", started) end
 end
 
 local function Refresh()
@@ -518,7 +577,6 @@ local function ClearArea()
   Refresh()
 end
 
-local options = H.module.options.args.rings.args
 options.mapPaint = {
   type = "select", name = "Paint explored areas", order = 4.65, width = "full",
   values = {off = "Off", farming = "In session", always = "Always"}, sorting = {"off", "farming", "always"},
@@ -551,18 +609,11 @@ options.mapPaintColor = {
 }
 options.mapPaintFade = {
   type = "range", name = "Paint fade (minutes, 0 = off)", order = 4.67, min = 0, max = 120, step = 1,
-  desc = "Each coat fades over the selected time. Longer times use more memory. Zero stops fading and keeps only the newest 32,768 cells.",
+  desc = "Each coat fades over the selected time. Keep up to 65,536 cells while fading. Zero stops fading and trims paint to the newest 32,768 cells.",
   get = FadeMinutes,
   set = function(_, value)
     local now, oldDuration = GetTime(), FadeMinutes() * 60
     Expire(now, oldDuration)
-    if oldDuration > 0 then
-      local cell = oldest
-      while cell do
-        DropOldCoats(cell, now - oldDuration)
-        cell = cell.after
-      end
-    end
     H.settings().mapPaintFade = value
     Expire(now, value * 60)
     Refresh()

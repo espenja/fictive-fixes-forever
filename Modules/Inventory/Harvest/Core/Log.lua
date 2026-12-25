@@ -70,10 +70,14 @@ function H.DeleteSession(index)
   H.Insights.Start()
 end
 
-local function Add(target, entry, node)
-  if entry.id ~= 0 then target.count = target.count + entry.count end
+local function AddAction(target, entry, node)
   if node then target.nodes = target.nodes + 1 end
   if entry.firstAction or node then target.actions = (target.actions or 0) + 1 end
+end
+
+local function Add(target, entry, node)
+  if entry.id ~= 0 then target.count = target.count + entry.count end
+  AddAction(target, entry, node)
   if entry.price then target.value = target.value + entry.count * entry.price else target.missing = true end
 end
 
@@ -133,6 +137,29 @@ local function AddYield(run, mode, entry)
   else stats.missing = true end
 end
 
+local function GatherYield(run, entry)
+  if not run.both and run.herbs then
+    run.both = {count = run.herbs.count, value = run.herbs.value, missing = run.herbs.missing}
+  end
+  AddYield(run, "both", entry)
+  AddYield(run, H.Origin(entry), entry)
+end
+
+-- Item data confirmed a pickup already counted in All loot. Rebuild the
+-- filtered view in pickup order without sampling the player's new position.
+function H.PromoteGather(entry, run)
+  local log = M.log
+  AddAction(log, entry, entry.node)
+  AddAction(log.zones[entry.zone], entry, entry.node)
+  if run then
+    AddAction(run, entry)
+    GatherYield(run, entry)
+  end
+  views[log] = nil
+  H.Routes.TrackPickup(entry)
+  H.Routes.Discover(log, entry)
+end
+
 local function Track(entry)
   if entry.id == 0 then
     M.cash = M.cash + entry.price
@@ -185,13 +212,7 @@ function H.Record(entry, price)
   local run = runs and runs[#runs]
   if run and not run.done then
     Add(run, entry)
-    if entry.gathered then
-      if not run.both and run.herbs then
-        run.both = {count = run.herbs.count, value = run.herbs.value, missing = run.herbs.missing}
-      end
-      AddYield(run, "both", entry)
-      AddYield(run, H.Origin(entry), entry)
-    end
+    if entry.gathered then GatherYield(run, entry) end
   end
   if not H.Includes(entry, M.log) then return end
   local visible = M.session.pickups[#M.session.pickups]

@@ -23,6 +23,7 @@ end
 
 local function Logout()
   H.ClearGather()
+  H.Routes.ResetDiscoveryIndex()
   H.Insights.Stop()
   H.StopRoute()
   H.SaveLog()
@@ -42,7 +43,7 @@ local function WatchScans(self)
 end
 
 function Module:ReceiveEvent()
-  self:Refresh()
+  self:QueuePriceRefresh()
 end
 
 local function RegisterEvents(self)
@@ -63,8 +64,8 @@ local function RegisterEvents(self)
   self:RegisterEvent("CHAT_MSG_MONEY", "OnMoney")
   self:RegisterEvent("GET_ITEM_INFO_RECEIVED", "OnItemInfo")
   self:RegisterEvent("QUEST_TURNED_IN", "OnQuest")
-  self:RegisterEvent("BAG_UPDATE_DELAYED", "Refresh")
-  self:RegisterEvent("AUCTION_HOUSE_CLOSED", "Refresh")
+  self:RegisterEvent("BAG_UPDATE_DELAYED", "QueueBagRefresh")
+  self:RegisterEvent("AUCTION_HOUSE_CLOSED", "QueuePriceRefresh")
   self:RegisterEvent("ZONE_CHANGED_NEW_AREA", "OnWorld")
   self:RegisterEvent("ZONE_CHANGED", "CheckCity")
   self:RegisterEvent("ZONE_CHANGED_INDOORS", "CheckCity")
@@ -113,6 +114,8 @@ function Module:OnDisable()
   -- Stop sampling before releasing the active log. Disabling is not a reset.
   H.Storage.Stop()
   H.CloseSession()
+  self:CancelTrackerRefresh()
+  H.Routes.ResetDiscoveryIndex()
   H.StopGuide()
   H.Routes.ClosePreview()
   H.Routes.CloseCalibration()

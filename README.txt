@@ -42,9 +42,22 @@ It reads the last saved copy without running Lua or changing the file. The
 report groups serialized bytes across all characters and profiles. It does
 not print their names or item data. Changes since the last save are not shown.
 
+Runtime performance
+-------------------
+Use /fffperf on to start a fresh recording. Open /fffperf to copy the current
+report. Use /fffperf off to stop and show the results, or /fffperf reset to
+clear samples without changing the recording state. Recording starts off on
+each login or /reload. The report stores totals, not a history of your actions.
+
+Compare the same activity for the same time. Calls, total, average and peak
+show how often work ran and how long it took in milliseconds. Some operations
+include others, so don't add the times together. Counts show work such as bag
+scans, auction lookups and Alchemy row updates. These are not FPS readings.
+
 WhisperMessenger cleanup
 ------------------------
-Enabled by default. At each logout or /reload, the module permanently deletes
+Off by default. Use Preview cleanup to count affected conversations without
+deleting them. When enabled, at each logout or /reload the module permanently deletes
 WhisperMessenger conversations below the message minimum, including pinned and
 unread chats. Change "Minimum messages to keep a chat" under /fff >
 WhisperMessenger cleanup. The default is 5: chats with exactly 5 messages stay.
@@ -248,8 +261,9 @@ prices. Paused and offline time do not count toward the hourly rate.
 
 Right-click the crest and choose Tracking, or right-click the top-left
 shortcut. You can also use Options > Tracker and appearance. Left-click
-Show all or Show herbs to switch directly. One session records all personal
-loot, even when your view hides it. Switching never starts a session.
+Show all to see all loot. Click again to return to the last gathering view.
+One session records all personal loot, even when your view hides it.
+Switching never starts a session.
 
   Herbalism (default) shows your gathered herbs and their byproducts.
   Mining shows your mined ore, stone, gems and other vein yields.
@@ -452,14 +466,19 @@ Route families and discoveries
   source sessions on the master. Duplicate still makes an independent copy.
   Deleting the master permanently makes its linked copies independent.
 
-  A new mapped location can flag a route for review. Stop your session to see
+  A new mapped location can flag a route for review. Harvest checks saved
+  sites in the background, so a discovery notice may arrive after the pickup.
+  Stop your session to see
   new spots, revisits and affected routes. Choose Later to keep farming without
   changing any paths. Tools > Review rebuild previews just that route. Review
   linked updates uses the master's selected sessions for its linked copies.
   Review all zone sources expands the master and linked copies to all sources
   in the zone. Browse the proposed changes and preview their maps. Apply all
-  proposed updates commits the valid plans and skips unavailable ones. Closing
-  the review discards all drafts. Rebuilding a trail turns it into a loop.
+  proposed updates commits the valid plans and skips unavailable ones. If the
+  master cannot expand, its linked copies skip that expansion too. Unreadable
+  saved discoveries block rebuilds and exports instead of silently dropping
+  sites. Closing the review discards all drafts. Rebuilding a trail turns it
+  into a loop.
 
   Tools > Version history keeps the previous five versions per route within
   256 KiB. Preview before restoring. Restore saves the current plan first and
@@ -682,9 +701,9 @@ Gathering detection and coverage
   green. Each pass leaves one continuous coat. Paint gets darker only after
   the brush leaves an area and comes back. Standing still adds nothing.
   Paint fade sets how many minutes each coat takes to fade away. With a
-  timer, paint expires by age, not by the amount of ground you cover.
-  Longer timers can use more memory. Setting Paint fade to zero stops
-  fading and immediately keeps only the newest 32,768 cells across all maps.
+  timer, paint expires by age and keeps up to 65,536 cells across all maps.
+  Setting Paint fade to zero stops fading and keeps the newest 32,768 cells.
+  Large brushes on small maps use larger cells to keep the full brush visible.
   Clear paint in current area clears your character's map, not the map you're
   browsing. Turning the mode off hides the paint and stops recording. Paint
   pauses in combat and needs working map coordinates. Paint does not survive
@@ -701,8 +720,9 @@ Gathering detection and coverage
 
   Use /fffharvest paintstats with the world map open to see stored cells,
   visible and allocated world paint textures, display resolution and whether
-  the budget reduced detail. Times show the last brush sample and world
-  paint update, not the game's total frame time. The last update includes
+  the budget reduced detail. Check cell allocations, evictions and peak brush
+  time while moving. Times cover paint work, not the game's total frame time.
+  The last world update includes
   its age, time spent planning and updating textures, and how many map
   sections Harvest rebuilt. Large updates run over several frames, aiming
   for 1.5 ms of work per frame. Check the frame count and peak time to see
@@ -851,13 +871,18 @@ Herb panel and Alchemy profits
 ------------------------------
 Use /fffherbs to track herbs or set craft targets under /fff > Herb panel.
 Switch to crafts to compare how many you can make with how many you want.
-The count ignores vials, but the cost includes them. Use Syndicator's realm
+The count is in crafts, not items. For example, one Shadow Oil craft sells
+two oils. The count ignores vials, but the cost includes them. Use Syndicator's realm
 counts to include materials stored on your other characters.
 
-Use /fffalchemy to compare recipes that require more than 250 Alchemy skill.
+Use /fffalchemy to compare Alchemy recipes at every skill level, even recipes
+unknown to your character. For recipes that make several items, the sale price
+is per item and net profit covers the full batch.
 Refresh reads Auctionator's saved prices. Each ingredient uses the cheaper
 available price from the auction house or a vendor. Herbs shows market prices
-and their source. Crafted outputs use auction quotes, never replacement costs.
+and their source. Click Market for highest prices first, then click again for
+lowest first. Herb and Source also sort both ways. Herbs and Crafts remember
+separate sort orders. Crafted outputs use auction quotes, never replacement costs.
 Net profit includes the 5% auction cut, but not listing deposits.
 If a price is missing, check the tooltip for the costs that are known.
 
@@ -1332,6 +1357,16 @@ Manual validation
     rankings > Shoulders (Alliance Luminous). Check Weapons, then compare
     the WoWTBC Pre-Raid and Realistic picks for Offhands.
 
+Runtime checks:
+Start /fffperf on and gather in a zone with a saved route. Compare the first
+pickup with later ones. Historical work should run in the background, not in
+the pickup handler. Aim for less than 1 ms per ordinary pickup or paint sample
+and 1–2 ms per storage slice. These are targets, not guaranteed frame times.
+Use /fffperf reset before changing the tracker theme. A theme change alone
+should not scan bags. Close Alchemy and check that hidden rows stop updating.
+Try one session, several sessions and a long history. Use /fffperf off when
+finished. Check for Lua errors after switching profiles and after /reload.
+
 Alchemy profits validation:
 Enable the module and Auctionator. Check that crafts show their sale price, cost,
 net profit, and compact material rows. Search for a craft and ingredient using a
@@ -1339,7 +1374,8 @@ partial name or a small spelling error. Click the craft-name header to switch
 between A-Z and Z-A. Click the net-profit header to switch between highest and
 lowest profit. Toggle Favorites on top and confirm favorite crafts move first.
 Switch to Herbs and back. Favorite a craft and herb, reload, and confirm both
-favorites and the checkbox setting persist. Move, resize, and scroll the window.
+favorites and the checkbox setting persist. Resize the window and check that
+both the mouse wheel and the scrollbar reach the last row in Crafts and Herbs.
 Switch between profiles with different window positions and sizes. Check both
 windows after copying or resetting a profile and after disabling and re-enabling.
 Hover a recipe near each screen edge and confirm its detailed tooltip appears

@@ -33,13 +33,21 @@ local function Rate(data)
   return H.Rate(data.value, data.seconds, data.missing) .. "/hr"
 end
 
+local function SessionDetail(s)
+  return date("%Y-%m-%d %H:%M", s.start) .. "  ·  " .. Summary(s)
+end
+
+local function ZoneDetail(z)
+  return Summary(z) .. "  ·  " .. Rate(z)
+end
+
 local function Breakdown(session, tab, sortBy)
   local list = {}
   if not session then return list end
   if tab == "Zones" then
     for name, z in pairs(session.zones) do
       list[#list + 1] = {left = name, right = H.Money(z.value, z.missing), value = z.value, count = z.count,
-        detail = Summary(z) .. "  ·  " .. Rate(z)}
+        detail = ZoneDetail(z)}
     end
   else
     local items = {}
@@ -110,7 +118,10 @@ local function Slice(j, session, offset)
     count = #j.report
     for i = offset + 1, math.min(count, offset + PAGE) do
       local row = j.report[i]
-      if row.run then H.RunDetail(row) end
+      if row.run then
+        if not row.run.done then row.stats = H.RunStats(row.run, M.mode) end
+        H.RunDetail(row)
+      end
       rows[#rows + 1] = row
     end
   elseif j.tab == "Sessions" then
@@ -120,7 +131,7 @@ local function Slice(j, session, offset)
       local s = H.Storage.Summary(log)
       local status = log == M.log and (M.paused and "Paused  ·  " or "Now  ·  ") or ""
       rows[#rows + 1] = {index = i, left = status .. H.FarmName(log), right = H.Money(s.value, s.missing),
-        detail = date("%Y-%m-%d %H:%M", s.start) .. "  ·  " .. Summary(s), rate = Rate(s)}
+        detail = SessionDetail(s), rate = Rate(s)}
     end
   else
     local list = j.tab == "Plan" and H.PlanRows() or Breakdown(session, j.tab, j.sortBy)
@@ -219,10 +230,20 @@ function H.DrawJournal()
   j.pages = math.max(1, math.ceil(count / PAGE))
   if j.page > j.pages then j.page = j.pages; H.DrawJournal(); return end
   j.pageLabel:SetText(j.page .. " / " .. j.pages)
+  j.liveButton, j.liveRun = nil, nil
+  local selectedLive = M.log and M.sessions[j.index] == M.log
+  j.liveZone = selectedLive and j.tab == "Zones" and M.zone or nil
   for i, button in ipairs(j.rows) do
     local row = rows[i]
     button:SetShown(row ~= nil)
     if row then
+      if sessions and M.log and M.sessions[row.index] == M.log then
+        j.liveButton = button
+      elseif j.liveZone and row.left == j.liveZone then
+        j.liveButton = button
+      elseif selectedLive and row.run and not row.run.done then
+        j.liveButton, j.liveRun = button, row
+      end
       button.index = row.index
       button:EnableMouse(row.index ~= nil)
       local selected = sessions and row.index == j.index
@@ -248,6 +269,45 @@ function H.DrawJournal()
   end
   j.empty:SetText(sessions and "No saved sessions yet." or emptyMessages[j.tab] or "No pickups yet.")
   j.empty:SetShown(count == 0)
+end
+
+-- The clock changes only one visible row. Sorting and pagination depend on pickups, not time.
+function H.TickJournal()
+  local j = M.journal
+  if not j or not j:IsShown() or not M.log or M.paused then return end
+  if j.liveZone and j.liveZone ~= M.zone then return H.DrawJournal() end
+  local button = j.liveButton
+  if not button then return end
+  H.SaveLog()
+  if j.liveZone then
+    button.detail:SetText(ZoneDetail(M.session.zones[j.liveZone]))
+  elseif j.liveRun then
+    H.RunDetail(j.liveRun)
+    button.detail:SetText(j.liveRun.detail)
+  else
+    button.detail:SetText(SessionDetail(M.session))
+    button.rate:SetText(Rate(M.session))
+  end
+end
+
+function H.UpdatePickupJournal(j)
+  local button = j.liveButton
+  if j.tab == "Sessions" then
+    if not button then return end
+    button.left:SetText("Now  ·  " .. H.FarmName(M.log))
+    button.right:SetText(H.Money(M.session.value, M.session.missing))
+    button.detail:SetText(SessionDetail(M.session))
+    button.rate:SetText(Rate(M.session))
+  elseif j.liveRun then
+    j.liveRun.stats = H.RunStats(j.liveRun.run, M.mode)
+    H.RunDetail(j.liveRun)
+    button.right:SetText(j.liveRun.right)
+    button.detail:SetText(j.liveRun.detail)
+  elseif j.tab == "Pickups" and j.all then
+    H.DrawJournal()
+  elseif M.sessions[j.index] == M.log and (j.tab == "Pickups" or j.tab == "Herbs" or j.tab == "Zones") then
+    H.DrawJournal()
+  end
 end
 
 local function Page(j, delta)

@@ -199,6 +199,9 @@ assert(#m.pendingHerbs==2 and not m.log)
 m:StartSession()
 assert(m.quantity==3 and m.session.nodes==1 and m.session.actions==1)
 for _,e in ipairs(m.log.pickups) do assert(not e.point and not e.location and not e.serverAt) end
+cast(2575,vein,{{ore,1}}); loot(ore); m:OnLootClosed()
+assert(m.session.nodes==1 and m.session.actions==2 and m.history[1].visit==m.history[3].visit,
+  'Accepting Start between strikes must not split a verified mining visit')
 m:Reset(); H.SetMode('herbs'); m:StartSession()
 local start=now
 cast(2575,vein,{{ore,2}}); loot(ore); loot(ore); m:OnLootClosed()
@@ -251,17 +254,81 @@ m:OnCast('UNIT_SPELLCAST_SUCCEEDED','player','closed',2575)
 assert(m.quantity==before+1, 'Keep early loot when the cast succeeds after the window closes')
 now=now+0.6; loot(ore)
 assert(m.quantity==before+1, 'Cast success must not restart the one-second window for late loot')
+do
+  local schedule, cancel, expire = m.ScheduleTimer, m.CancelTimer
+  function m:ScheduleTimer(fn, delay, a) expire=function() fn(a) end; return expire end
+  function m:CancelTimer(timer) if timer==expire then expire=nil end end
+  local function early()
+    m:OnCast('UNIT_SPELLCAST_START','player','blind',2575)
+    window(nil,{{ore,3}}); loot(ore); m:OnLootClosed(); m:OnLootClosed()
+  end
+  local total, gathered = m.log.count, m.quantity
+  early(); loot(ore); window(nil,{{ore,3}}); loot(ore)
+  m:OnCast('UNIT_SPELLCAST_SUCCEEDED','player','blind',2575)
+  assert(m.quantity==gathered+1 and m.log.count==total+3 and not expire,
+    'Only stacks matched before a source-less window closes can count as gathering')
+  early(); m:OnCast('UNIT_SPELLCAST_FAILED','player','blind',2575)
+  early(); now=now+1.1; expire()
+  m:OnCast('UNIT_SPELLCAST_SUCCEEDED','player','blind',2575)
+  assert(m.quantity==gathered+1 and m.log.count==total+5, 'Failed and expired casts keep only ordinary loot')
+  m.ScheduleTimer, m.CancelTimer = schedule, cancel
+end
 before=m.quantity
 m:OnCast('UNIT_SPELLCAST_START','player','early',2575)
 window(vein,{{ore,1},{unknown,2}}); loot(ore)
 assert(m.quantity==before)
 m:OnCast('UNIT_SPELLCAST_SUCCEEDED','player','early',2575); loot(unknown,2); m:OnLootClosed()
-assert(m.quantity==before+3 and requested==unknown and m.missing)
+assert(m.quantity==before+1 and requested==unknown and not m.log.pickups[#m.log.pickups].gathered)
+local total, actions = m.log.count, m.log.actions
 loaded=true; m:OnItemInfo(nil,unknown,true)
 assert(catalog.Matches(unknown,'mining') and not m.missing and not m.history[1].price)
+assert(m.quantity==before+3 and m.log.count==total and m.log.actions==actions and m.history[1].action==m.history[2].action,
+  'Learning a second item from a known action must not duplicate loot or actions')
 local log=m.log
 options.forgetResources.func()
 assert(not catalog.Matches(unknown,'mining') and m.log==log and H.View(log,'mining').count==before+3)
+do
+  local instant = C_Item.GetItemInfoInstant
+  local nodes = m.log.nodes
+  loaded=false
+  cast(2575,other,{{unknown,1}}); loot(unknown); m:OnLootClosed()
+  H.SetMode('all'); assert(m.quantity==total+1 and not m.history[1].gathered)
+  H.SetMode('mining')
+  C_Item.GetItemInfoInstant=function(id) if id==unknown then return id,nil,nil,nil,1,4,0 end return instant(id) end
+  loaded=true; m:OnItemInfo(nil,unknown,true)
+  assert(m.log.nodes==nodes and m.log.actions==actions and m.quantity==before+3 and m.log.count==total+1,
+    'An uncached piece of gear stays ordinary loot')
+  C_Item.GetItemInfoInstant=instant
+  loaded=false
+  cast(2575,other,{{unknown,1}}); loot(unknown); m:OnLootClosed()
+  m:OnItemInfo(nil,unknown,false); loaded=true; m:OnItemInfo(nil,unknown,true)
+  assert(m.quantity==before+3 and m.log.count==total+2 and not catalog.Matches(unknown,'mining'))
+  loaded=false
+  H.GatherMoved()
+  cast(2575,other,{{unknown,2}}); loot(unknown); loot(unknown); m:OnLootClosed()
+  m:OnItemInfo(nil,unknown,true)
+  assert(m.quantity==before+3, 'A cache event without class data cannot confirm a material')
+  local first = m.log.pickups[#m.log.pickups-1]
+  local at, elapsed, zone = first.at, first.elapsed, first.zone
+  cast(2575,vein,{{ore,1}}); loot(ore); m:OnLootClosed()
+  loaded=true; m:OnItemInfo(nil,unknown,true); m:OnItemInfo(nil,unknown,true)
+  assert(first.at==at and first.elapsed==elapsed and first.zone==zone and m.history[3]==first and m.history[1].id==ore)
+  assert(m.history[2].action==first.action and m.history[1].action~=first.action and m.log.actions==actions+2
+    and m.log.nodes==nodes+2 and m.log.count==total+5 and m.quantity==before+6,
+    'Delayed stacks keep their original action and pickup order even after another cast')
+  options.forgetResources.func()
+  loaded=false
+  cast(2575,other,{{unknown,1}}); loot(unknown); m:OnLootClosed()
+  m:Reset(); m:StartSession(); loaded=true; m:OnItemInfo(nil,unknown,true)
+  assert(m.quantity==0 and m.log.count==0 and not log.pickups[#log.pickups].gathered and not catalog.Matches(unknown,'mining'))
+  m:Reset(); loaded=false
+  cast(2575,vein,{{unknown,1}}); loot(unknown); m:OnLootClosed()
+  assert(not m.pendingHerbs, 'Do not offer Start before learning the material')
+  loaded=true; m:OnItemInfo(nil,unknown,true)
+  assert(m.pendingHerbs and #m.pendingHerbs==1 and m.pendingHerbs[1].id==unknown)
+  m:StartSession(); assert(m.quantity==1 and m.log.nodes==1 and not m.history[1].point)
+  options.forgetResources.func()
+end
 local old = {pickups={{id=crystal,count=1,zone='Field'},{id=herb,count=2,zone='Field',gathered=true,node=true}},
   zones={Field={seconds=90}},seconds=90,allLoot=true,filtered=true}
 assert(H.View(old,'mining').count==0 and H.View(old,'both').count==2)
@@ -295,6 +362,7 @@ do
   assert(panel.rows[2].name.text=='Icecap' and panel.rows[2].amount.text=='6' and panel.rows[2].value.text=='61s 32c'
     and not panel.rows[3].shown, 'Keep separate totals for different items')
   prices[firebloom] = 500
+  m:Refresh()
   quick.summaryByValue.scripts.OnClick()
   assert(panel.rows[1].name.text=='Icecap' and panel.rows[2].name.text=='Firebloom', 'Sort by total value, not by name')
   prices[firebloom] = 1000

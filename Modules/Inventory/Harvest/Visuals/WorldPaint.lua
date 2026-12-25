@@ -21,15 +21,19 @@ function P.AddToChunk(area, cell)
   cell.chunk = chunk
 end
 
-function P.WorldStep(overlay)
+function P.WorldStep(overlay, area)
   local detail = H.settings().mapPaintDetail
-  if detail == "performance" then return 4 end
-  if detail == "normal" then return 2 end
-  if detail == "detailed" then return 1 end
-  local scale = overlay.canvas:GetEffectiveScale() / WorldMapFrame:GetEffectiveScale()
-  local span = math.max(overlay.width, overlay.height) * scale
-  if scale >= 1.6 or span >= 1200 then return 1 end
-  return span < 400 and 4 or 2
+  local target = 256
+  if detail == "performance" then target = 128
+  elseif detail == "detailed" then return 1
+  elseif detail ~= "normal" then
+    local scale = overlay.canvas:GetEffectiveScale() / WorldMapFrame:GetEffectiveScale()
+    local span = math.max(overlay.width, overlay.height) * scale
+    if scale >= 1.6 or span >= 1200 then return 1 end
+    if span < 400 then target = 128 end
+  end
+  local resolution = math.max(area.columns, area.lines)
+  return resolution > target * 2 and 4 or resolution > target and 2 or 1
 end
 
 -- Scratch space is shared by all chunks. Each run stores its four edges and
@@ -80,7 +84,7 @@ local function Build(pool, area, chunk, paint, step, now, coarsen)
             local cell = row[column]
             if cell then
               local slot = math.floor((column - left - 1) / step)
-              local value = duration == 0 and strengths[#cell] or P.FadedOpacity(cell, strengths[1], now, duration)
+              local value = duration == 0 and (strengths[P.LiveCoats(cell)] or 0) or P.FadedOpacity(cell, strengths[1], now, duration)
               if value > (peaks[slot] or 0) then peaks[slot] = value end
             end
           end

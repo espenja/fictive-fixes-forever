@@ -2,6 +2,15 @@ local H, R, options, overlay, timers, move, setCombat, getMini, setView, panel =
 local toggle, radius, color, fade, clear = options.mapPaint, options.herbRangeRadius,
   options.mapPaintColor, options.mapPaintFade, options.clearMapPaint
 local showMini, opacity = options.showMinimapPaint, options.minimapPaintOpacity
+do
+  local enabled, db, letters = H.module.IsEnabled, R.db, options.showRouteSiteLetters
+  local saved = H.settings().showMinimapSiteLetters
+  function H.module:IsEnabled() return false end
+  R.db = nil
+  letters.set(nil, true)
+  assert(letters.get(), 'Save the site letter setting without loading routes when Harvest is disabled')
+  H.settings().showMinimapSiteLetters, H.module.IsEnabled, R.db = saved, enabled, db
+end
 assert(showMini.get() and opacity.get() == 12)
 showMini.set(nil, false)
 local mapFrame = WorldMapFrame
@@ -139,7 +148,12 @@ near(strength(0.13, 0.25), shade(0.12), 'Keep the first coat at half strength be
 move(30.1, 0.87, 0.75, 18)
 assert(strength(0.13, 0.25) == 0 and strength(0.87, 0.75) > 0, 'Expire only the oldest stroke after its full minute')
 fade.set(nil, 0)
-assert(strength(0.13, 0.75) == 0 and strength(0.87, 0.75) > 0, 'Turning fade off restores the untimed storage limit')
+assert(strength(0.13, 0.25) == 0, 'Disabling fade cannot revive expired cells pending cleanup')
+mapFrame:Hide()
+for i = 1, 64 do move(0.1, 0.87, 0.75, 18) end
+mapFrame:Show()
+move(0.2, 0.87, 0.75, 18)
+assert(strength(0.13, 0.75) == 0 and strength(0.87, 0.75) > 0, 'Trim to the untimed limit even while standing still')
 clear.func()
 assert(not overlay.shown)
 toggle.set(nil, 'off')

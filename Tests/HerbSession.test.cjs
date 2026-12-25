@@ -106,6 +106,7 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   function methods:Hide() self:SetShown(false) end
   function methods:IsShown() return self.shown end
   local m={RegisterEvent=noop,UnregisterAllEvents=noop,ScheduleRepeatingTimer=function() return 1 end,CancelTimer=noop}
+  function m:ScheduleTimer(fn) return fn end
   local herbPanel={}
   local addon={db={char={},profile={herbPanel={lists={}}},RegisterCallback=noop,UnregisterCallback=noop},
     NewModule=function(_,name) return name=='HerbPanel' and herbPanel or m end,
@@ -473,6 +474,13 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   assert(m.value==1270000 and m.quantity==5 and #m.sessions==before+1)
   assert(panel.mode.text=='Show herbs')
   m:Reset()
+  for _,mode in ipairs({'mining','both'}) do
+    options.mode.set(nil,mode)
+    panel.mode.scripts.OnClick(panel.mode)
+    assert(options.mode.get()=='all')
+    panel.mode.scripts.OnClick(panel.mode)
+    assert(options.mode.get()==mode, 'All loot must return to the previous gathering view')
+  end
   options.mode.set(nil,'herbs')
   options.mode.set(nil,'all')
   assert(not m.started and m.value==0 and m.cash==0 and #m.history==0)

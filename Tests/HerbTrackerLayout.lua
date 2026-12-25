@@ -1,6 +1,15 @@
 local panel, options = ...
 local quick=panel.quickSettings
 local height=panel.height
+local slots,free=C_Container.GetContainerNumSlots,C_Container.GetContainerNumFreeSlots
+local reads=0
+local function Count(fn)
+  return function(...)
+    reads=reads+1
+    return fn(...)
+  end
+end
+C_Container.GetContainerNumSlots,C_Container.GetContainerNumFreeSlots=Count(slots),Count(free)
 quick.encounters.scripts.OnClick()
 assert(not panel.encounters.shown and panel.height==height-19 and panel.recent.shown)
 quick.stats.scripts.OnClick()
@@ -25,3 +34,7 @@ assert(picker.shown and panel.crestKey=='frost' and picker.choices.ember.text==o
 picker.choices[previous].scripts.OnClick()
 picker.back.scripts.OnClick()
 assert(not picker.shown and quick.title.text=='Quick settings' and quick.theme.text=='Theme: '..options.theme.values[previous])
+quick.summary.scripts.OnClick(); quick.summary.scripts.OnClick()
+panel.compact.scripts.OnClick(); panel.compact.scripts.OnClick()
+C_Container.GetContainerNumSlots,C_Container.GetContainerNumFreeSlots=slots,free
+assert(reads==0,'Changing layout, goals, or appearance must not scan bags or recount free slots')

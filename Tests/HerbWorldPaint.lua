@@ -125,6 +125,47 @@ assert(overlay.scripts.OnUpdate, 'Resume with fresh map geometry')
 options.clearMapPaint.func()
 assert(not overlay.scripts.OnUpdate and not overlay.shown and report():find('0 visible', 1, true))
 profile(0)
+do
+  local yards = H.MapYards
+  function H.MapYards() return 1000, 667 end
+  local function stats()
+    local msg = report()
+    local cells, allocated, evicted = msg:match('(%d+) stored cells, (%d+) allocated cells total, (%d+) evictions')
+    assert(cells and msg:find('Worst sample:', 1, true), msg)
+    return tonumber(cells), tonumber(allocated), tonumber(evicted)
+  end
+  radius.set(nil, 300)
+  detail.set(nil, 'normal')
+  local before, _, dropped = stats()
+  move(0.2, 0.5, 0.5, 17)
+  local initial = stats()
+  assert(initial - before < 16384 and at(0.5, 0.08) and at(0.5, 0.92) and at(0.21, 0.5) and at(0.79, 0.5),
+    'Fit the whole 300-yard brush on a small map without trimming its edges')
+  move(0.2, 0.505, 0.5, 17)
+  local cells, _, evicted = stats()
+  assert(evicted == dropped and cells - initial < 256 and math.abs(at(0.5, 0.5).opacity - alpha) < 0.001,
+    'A small step adds only the exposed edge, not another full disk')
+  checkBudget()
+  frame:Hide()
+  for _, minutes in ipairs({0, 120}) do
+    options.mapPaintFade.set(nil, minutes)
+    local last = minutes == 0 and 29 or 39
+    for map = last - (minutes == 0 and 4 or 8), last - 1 do P.Sample(0.5, 0.5, map) end
+    local full, allocated, previous = stats()
+    P.Sample(0.5, 0.5, last)
+    local nextCount, total, removed = stats()
+    assert(full == (minutes == 0 and 32768 or 65536) and nextCount == full and removed > previous,
+      'Bound cell storage across maps with or without fading')
+    assert(total == allocated, 'Reuse evicted cells instead of allocating a fresh brush at capacity')
+  end
+  move(7201, 0.5, 0.5, 39)
+  assert(stats() > 60000, 'A long pause must not free an entire timed history in one sample')
+  options.mapPaintFade.set(nil, 0)
+  for i = 1, 128 do P.Sample(0.5, 0.5, 39) end
+  assert(stats() == 0, 'Reclaim the expired history in batches without repainting while stationary')
+  H.MapYards = yards
+  frame:Show()
+end
 options.mapPaint.set(nil, oldMode)
 options.showMinimapPaint.set(nil, true)
 radius.set(nil, oldRadius)

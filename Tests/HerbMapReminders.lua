@@ -213,7 +213,15 @@ assert(guide.mouseEnabled and guide.x == 93 and guide.y == -170, 'Unlock in the 
 drag(guide, -30, -140, true)
 move(0.1, 0.5, 0.4, 17)
 assert(H.settings().guidePosition[3] == -30 and guide.shown, 'Keep the last position after an interrupted drag')
-H.settings().guidePosition = nil
+guide.scripts.OnDragStart(guide)
+H.settings().guidePosition = {'TOP', 'TOP', 21, -90}
+H.settings().lockGuide = true
+H.module:ProfileChanged()
+assert(not guide.moving and not guide.mouseEnabled and guide.x == 21 and guide.y == -90,
+  'Changing profiles during a drag must use the new position and lock')
+H.settings().guidePosition, H.settings().lockGuide = nil, false
+H.module:ProfileChanged()
+assert(guide.mouseEnabled and guide.x == 0 and guide.y == 140, 'Restore the default position and unlock the reused arrow')
 local function heading()
   near(guide.arrow.rotation, guide.gem.rotation, 'The gem and rim must stay aligned')
   return guide.arrow.rotation

@@ -24,7 +24,7 @@ local function UpdateStats(panel, seconds)
   panel.nodes:SetText((seconds >= 1 and ("%.1f"):format(count * 3600 / seconds) or "—") .. unit)
 end
 
-function Module:Tick()
+local function UpdateClock(self)
   local seconds = self:Seconds()
   local clock = self.paused and "Paused" or self.log and H.Clock(seconds) or "Stopped"
   if self.log and self.log.autoPause then clock = "Paused: " .. self.log.autoPause end
@@ -37,11 +37,14 @@ function Module:Tick()
   if self.panel.isCompact then self.panel.nodes:SetText(clock) end
   H.TickGoal(seconds)
   H.UpdateGuide(self.panel, seconds)
-  local journal = self.journal
-  if journal and journal:IsShown() and (journal.tab == "Sessions" or journal.tab == "Zones" or journal.tab == "Runs") then
-    H.DrawJournal()
-  end
 end
+
+function Module:Tick()
+  UpdateClock(self)
+  H.TickJournal()
+end
+
+local shortcuts = {herbs = "Show herbs", mining = "Show mining", both = "Show both"}
 
 local bagLabels = {herbs = "Herbs in bags", mining = "Minerals in bags", both = "Materials in bags", all = "Gold received"}
 
@@ -89,13 +92,17 @@ local function ListRows(self, panel, compact, summary, byValue)
   local session = summary and self.session or nil
   if panel.summarySession ~= session or panel.summarySort ~= byValue then
     panel.summarySession, panel.summarySort = session, byValue
-    panel.summaryOffset = 0
+    panel.summaryOffset, panel.summaryDirty = 0, true
   end
   if compact or not summary then
     panel:EnableMouseWheel(false)
     return self.history, 0, compact and 0 or #self.history
   end
-  local entries = Summarize(self, panel, byValue)
+  local entries = panel.summaryRows
+  if panel.summaryDirty then
+    entries = Summarize(self, panel, byValue)
+    panel.summaryDirty = nil
+  end
   local maxOffset = math.max(0, #entries - #panel.rows)
   panel.summaryOffset = math.min(panel.summaryOffset, maxOffset)
   panel:EnableMouseWheel(maxOffset > 0)
@@ -155,7 +162,7 @@ local function UpdateControls(self, panel, unit)
   panel.total:SetShown(not compact)
   panel.clock:SetShown(not compact)
   panel.title:SetText(mode == "both" and "Herbs + Mining" or H.modeNames[mode])
-  panel.mode:SetText(all and "Show herbs" or "Show all")
+  panel.mode:SetText(all and shortcuts[SettingsForProfile().lastGatherMode or "herbs"] or "Show all")
   panel.bagLabel:SetText(compact and "Session value" or bagLabels[mode])
   panel.items:SetText(mode == "herbs" and "Herbs" or "Items")
   panel.session:SetText(not self.log and "Start" or self.paused and "Finish" or "Stop")
@@ -176,7 +183,7 @@ end
 
 local function UpdateValues(self, panel, unit, grey)
   local all, compact = self.allLoot, panel.isCompact
-  local bags, unknown, free = H.RefreshValues(self, compact)
+  local bags, unknown, free = self.bagValue, self.bagMissing, self.freeSlots
   local space = free == 0 and "Bags full" or (free .. " free")
   if free <= 3 then
     if grey then space = free > 0 and ("Low: " .. free .. " free") or space
@@ -235,10 +242,11 @@ function H.RefreshTrackerLayout()
   UpdateEncounters(Module)
 end
 
-function Module:Refresh()
+function Module:RedrawTracker(reason)
   local panel = self.panel
   if not panel:IsShown() then return end
   local settings, theme = SettingsForProfile(), H.Theme()
+  local themeChanged = panel.theme ~= theme
   local compact, summary = settings.compact or false, settings.summary == true
   panel.isCompact = compact
   ApplyAppearance(panel, theme, settings.theme)
@@ -246,16 +254,63 @@ function Module:Refresh()
   local unit = self.allLoot and "items" or self.mode == "herbs" and "herbs" or "materials"
   UpdateControls(self, panel, unit)
   UpdateValues(self, panel, unit, theme.greyscale)
-  local extra = H.RefreshGoal()
+  local extra = H.RefreshGoal(reason == nil)
   if compact then panel.goal:Hide(); extra = 0 end
+  if reason and reason ~= "plan" then panel.summaryDirty = true end
   local entries, offset, count = ListRows(self, panel, compact, summary, settings.summaryByValue == true)
   panel.visibleRows = count
   Layout(panel, settings, count, extra)
   DrawRows(panel, entries, offset, count, summary)
 
-  self:Tick()
+  UpdateClock(self)
   if self.paused then H.StopClock() end
   if self.started and not self.paused and not self.timer then self.timer = self:ScheduleRepeatingTimer("Tick", 1) end
   local j = self.journal
-  if j and j.tab ~= "Sessions" and j.tab ~= "Zones" and j.tab ~= "Runs" then H.DrawJournal() end
+  if not j or not j:IsShown() then return end
+  if themeChanged or reason == "full" or (reason and j.tab == "Plan") then
+    H.DrawJournal()
+  elseif reason == "pickup" then
+    H.UpdatePickupJournal(j)
+  end
+end
+
+local function RefreshData(self, reason)
+  if not self.panel:IsShown() then return end
+  local perf = addonTable.Perf
+  local start = perf and perf:Start()
+  H.RefreshValues(self, SettingsForProfile().compact, reason == "prices")
+  self:RedrawTracker(reason)
+  if perf then perf:Finish("Harvest tracker refreshes", start) end
+end
+
+local function FlushRefresh()
+  local reason = Module.refreshReason
+  Module.refreshTimer, Module.refreshReason = nil, nil
+  RefreshData(Module, reason)
+end
+
+local function QueueRefresh(self, reason)
+  if not self.panel:IsShown() then return end
+  -- An inventory refresh includes quotes, even if the price notification came first.
+  if self.refreshReason ~= "bags" then self.refreshReason = reason end
+  if not self.refreshTimer then self.refreshTimer = self:ScheduleTimer(FlushRefresh, 0.1) end
+end
+
+function Module:QueueBagRefresh()
+  QueueRefresh(self, "bags")
+end
+
+function Module:QueuePriceRefresh()
+  QueueRefresh(self, "prices")
+end
+
+function Module:CancelTrackerRefresh()
+  if not self.refreshTimer then return end
+  self:CancelTimer(self.refreshTimer)
+  self.refreshTimer, self.refreshReason = nil, nil
+end
+
+function Module:Refresh()
+  self:CancelTrackerRefresh()
+  RefreshData(self, "full")
 end

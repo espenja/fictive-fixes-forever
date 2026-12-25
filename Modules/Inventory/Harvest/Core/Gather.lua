@@ -18,7 +18,7 @@ function H.GatherSpell(id)
   if name == M.mining then return "mining" end
 end
 
-local action, previous, serial
+local action, previous, serial, movedAt
 local lastMiss, rejected
 
 local function Miss(entry, reason)
@@ -40,18 +40,20 @@ end
 
 local function FinishEarly(a, success)
   if not a or not a.early then return end
+  if a.timer then M:CancelTimer(a.timer); a.timer = nil end
   for _, row in ipairs(a.early) do H.ReceiveLoot(row.entry, row.link, success and a or nil) end
   a.early = nil
 end
 
 function H.ClearGather()
   FinishEarly(action, false)
+  wipe(pending)
   action, previous = nil, nil
 end
 
 function H.InitGather()
   H.ClearGather()
-  serial = 0
+  serial, movedAt = 0, 0
   if M.log then
     local entries = M.log.pickups
     for i = #entries, 1, -1 do
@@ -79,6 +81,11 @@ function M:OnCast(event, unit, cast, spell)
     if not action or action.success or action.cast ~= cast or action.profession ~= profession then
       FinishEarly(action, false)
       action = {profession = profession, cast = cast}
+    end
+    if action.closed and not action.guid then
+      FinishEarly(action, GetTime() <= action.expires)
+      action = nil
+      return
     end
     action.success = true
     -- Auto-loot can close before the cast succeeds. Keep the window's deadline.
@@ -139,7 +146,7 @@ end
 
 function M:OnLootOpened(event)
   H.Activity()
-  if not action then return end
+  if not action or (action.closed and not action.guid) then return end
   if action.ready and (event == "LOOT_OPENED" or event == "LOOT_READY") then
     if event == "LOOT_OPENED" then action.ready = nil end
     -- A second snapshot may fill in missing links. Never reset consumed slots.
@@ -167,12 +174,21 @@ function M:OnLootOpened(event)
   action.ready, action.open, action.expires = event == "LOOT_READY", true, GetTime() + 30
 end
 
+local function ExpireEarly(a)
+  if action ~= a then return end
+  a.timer = nil
+  FinishEarly(a, false)
+  action = nil
+end
+
 function M:OnLootClosed()
   -- Forever can close the same window twice before auto-loot chat arrives.
   -- Only the first close starts the grace period for the object's loot chat.
   if not action or action.closed then return end
-  if action.open and action.guid and (next(action.slots) or action.unlinked > 0 or action.pair) then
+  if action.open and (action.early or (action.guid and (next(action.slots) or action.unlinked > 0 or action.pair))) then
     action.open, action.closed, action.ready, action.expires = nil, true, nil, GetTime() + 1
+    -- Without a source, only the already matched stacks can await cast success.
+    if not action.guid then action.timer = self:ScheduleTimer(ExpireEarly, 1, action) end
   else
     rejected = not action.guid and "closed without an object source" or "all slots consumed"
     FinishEarly(action, false)
@@ -184,7 +200,7 @@ function H.LootAction(entry, link)
   local a = action
   if not a then return Miss(entry, rejected or "no matching cast") end
   if GetTime() > a.expires then return Miss(entry, "loot expired") end
-  if not (a.open or a.closed) then return Miss(entry, "no loot window") end
+  if not (a.open or (a.closed and a.guid)) then return Miss(entry, "no loot window") end
   if a.slots then
     local remaining = a.slots[entry.id]
     local paired = a.pair and a.pair[entry.id]
@@ -222,27 +238,40 @@ function H.LootAction(entry, link)
   return a
 end
 
-function H.RetryResource(id)
-  local profession = pending[id]
-  if profession and Resources.Learn(id, profession) ~= nil then pending[id] = nil; return true end
-end
-
 function H.GatherMoved()
-  previous = nil
+  previous, movedAt = nil, serial
   H.Activity()
 end
 
 local function SameVein(a, now, x, y, map)
   if not previous or a.profession ~= "mining" or previous.profession ~= "mining" or now - previous.at > 20 then return false end
-  if previous.map ~= map then return false end
   if a.guid and previous.guid then return a.guid == previous.guid end
-  if not x or not previous.x then return false end
+  if previous.map ~= map or not x or not previous.x then return false end
   local width, height = H.MapYards(map)
   if not width then return x == previous.x and y == previous.y end
   return ((x - previous.x) * width)^2 + ((y - previous.y) * height)^2 <= 1
 end
 
-function H.TagGather(entry, a)
+-- Capture the visit at loot time, not when the item cache responds.
+local function Capture(a)
+  if a.order then return end
+  serial = serial + 1
+  a.order, a.at = serial, GetTime()
+  if M.log and a.profession == "mining" then a.x, a.y, a.map = H.PlayerPosition() end
+  if SameVein(a, a.at, a.x, a.y, a.map) then a.visit = previous.visit end
+end
+
+local function Tag(entry, a)
+  if not a.serial then
+    Capture(a)
+    a.serial, entry.firstAction = a.order, true
+    if not a.visit then a.visit, entry.node = a.serial, true end
+    if a.serial > movedAt and (not previous or a.serial > previous.serial) then previous = a end
+  end
+  entry.gathered, entry.profession, entry.action, entry.visit = true, a.profession, a.serial, a.visit
+end
+
+function H.TagGather(entry, a, link)
   local id, profession = entry.id, a.profession
   if not M.log and not M.pendingHerbs and not H.CanOfferStart(profession) then return end
   local known = Resources.Kind(id, profession)
@@ -251,20 +280,45 @@ function H.TagGather(entry, a)
     local learned = Resources.Learn(id, profession)
     if learned == false then return end
     if learned == nil then
-      pending[id] = profession
-      C_Item.RequestLoadItemDataByID(id)
+      Capture(a)
+      local runs = M.log and M.log.runs
+      local run = runs and runs[#runs]
+      if not M.log then entry.at = time() end
+      local rows = pending[id] or {}
+      pending[id] = rows
+      rows[#rows + 1] = {entry = entry, action = a, link = link, log = M.log, run = run and not run.done and run}
+      if #rows == 1 then C_Item.RequestLoadItemDataByID(id) end
+      return true
     end
   end
-  if not a.serial then
-    local now = GetTime()
-    local x, y, map
-    if M.log and profession == "mining" then x, y, map = H.PlayerPosition() end
-    serial = serial + 1
-    a.serial, entry.firstAction = serial, true
-    if SameVein(a, now, x, y, map) then a.visit = previous.visit
-    else a.visit, entry.node = serial, true end
-    a.at, a.x, a.y, a.map = now, x, y, map
-    previous = a
+  Tag(entry, a)
+end
+
+function H.RetryResource(id, success)
+  local rows = pending[id]
+  if not rows then return end
+  pending[id] = nil
+  if not success then return end
+  local changed
+  for _, row in ipairs(rows) do
+    local entry, a = row.entry, row.action
+    local learned = Resources.Learn(id, a.profession)
+    if learned == nil then
+      local waiting = pending[id] or {}
+      pending[id] = waiting
+      waiting[#waiting + 1] = row
+    elseif learned and (M.log or M.pendingHerbs or H.CanOfferStart(a.profession)) then
+      Tag(entry, a)
+      if row.log then
+        -- All loot already owns this pickup. Keep its timestamp, zone and route point.
+        entry.icon = select(5, C_Item.GetItemInfoInstant(id))
+        H.PromoteGather(entry, row.run)
+        changed = true
+      else
+        H.ReceiveLoot(entry, row.link)
+      end
+    end
   end
-  entry.gathered, entry.profession, entry.action, entry.visit = true, profession, a.serial, a.visit
+  if changed then H.Filter() end
+  return true
 end

@@ -30,7 +30,7 @@ local function SetTarget(log, paceOnly)
   end
   R.RefreshMaps()
   if M.playback and M.playback.log then UpdateButtons(M.playback) end
-  M:Refresh()
+  M:RedrawTracker()
 end
 
 function H.CreateGuideButtons(w)

@@ -35,5 +35,16 @@ end
 check()
 slots[0][1],slots[5][1]=slots[5][1],slots[0][1]
 check()
+-- A market notification must preserve the pending quantity until item data arrives.
+local info,request=C_Item.GetItemInfo,C_Item.RequestLoadItemDataByID
+C_Item.GetItemInfo=function(id) if id~=13468 then return info(id) end end
+C_Item.RequestLoadItemDataByID=function() end
+for i=1,2 do
+  local value,unknown=H.RefreshValues(tracker,false,true)
+  assert(unknown and value==4410616-6*prices[13468] and tracker.bagCounts[13468]==-6)
+end
+C_Item.GetItemInfo,C_Item.RequestLoadItemDataByID=info,request
+local value,unknown=H.RefreshValues(tracker,false,true)
+assert(value==4410616 and not unknown and tracker.bagCounts[13468]==6)
 C_Container,Auctionator=original,quotes
 NUM_BAG_SLOTS,NUM_TOTAL_EQUIPPED_BAG_SLOTS=bags,total

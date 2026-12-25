@@ -325,7 +325,7 @@ end
 
 local function Refresh()
   H.UI.RefreshRecap()
-  if M.panel then M:Refresh() end
+  if M.panel then M:RedrawTracker() end
 end
 
 local options = {

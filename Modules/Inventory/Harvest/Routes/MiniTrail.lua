@@ -275,7 +275,7 @@ options.showRouteSiteLetters = {
   get = R.ShowSiteLetters,
   set = function(_, value)
     H.settings().showMinimapSiteLetters = value
-    R.RefreshMaps()
+    if H.module:IsEnabled() then R.RefreshMaps() end
   end,
 }
 options.showHerbFacing = {

@@ -86,6 +86,8 @@ local function PriceBagResources(module, counts, prices, mode)
   module.bagStamp = date("%H:%M:%S")
   local value, incomplete = 0, false
   for id, count in pairs(counts) do
+    -- A price event can revisit a pending stack without a new bag scan.
+    if count < 0 then count = -count; counts[id] = count end
     local matches = TradeableResource(id, mode)
     if matches == nil then
       -- A negative count preserves the pending quantity for the breakdown until item data arrives.
@@ -164,7 +166,18 @@ function H.SessionValue(module, prices)
   return value, missing
 end
 
-function H.RefreshValues(module, compact)
+-- Pickups already have a quote. Keep the displayed price until the next market refresh.
+function H.AddPickupValue(module, entry)
+  local price = entry.price
+  if entry.id ~= 0 then
+    local key = entry.variant or entry.id
+    if module.prices[key] == nil then module.prices[key] = price or false end
+    price = module.prices[key]
+  end
+  if price then module.value = module.value + entry.count * price else module.missing = true end
+end
+
+function H.RefreshValues(module, compact, pricesOnly)
   local prices = module.prices or {}
   wipe(prices)
   module.prices = prices
@@ -172,26 +185,33 @@ function H.RefreshValues(module, compact)
   local all = mode == "all"
   local bags, unknown = 0, false
   local counts = module.bagCounts
-  if counts then wipe(counts) end
-  if module.bagBinding then wipe(module.bagBinding) end
   local debugFrame = module.panel.valueDebug
   if debugFrame and not debugFrame:IsShown() then debugFrame = nil end
   local showBags = debugFrame or (not all and not compact)
-  if showBags and not counts then
-    counts = {}
-    module.bagCounts = counts
-  end
-  local free = FreeSlots(module, mode)
+  if not pricesOnly then module.freeSlots = FreeSlots(module, mode) end
   if showBags then
-    P.ScanBags(CountStack, module)
+    if not pricesOnly or module.bagValue == nil then
+      counts = wipe(counts or {})
+      module.bagCounts = counts
+      if module.bagBinding then wipe(module.bagBinding) end
+      local perf = addonTable.Perf
+      local start = perf and perf:Start()
+      P.ScanBags(CountStack, module)
+      if perf then perf:Finish("Harvest bag scans", start) end
+    end
     bags, unknown = PriceBagResources(module, counts, prices, mode)
     if debugFrame then H.DisplayBagResources(debugFrame, module) end
     if all then
       wipe(prices)
       unknown = false
     end
+  elseif counts then
+    -- Old pending stacks must not trigger item-info refreshes in compact or All loot mode.
+    wipe(counts)
+    if module.bagBinding then wipe(module.bagBinding) end
   end
 
+  module.bagValue, module.bagMissing = showBags and bags or nil, unknown
   module.value, module.missing = H.SessionValue(module, prices)
-  return bags, unknown, free
+  return bags, unknown, module.freeSlots
 end

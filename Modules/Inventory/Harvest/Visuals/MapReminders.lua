@@ -186,6 +186,24 @@ M.options.args.rings.args.lockGuide = {
   end,
 }
 
+function Q.ApplyGuideSettings()
+  local frame = Q.guide
+  if not frame then return end
+  -- A drag started under the old profile must not overwrite the new position.
+  if frame.dragging then
+    frame.dragging = nil
+    frame:StopMovingOrSizing()
+  end
+  frame:EnableMouse(not GuideLocked())
+  frame:ClearAllPoints()
+  local position = H.settings().guidePosition
+  if position then
+    frame:SetPoint(position[1], UIParent, position[2], position[3], position[4])
+  else
+    frame:SetPoint("CENTER", UIParent, "CENTER", 0, 140)
+  end
+end
+
 local function CreateGuide()
   local frame = CreateFrame("Frame", nil, UIParent)
   -- Include the distance label in the draggable frame, not just the artwork.
@@ -193,14 +211,7 @@ local function CreateGuide()
   frame:SetFrameStrata("MEDIUM")
   frame:SetMovable(true)
   frame:SetClampedToScreen(true)
-  frame:EnableMouse(not GuideLocked())
   frame:RegisterForDrag("LeftButton")
-  local position = H.settings().guidePosition
-  if position then
-    frame:SetPoint(position[1], UIParent, position[2], position[3], position[4])
-  else
-    frame:SetPoint("CENTER", UIParent, "CENTER", 0, 140)
-  end
   frame:SetScript("OnDragStart", function(self)
     if GuideLocked() then return end
     self:StartMoving()
@@ -232,7 +243,10 @@ function Q.DrawGuide()
   if not scan.bearing then return Q.HideGuide() end
   local facing = GetPlayerFacing()
   if (issecretvalue and issecretvalue(facing)) or not facing then return Q.HideGuide() end
-  if not Q.guide then Q.guide = CreateGuide() end
+  if not Q.guide then
+    Q.guide = CreateGuide()
+    Q.ApplyGuideSettings()
+  end
   local frame = Q.guide
   local angle = scan.bearing - facing
   if frame.angle ~= angle then
