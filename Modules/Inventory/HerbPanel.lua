@@ -723,8 +723,10 @@ function Module:CreateRow(index)
   row.count:SetJustifyH("RIGHT")
   row.name = CreateText(row, "GameFontHighlightSmall")
   row.name:SetJustifyH("LEFT")
+  row.name:SetWordWrap(false)
   row.details = CreateText(row, "GameFontDisableSmall")
   row.details:SetJustifyH("LEFT")
+  row.details:SetWordWrap(false)
   self.rows[index] = row
   return row
 end
@@ -743,19 +745,23 @@ local function ConfigureRow(module, row, index, craftView)
   row.icon:SetPoint("LEFT", row, "LEFT", 1, craftView and 6 or 0)
   row.count:ClearAllPoints()
   row.count:SetPoint("RIGHT", row, "RIGHT", -2, 0)
-  row.count:SetWidth(craftView and 56 or 48)
+  local countWidth = craftView and 56 or 48
+  row.count:SetWidth(countWidth)
   row.name:ClearAllPoints()
   if craftView then
+    -- Keep both price lines below the name, independent of the centered count's height.
+    local right = -(2 + countWidth + 7)
     row.name:SetPoint("TOPLEFT", row, "TOPLEFT", 28, -2)
+    row.name:SetPoint("TOPRIGHT", row, "TOPRIGHT", right, -2)
     row.details:ClearAllPoints()
     row.details:SetPoint("TOPLEFT", row, "TOPLEFT", 28, -16)
-    row.details:SetPoint("BOTTOMRIGHT", row.count, "BOTTOMLEFT", -7, 3)
+    row.details:SetPoint("TOPRIGHT", row, "TOPRIGHT", right, -16)
     row.details:Show()
   else
     row.name:SetPoint("LEFT", row.icon, "RIGHT", 7, 0)
+    row.name:SetPoint("RIGHT", row.count, "LEFT", -7, 0)
     row.details:Hide()
   end
-  row.name:SetPoint("RIGHT", row.count, "LEFT", -7, 0)
 end
 
 local function GetBagCount(itemID)

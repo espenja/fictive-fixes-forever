@@ -16,12 +16,15 @@ const loadHerbs = scripts.map(file => {
 // Classic uses doubles. Avoid Fengari's signed 32-bit overflow in the vendor's bit buffers.
 const deflate = fs.readFileSync(path.join(modules, '../Libs/LibDeflate/LibDeflate.lua'), 'utf8')
   .replace('local pow = 1', 'local pow = 1.0').replaceAll('*16777216', '*16777216.0');
-const insightCases = ['Encounters', 'Background', 'Intelligence', 'Availability', 'Population', 'Observations',
-  'Codec', 'Rollup', 'StorageStats', 'Storage', 'Families', 'Revisions', 'Filters', 'Performance', 'Sharing', 'Maps'].map(name => {
+function fixture(name, prelude = '') {
   const file = `Herb${name}.lua`;
   const source = fs.readFileSync(path.join(__dirname, file), 'utf8');
-  return `assert(load(${JSON.stringify('local H,I,R,m,addon,options=...\n' + source)}, '@${file}'))(H,H.Insights,H.Routes,m,addon,options)`;
-}).join('\n');
+  return `assert(load(${JSON.stringify(prelude + source)}, '@${file}'))`;
+}
+const insightCases = ['Encounters', 'Background', 'Intelligence', 'Availability', 'Population', 'Observations',
+  'Codec', 'Rollup', 'StorageStats', 'Storage', 'Families', 'Revisions', 'Filters', 'Performance', 'Sharing', 'Maps'].map(name =>
+  `${fixture(name, 'local H,I,R,m,addon,options=...\n')}(H,H.Insights,H.Routes,m,addon,options)`
+).join('\n');
 const status = lauxlib.luaL_dostring(state, to_luastring(`
   unpack = table.unpack
   local deflate=assert(load(${JSON.stringify(deflate)}, '@LibDeflate.lua'))()
@@ -29,8 +32,14 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   local function noop() end
   local now = 100
   function GetTime() return now end
+  local profileClock, profileStep = 0, 0
+  function debugprofilestop()
+    profileClock = profileClock + profileStep
+    return profileClock
+  end
   function InCombatLockdown() return false end
   math.randomseed(123)
+  math.atan2 = math.atan -- Lua 5.3 takes both coordinates in atan.
   local zone = 'Felwood'
   local kind = 'none'
   function GetInstanceInfo() return zone,kind,1,nil,nil,nil,nil,42 end
@@ -70,7 +79,8 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   UIParent = CreateFrame()
   UIParent.height,UIParent.width = 1080,1920
   methods.SetBlendMode = noop
-  methods.SetVertexColor = noop
+  function methods:SetVertexColor(r,g,b,a) self.red,self.green,self.blue,self.opacity=r,g,b,a end
+  function methods:SetRotation(angle) self.rotation=angle end
   function methods:SetDesaturated(value) self.desaturated=value end
   function methods:SetTexCoord(left,right,top,bottom) self.u0,self.u1,self.top,self.uvBottom=left,right,top,bottom end
   methods.CreateTexture, methods.CreateFontString, methods.CreateMaskTexture = CreateFrame, CreateFrame, CreateFrame
@@ -80,6 +90,7 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   function methods:SetText(value) self.text=value:gsub('|c%x%x%x%x%x%x%x%x',''):gsub('|r','') end
   function methods:SetColorTexture(r,g,b,a) self.red,self.green,self.blue,self.opacity=r,g,b,a end
   function methods:SetTextColor(r) self.red=r end
+  function methods:EnableMouse(enabled) self.mouseEnabled=enabled end
   function methods:SetAlpha(a) self.alpha=a end
   function methods:SetPoint(...)
     if select('#',...)>=2 then self.x,self.y=select(-2,...) end
@@ -119,44 +130,7 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   LOOT_ITEM_PUSHED_SELF_MULTIPLE='%2$d herbs: %1$s.'
   ${loadHerbs}
   local H=ns.Harvest
-  do
-    -- Backpack, four 12-slot bags, a 26-slot herb bag and an accessible bank bag.
-    local original,quotes=C_Container,prices
-    local slots={[0]={},{},{},{},{},{},{{isBound=false,itemID=13468,stackCount=20}}}
-    local capacity={[0]=16,12,12,12,12,26,12}
-    local function add(bag,id,n)
-      while n>0 do
-        if #slots[bag]==capacity[bag] then bag=bag+1 end
-        table.insert(slots[bag],{isBound=false,itemID=id,stackCount=math.min(n,20)})
-        n=n-20
-      end
-      return bag
-    end
-    local bag=0
-    for _,stack in ipairs({{8838,40},{13463,307},{13464,140},{13465,162},{13466,533},{13468,6},{249274,40}}) do
-      bag=add(bag,stack[1],stack[2])
-    end
-    add(5,2447,4); add(5,8836,265); add(5,8838,112); add(5,249424,23)
-    prices={[2447]=17,[8836]=2455,[8838]=1300,[13463]=5589,[13464]=1711,[13465]=529,
-      [13466]=1999,[13468]=70990,[249274]=279,[249424]=815}
-    NUM_BAG_SLOTS,NUM_TOTAL_EQUIPPED_BAG_SLOTS=4,5
-    C_Container={GetContainerNumSlots=function(b) return capacity[b] end,
-      GetContainerNumFreeSlots=function(b) return capacity[b]-#slots[b],b==5 and 32 or 0 end,
-      GetContainerItemInfo=function(b,s) return slots[b][s] end}
-    local tracker={panel={},counts={},cash=0}
-    local function check()
-      local value,unknown,free=H.RefreshValues(tracker,false)
-      local count=0
-      for _,n in pairs(tracker.bagCounts) do count=count+n end
-      assert(value==4410616 and not unknown and count==1632 and free==3,'Include the 404 herbs in bag 5 but not the bank')
-      assert(tracker.bagCounts[8838]==152 and tracker.bagCounts[249424]==23 and tracker.bagCounts[13468]==6)
-    end
-    check()
-    slots[0][1],slots[5][1]=slots[5][1],slots[0][1]
-    check()
-    C_Container,prices=original,quotes
-    NUM_BAG_SLOTS,NUM_TOTAL_EQUIPPED_BAG_SLOTS=0,nil
-  end
+  assert(xpcall(${fixture('BagSlots')}, debug.traceback, H))
   local pages=m.options.args
   local options={fairy=pages.fairy, goals=pages.goals}
   for _,page in pairs(pages) do
@@ -182,30 +156,7 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   m.startPrompt.cancel.scripts.OnClick()
   loot(herb)
   assert(not m.startPrompt.shown and not m.log and #m.sessions==0)
-  do
-    local originalTime, elapsed = GetTime, 599
-    function GetTime() return originalTime() + elapsed end
-    local delay = options.startPromptDelayMinutes
-    openHerb(); loot(herb)
-    assert(not m.startPrompt.shown and not m.pendingHerbs, 'Not now should suppress fresh gathers for 10 minutes')
-    elapsed=600
-    openHerb(); loot(herb)
-    assert(m.startPrompt.shown and #m.pendingHerbs==1, 'The next gather should prompt at the 10-minute boundary')
-    delay.set(nil,2)
-    m.startPrompt.cancel.scripts.OnClick()
-    elapsed=719
-    openHerb(); loot(herb)
-    assert(not m.startPrompt.shown and not m.pendingHerbs)
-    elapsed=720
-    openHerb(); loot(herb)
-    assert(m.startPrompt.shown and #m.pendingHerbs==1, 'Use the configured two-minute delay')
-    m.startPrompt.cancel.scripts.OnClick()
-    delay.set(nil,0)
-    openHerb(); loot(herb)
-    assert(m.startPrompt.shown and #m.pendingHerbs==1, 'Zero minutes removes the wait')
-    delay.set(nil,10)
-    GetTime=originalTime
-  end
+  assert(xpcall(${fixture('StartDelay')}, debug.traceback, m, options, openHerb, loot, herb))
   options.calm.set(nil,true)
   openHerb(); loot(herb)
   assert(not m.pendingHerbs and not m.startPrompt.shown and not m.log)
@@ -230,115 +181,7 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   m.startPrompt.start.scripts.OnClick()
   assert(not m.startPrompt.shown and panel.session.text=='Stop' and #m.log.pickups==3)
   assert(panel.shown and m.quantity==6 and m.value==55025 and panel.bags.text=='12g 0c')
-  do
-    local instant,info=C_Item.GetItemInfoInstant,C_Item.GetItemInfo
-    local requested
-    C_Item.RequestLoadItemDataByID=function(id) requested=id end
-    C_Item.GetItemInfoInstant=function(id) if id~=13468 then return instant(id) end end
-    C_Item.GetItemInfo=function(id) if id~=13468 then return info(id) end end
-    items[4]={isBound=false,itemID=13468,stackCount=2}
-    prices[4338]=90000
-    m:Refresh()
-    assert(requested==13468 and panel.bags.text=='12g 0c + ?')
-    local toggle=panel.refreshPrices.scripts.OnClick
-    local oldTooltip,oldShift=GameTooltip,IsShiftKeyDown
-    local shift=false
-    GameTooltip={Hide=noop}
-    IsShiftKeyDown=function() return shift end
-    toggle(nil,'RightButton')
-    local quick=panel.quickSettings
-    assert(quick.shown and quick.x==6 and not panel.valueDebug)
-    quick.facing.scripts.OnClick(); assert(options.showHerbFacing.get()); quick.facing.scripts.OnClick()
-    quick.minimap.scripts.OnClick(); assert(options.showHerbRange.get()=='farming')
-    quick.minimap.scripts.OnClick(); assert(options.showHerbRange.get()=='always')
-    quick.minimap.scripts.OnClick(); assert(options.showHerbRange.get()=='off')
-    local oldCombat=InCombatLockdown
-    InCombatLockdown=function() return false end
-    assert(quick.paint.text=='Map paint: In session' and options.mapPaint.get()=='farming')
-    quick.paint.scripts.OnClick()
-    assert(quick.paint.text=='Map paint: Always' and options.mapPaint.get()=='always')
-    quick.paint.scripts.OnClick()
-    assert(quick.paint.text=='Map paint: Off' and options.mapPaint.get()=='off')
-    InCombatLockdown=oldCombat
-    toggle(nil,'RightButton'); assert(not quick.shown)
-    panel.GetCenter=function() return 1750,250 end
-    toggle(nil,'RightButton'); assert(quick.shown and quick.x==-6)
-    panel.GetCenter=nil
-    prices[13463]=20000
-    quick.breakdown.scripts.OnClick(); assert(not quick.shown)
-    shift=true
-    local d=panel.valueDebug
-    assert(d.shown and d.rows[1].name.text=='Dreamfoil' and d.rows[1].count.text=='12')
-    assert(d.rows[1].price.text=='1g 0c' and d.total.text==panel.bags.text,'Inspect the original quote before refreshing')
-    assert(d.rows[2].price.text=='Loading' and d.rows[2].count.text=='2' and d.rows[2].total.text=='--')
-    prices[13463]=10000
-    C_Item.GetItemInfoInstant,C_Item.GetItemInfo=instant,info
-    m:OnItemInfo(nil,13468,true)
-    assert(panel.bags.text=='13g 50c','Update newly identified herbs without a bag event')
-    assert(d.count.text=='14' and d.total.text==panel.bags.text and not d.rows[3].shown)
-    assert(d.rows[2].id.text=='13468' and d.rows[2].price.text=='50s 25c' and d.rows[2].total.text=='1g 50c')
-    d.copy.scripts.OnClick()
-    local report=d.copyView.box.text
-    assert(report:find('13463\\tDreamfoil\\t12\\t10000\\t120000',1,true))
-    assert(report:find('14 items | 130050 copper',1,true))
-    items[1],items[2],items[3],items[4]=items[4],items[3],{isBound=false,itemID=13463,stackCount=12},nil
-    m:Refresh()
-    assert(panel.bags.text=='13g 50c','Sorting or merging stacks must not change bag value')
-    items[3].stackCount=13
-    m:Refresh()
-    assert(panel.bags.text=='14g 50c','Count live stacks even if the aggregate item count is stale')
-    assert(d.rows[1].count.text=='13' and d.total.text==panel.bags.text)
-    assert(d.copyView.box.text==report,'Do not replace selected text during a bag update')
-    d.copyView.box.scripts.OnEscapePressed(); assert(not d.copyView.shown)
-    prices[13468]=nil
-    toggle(nil,'LeftButton')
-    assert(d.rows[2].source.text=='Vendor only' and d.total.text=='113g 0c')
-    prices[13468]=650000
-    d.refresh.scripts.OnClick()
-    assert(d.rows[2].source.text=='Capped' and d.total.text=='113g 0c')
-    d.filterButton.scripts.OnClick()
-    assert(d.rows[1].id.text=='13468' and not d.rows[2].shown)
-    d.copy.scripts.OnClick()
-    assert(d.copyView.box.text:find('650000\\t500000\\t--\\tCapped',1,true))
-    d.copyView.back.scripts.OnClick()
-    prices[13468]=5025
-    toggle(nil,'RightButton'); assert(not d.shown)
-    toggle(nil,'RightButton'); d.close.scripts.OnClick(); assert(not d.shown)
-    GameTooltip,IsShiftKeyDown=oldTooltip,oldShift
-    items={{isBound=false,itemID=13463,stackCount=12}}
-    prices[4338]=nil
-    m:Refresh()
-  end
-  do
-    local tooltip=CreateFrame()
-    GameTooltip=tooltip
-    tooltip.SetOwner,tooltip.AddLine=noop,noop
-    tooltip.height=50
-    function tooltip:GetEffectiveScale() return 1.5 end
-    function tooltip:SetPoint(edge,parent,target,_,offset)
-      assert(parent==panel)
-      self.edge,self.target,self.offset=edge,target,offset
-    end
-    local function hover(top)
-      panel.GetTop=function() return top end
-      panel.refreshPrices.scripts.OnEnter(panel.refreshPrices)
-    end
-    hover(300)
-    assert(tooltip.edge=='BOTTOM' and tooltip.target=='TOP' and tooltip.offset>0)
-    hover(430)
-    assert(tooltip.edge=='TOP' and tooltip.target=='BOTTOM' and tooltip.offset<0)
-    panel.GetTop,GameTooltip=nil,nil
-  end
-  assert(m.session.nodes==1 and panel.space.text=='3 free')
-  do
-    local slots=C_Container.GetContainerNumFreeSlots
-    C_Container.GetContainerNumFreeSlots=function() return 48,0 end
-    m:Refresh(); assert(panel.space.text=='48 free')
-    C_Container.GetContainerNumFreeSlots=function() return 0,0 end
-    m:Refresh(); assert(panel.space.text=='Bags full')
-    C_Container.GetContainerNumFreeSlots=slots
-    m:Refresh()
-  end
+  assert(xpcall(${fixture('QuickSettings')}, debug.traceback, m, options, items, prices, noop))
   assert(m.session.pickups[1].at==time() and m.session.pickups[1].zone=='Felwood')
   assert(panel.lights.mode=='lotus' and panel.lights.burstAge==0)
   set('goalCount','10')
@@ -346,34 +189,7 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   assert(panel.goal.shown and panel.goal.amount.text=='5 / 10' and panel.goal.title.text=='Dreamfoil')
   panel.goal.scripts.OnUpdate(panel.goal,0.2)
   assert(panel.goal.fill.width==149)
-  do
-    local quick=panel.quickSettings
-    local height=panel.height
-    quick.encounters.scripts.OnClick()
-    assert(not panel.encounters.shown and panel.height==height-19 and panel.recent.shown)
-    quick.stats.scripts.OnClick()
-    assert(not panel.recent.shown and not panel.space.shown and not panel.nodes.shown and not panel.bagIcon.shown)
-    assert(panel.height==height-38 and not panel.statsDivider.shown)
-    quick.encounters.scripts.OnClick()
-    assert(panel.encounters.shown and panel.height==height-19 and panel.statsDivider.shown)
-    quick.stats.scripts.OnClick(); assert(panel.height==height and panel.bagIcon.shown)
-    quick.goal.scripts.OnClick(); quick.goalPicker.choices.none.scripts.OnClick()
-    assert(not panel.goal.shown and panel.height==height-44)
-    quick.goal.scripts.OnClick(); quick.goalPicker.choices.herb.scripts.OnClick()
-    assert(panel.goal.shown and panel.goal.amount.text=='5 / 10' and panel.height==height)
-    local previous=options.theme.get()
-    quick.theme.scripts.OnClick()
-    assert(options.theme.get()==previous and quick.themePicker.choices.autumn and quick.themePicker.choices.frost)
-    quick.themePicker.choices.ember.scripts.OnClick()
-    assert(panel.crestKey=='ember' and options.theme.get()=='ember')
-    local picker=quick.themePicker
-    assert(picker.shown and picker.choices.ember.text=='[x] '..options.theme.values.ember)
-    picker.choices.frost.scripts.OnClick()
-    assert(picker.shown and panel.crestKey=='frost' and picker.choices.ember.text==options.theme.values.ember)
-    picker.choices[previous].scripts.OnClick()
-    picker.back.scripts.OnClick()
-    assert(not picker.shown and quick.title.text=='Quick settings' and quick.theme.text=='Theme: '..options.theme.values[previous])
-  end
+  assert(xpcall(${fixture('TrackerLayout')}, debug.traceback, panel, options))
   assert(panel.rows[1].amount.text=='+2' and panel.rows[2].value.text=='50s 25c' and panel.rows[3].value.text=='3g 0c')
   local a,b,c=table.unpack(m.notices)
   assert(a.y < b.y and b.y < c.y and c.name.text=='Dreamfoil' and c.value.text=='2g 0c')
@@ -551,79 +367,13 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   set('goal','gold')
   m:Pause()
   now=now+120
-  do
-    local lastMessage = addon.lastMessage
-    panel.session.scripts.OnClick()
-    local w = m.recapWindow
-    assert(w.shown and w.subtitle.text=='Herbalism' and addon.lastMessage==lastMessage)
-    assert(w.active.text=='00:30:00' and w.total.text=='16' and w.value.text=='50g 0c + ?' and w.rate.text=='100g 0c + ?')
-    assert(w.goal.text=='Goal: Session value 50g 0c + ? / 20g' and w.activity.text:find('2 zones visited',1,true))
-    assert(w.rows[1].name.text=='Dreamfoil' and w.rows[1].amount.text=='15' and w.rows[1].icon.texture==1
-      and w.rows[1].value.text=='No price')
-    assert(w.rows[2].name.text=='Black Lotus' and w.rows[2].amount.text=='1' and w.rows[2].value.text=='50g 0c')
-    assert(not w.rows[3].shown and not w.next.shown and not w.previous.shown)
-    local recapLights = w.lights
-    assert(w.crest.texture == panel.crest.texture and recapLights.shown)
-    assert(w.crest.width == panel.crest.width / 2 and w.crest.height == panel.crest.height
-      and panel.crest.u0 == 0 and panel.crest.u1 == 1,
-      'Keep the center at its original scale and leave the tracker crest unchanged')
-    assert(w.crestLeft.u0 == 0 and w.crestLeft.u1 == w.crest.u0
-      and w.crest.u1 == w.crestRight.u0 and w.crestRight.u1 == 1,
-      'The slices must span the atlas row without gaps or overlaps')
-    local starAlpha, fairyY = recapLights.stars[1].alpha, recapLights.seed.y
-    recapLights.scripts.OnUpdate(recapLights,0.1)
-    assert(recapLights.stars[1].alpha ~= starAlpha and recapLights.seed.y ~= fairyY,
-      'Stars and fairy animate while the recap is open')
-    options.theme.set(nil,'moonwell')
-    local ripple = recapLights.motes[1]
-    local width = ripple.width
-    recapLights.scripts.OnUpdate(recapLights,0.1)
-    assert(w.crest.texture == panel.crest.texture and w.crestLeft.texture == w.crest.texture
-      and w.crestRight.texture == w.crest.texture and w.crestLeft.top == w.crest.top
-      and w.crestRight.uvBottom == w.crest.uvBottom and ripple.shown and ripple.width ~= width,
-      'Changing the theme updates the crest and animates the seasonal art')
-    options.theme.set(nil,'forest')
-    assert(not ripple.shown)
-    pages.tracker.args.lights.set(nil,false)
-    assert(not recapLights.shown and not recapLights.scripts.OnUpdate)
-    pages.tracker.args.lights.set(nil,true)
-    options.calm.set(nil,true)
-    assert(not recapLights.shown and not recapLights.scripts.OnUpdate and w.shown)
-    options.calm.set(nil,false)
-    assert(recapLights.shown and recapLights.scripts.OnUpdate)
-    options.greyscale.set(nil,true)
-    assert(w.rows[1].icon.desaturated and w.strip.red==w.strip.blue and w.crest.desaturated
-      and w.crestLeft.desaturated and w.crestRight.desaturated
-      and recapLights.wings.desaturated and recapLights.stars[1].desaturated)
-    options.greyscale.set(nil,false)
-    w.close.scripts.OnClick()
-    assert(not w.shown and not w.recap and not recapLights.scripts.OnUpdate and not m.log)
-  end
+  assert(xpcall(${fixture('Recap')}, debug.traceback, m, addon, options))
   now=now-120
   set('goal','none')
   assert(panel.empty.shown and not panel.rows[1].shown and m.quantity==0 and not m.timer)
   assert(not panel.statsDivider.shown)
   assert(panel.session.text=='Start' and panel.clock.text=='Stopped' and not m.log)
-  do
-    local prior, mode = #m.sessions, m.mode
-    H.SetMode('all')
-    m:StartSession()
-    for i=1,8 do loot('|Hitem:'..(20000+i)..'|h[Material '..i..']|hx'..i) end
-    panel.session.scripts.OnClick()
-    local w=m.recapWindow
-    assert(w.total.text=='36' and w.pageText.text=='1 / 2' and w.rows[1].name.text=='Material 8')
-    assert(w.lights.shown and w.lights.scripts.OnUpdate, 'The next recap restarts animation')
-    w.next.scripts.OnClick()
-    assert(w.pageText.text=='2 / 2' and w.rows[1].name.text=='Material 1' and not w.rows[2].shown and not w.next.shown)
-    w.scripts.OnMouseWheel(w,1)
-    assert(w.pageText.text=='1 / 2' and w.rows[7].name.text=='Material 2')
-    m:StartSession()
-    panel.session.scripts.OnClick()
-    assert(w.shown and w.empty.shown and w.total.text=='0' and not w.rows[1].shown and not w.pageText.shown)
-    w.close.scripts.OnClick()
-    for i=#m.sessions,prior+1,-1 do table.remove(m.sessions,i) end
-    H.SetMode(mode)
-  end
+  assert(xpcall(${fixture('RecapPages')}, debug.traceback, H, m, loot))
   do
     local prior=#m.sessions
     local quick=panel.quickSettings
@@ -700,7 +450,7 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   loot('|Hitem:4338|h[Cloth]|hx2')
   assert(m.quantity==1 and m.value==250000 and m.session.nodes==1)
   m:ShowJournal('Pickups')
-  assert(load(${JSON.stringify(fs.readFileSync(path.join(__dirname,'HerbTracker.lua'),'utf8'))}, '@HerbTracker.lua'))(H,m,options)
+  assert(xpcall(${fixture('Tracker')}, debug.traceback, H, m, options))
   assert(panel.mode.text=='Show all')
   panel.mode.scripts.OnClick(panel.mode)
   assert(options.mode.get()=='all' and panel.mode.text=='Show herbs')
@@ -1359,13 +1109,16 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
         now,x,y,map=now+dt,a,b,id
         if timers[0.1] then timers[0.1]() end
       end
-      local paintCases=assert(load(${JSON.stringify(fs.readFileSync(path.join(__dirname,'HerbMapPaint.lua'),'utf8'))}, '@HerbMapPaint.lua'))
+      local paintCases = ${fixture('MapPaint')}
       local function setPaintView(heading, shape, viewRadius)
         rotating,square=heading,shape
         C_Minimap={GetViewRadius=function() return viewRadius end}
       end
       assert(xpcall(paintCases,debug.traceback,H,R,options,ghost,timers,paintMove,
         function(value) combat=value end,function() return mini end,setPaintView,panel))
+      assert(xpcall(${fixture('WorldPaint')}, debug.traceback, H, R, addon, options, ghost, paintMove,
+        function() return mini end, setPaintView, function(step) profileStep = step end,
+        function() now = now + 1/60 end))
       now,mini,C_Minimap=start,nil,nil
       rotating,square=false,false
     end
@@ -1379,7 +1132,7 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
         rotating,square=heading,shape
         C_Minimap={GetViewRadius=function() return viewRadius end}
       end
-      local reminderCases=assert(load(${JSON.stringify(fs.readFileSync(path.join(__dirname,'HerbMapReminders.lua'),'utf8'))}, '@HerbMapReminders.lua'))
+      local reminderCases = ${fixture('MapReminders')}
       assert(xpcall(reminderCases,debug.traceback,H,R,addon,options,ghost,timers,reminderMove,
         function(value) combat=value end,function() return mini end,setReminderView,panel))
       mini,C_Minimap=nil,nil
@@ -1440,65 +1193,7 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
         'Turning off letters should hide existing labels on both maps, not route lines')
       x=0.5; timers[0.1]()
     end
-    do
-      local shift=false
-      function IsShiftKeyDown() return shift end
-      local editor=R.Preview(firstRoute)
-      editor.edit.scripts.OnClick()
-      local mapView=editor.map.view
-      local function position(px,py)
-        mx=px*editor.map.width-editor.map.panX
-        my=500-(py*editor.map.height-editor.map.panY)
-      end
-      local function down(px,py,button)
-        position(px,py)
-        mapView.scripts.OnMouseDown(mapView,button or 'LeftButton')
-      end
-      position(0.5,0.5)
-      mapView.scripts.OnMouseWheel(mapView,1)
-      down(0.4,0.4)
-      mapView.scripts.OnDragStart(mapView)
-      position(0.5,0.5)
-      editor.scripts.OnUpdate(editor)
-      assert(editor.lines[1].ex==382.5 and editor.lines[2].sx==382.5)
-      assert(firstRoute.points[1].x==0.4 and ghost.lines[1].sx==204 and line.shown)
-      mapView.scripts.OnDragStop(mapView)
-      assert(not editor.scripts.OnUpdate and not mapView.scripts.OnUpdate)
-      editor.undo.scripts.OnClick()
-      assert(editor.points[1].x==0.4 and not editor.undo.shown)
-      down(0.4,0.4); position(0.5,0.5); mapView.scripts.OnMouseUp()
-      editor.cancel.scripts.OnClick()
-      assert(firstRoute.points[1].x==0.4 and editor.points[1].x==0.4)
-      editor.edit.scripts.OnClick()
-      shift=true
-      down(0.4,0.5)
-      shift=false
-      assert(#editor.points==5 and #firstRoute.points==4)
-      down(0.4,0.5,'RightButton')
-      assert(#editor.points==4)
-      editor.undo.scripts.OnClick(); editor.undo.scripts.OnClick()
-      down(0.4,0.4); position(0.5,0.5); mapView.scripts.OnMouseUp()
-      editor.save.scripts.OnClick()
-      assert(firstRoute.points[1].x==0.5 and ghost.lines[1].sx==255 and not line.shown)
-      assert(farm.route[1].x==0.4,'The recording must not change')
-      assert(firstRoute.spawns[1].x==0.4 and editor.planning.count.text:find('1 missed'))
-      assert(not editor.map.corridor.markers[1].covered and editor.map.corridor.markers[2].covered)
-      editor.edit.scripts.OnClick()
-      down(0.5,0.5); position(0.4,0.4); mapView.scripts.OnMouseUp()
-      editor.save.scripts.OnClick()
-      assert(ghost.lines[1].sx==204 and line.shown)
-      R.ClosePreview()
-      local trail={map=17,recorded=true,name='Trail',color={1,1,1},opacity=1,thickness=2,
-        points={{x=0.2,y=0.2},{x=0.3,y=0.2},{x=0.6,y=0.2,gap=true},{x=0.7,y=0.2}}}
-      R.Preview(trail,true)
-      down(0.6,0.2,'RightButton')
-      assert(editor.points[3].gap and not editor.lines[2].shown)
-      editor.undo.scripts.OnClick()
-      down(0.7,0.2); position(1.5,-0.5); mapView.scripts.OnMouseUp()
-      assert(editor.points[4].x==1 and editor.points[4].y==0)
-      R.ClosePreview()
-      assert(trail.points[4].x==0.7 and trail.points[3].gap)
-    end
+    assert(xpcall(${fixture('RouteEditor')}, debug.traceback, R, firstRoute, ghost, line, farm))
     rotating=true
     timers[0.1]()
     assert(math.abs(line.sx-100)<0.01 and math.abs(line.ex-100)<0.01 and math.abs(line.ey-line.sy)>195)
@@ -1537,9 +1232,16 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
       x=0.25; canvas:SetSize(originalWidth*2,originalHeight*2); timers[0.1]()
       assert(circle.width==740*originalWidth/yardsWide and circle.x==originalWidth/2)
       options.herbRangeRadius.set(nil,100); options.herbRangeTransparency.set(nil,50)
+      local worldTransparency = options.worldHerbRangeTransparency
+      assert(circle.lines[1].opacity==0.85 and worldTransparency.get()==15)
+      worldTransparency.set(nil,100); assert(circle.lines[1].opacity==0)
+      worldTransparency.set(nil,0); assert(circle.lines[1].opacity==1 and options.herbRangeTransparency.get()==50)
+      worldTransparency.set(nil,50)
       assert(circle.width==400*originalWidth/yardsWide and circle.lines[1].opacity==0.5)
       options.herbRangeTheme.set(nil,false); assert(circle.lines[1].red==0.2)
       options.herbRangeTheme.set(nil,true); options.herbRangeTransparency.set(nil,15); options.herbRangeRadius.set(nil,185)
+      assert(circle.lines[1].opacity==0.5)
+      worldTransparency.set(nil,15)
       x=nil; timers[0.1](); assert(not ghost.shown and not circle.shown)
       x=0.5; canvas:SetSize(originalWidth,originalHeight); timers[0.1]()
       assert(ghost.shown and circle.shown)
@@ -1692,33 +1394,7 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
     end
     panel.routes.scripts.OnClick()
     local manager=R.manager
-    do
-      local buttons={manager.saved,manager.trash,manager.import,manager.calibrate,manager.create}
-      for i=2,#buttons do
-        assert(buttons[i-1].x < buttons[i].x-buttons[i].width,'Overlapping route header buttons')
-      end
-      local row=manager.rows[1]
-      assert(row.tools.x < row.world.x-row.world.width,'Tools overlaps the World toggle')
-      assert(row.points.x+row.points.width/2==row.width+row.tools.x-row.tools.width/2)
-      assert(row.edit.x==row.update.x and row.view.x-row.view.width==row.update.x-row.update.width)
-      assert(row.duplicate.width==row.trash.width and row.duplicate.x==row.trash.x)
-      assert(row.tools.y==row.manual.y and row.manual.y==row.trash.y)
-      R.ShowTools(row.route).performance.scripts.OnClick()
-      assert(manager.shown and R.performance.shown and R.performance:GetFrameLevel()>manager:GetFrameLevel()+4,
-        'Performance must cover the manager, list, rows, actions and buttons')
-      local perf=R.performance
-      local tools=R.ShowTools(row.route)
-      local highest=tools:GetFrameLevel()
-      for i=1,3 do
-        assert(tools:GetFrameLevel()>perf:GetFrameLevel()+6 and perf:GetFrameLevel()>manager:GetFrameLevel()+4)
-        perf:Hide()
-        R.ShowPerformance(row.route)
-        assert(perf:GetFrameLevel()==highest and perf:GetFrameLevel()>tools:GetFrameLevel()+6)
-        tools.scripts.OnDragStart(tools)
-        assert(tools:GetFrameLevel()==highest,'Dragging an older dialog must raise it without growing the stack')
-      end
-      tools:Hide(); perf:Hide()
-    end
+    assert(xpcall(${fixture('RouteDialogs')}, debug.traceback, R, manager))
     assert(manager:IsShown() and manager.rows[1].name.text=='Dreamfoil only')
     manager.rows[1].edit.scripts.OnClick()
     local edit=manager.editor
@@ -1772,129 +1448,11 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
     manager.create.scripts.OnClick(); builder.sessions.rows[1].scripts.OnClick(); builder.mode.scripts.OnClick()
     builder.save.scripts.OnClick()
     assert(R.items[4].recorded and not R.items[4].closed)
-    do
-      local trail=R.items[4]
-      manager.rows[1].duplicate.scripts.OnClick()
-      local branch=manager.rows[1].route
-      local function filtersForCopy()
-        manager.rows[1].edit.scripts.OnClick()
-        edit.filters.scripts.OnClick()
-        assert(builder.shown and not builder.mode.shown and not builder.nextZone.shown)
-        assert(builder.sessions.count==1 and builder.sessions.selected[m.sessions[7]])
-      end
-      filtersForCopy()
-      builder.herbs.rows[2].scripts.OnClick() -- Only one Icecap location.
-      builder.save.scripts.OnClick()
-      assert(builder.shown and branch.recorded and #branch.points==3 and not builder.draft)
-      builder.herbs.all.scripts.OnClick(); builder.herbs.rows[1].scripts.OnClick()
-      builder.preview.scripts.OnClick()
-      assert(#builder.draft.points==2 and branch.recorded)
-      R.ClosePreview(); builder.cancel.scripts.OnClick()
-      assert(branch.recorded and not branch.herbs and #branch.points==3 and branch.revision==1)
-      filtersForCopy()
-      builder.name:SetText('Evening Dreamfoil'); builder.herbs.rows[1].scripts.OnClick()
-      builder.adaptive.scripts.OnClick(); builder.planning:Set('Exact',70)
-      builder.preview.scripts.OnClick(); R.ClosePreview(); builder.save.scripts.OnClick()
-      assert(#R.items==5 and R.items[5]==branch and branch.revision==2 and not branch.recorded)
-      assert(branch.visibility=='manual' and not branch.enabled and branch.name=='Evening Dreamfoil')
-      assert(#branch.spawns==2 and branch.herbs[13463] and not branch.herbs[13467])
-      assert(trail.recorded and #trail.points==3 and not trail.herbs and not trail.adaptive and trail.revision==1)
-      filtersForCopy()
-      assert(builder.herbs.selected[13463] and builder.weighted and builder.planning.radius:GetText()=='70')
-      builder.cancel.scripts.OnClick()
-      R.Trash(branch); R.Delete(branch)
-      local original=R.items[3]
-      local duplicate=R.Duplicate(original)
-      manager.rows[1].edit.scripts.OnClick(); edit.filters.scripts.OnClick()
-      assert(builder.sessions.count==2 and builder.visits:GetText()=='2' and builder.herbs.selected[13463])
-      builder.herbs.all.scripts.OnClick(); builder.visits:SetText('1')
-      builder.preview.scripts.OnClick(); R.ClosePreview(); builder.save.scripts.OnClick()
-      assert(not duplicate.herbs and duplicate.minVisits==1 and #duplicate.spawns==3)
-      assert(original.herbs[13463] and original.minVisits==2 and #original.spawns==2)
-      R.Trash(duplicate); R.Delete(duplicate)
-    end
+    assert(xpcall(${fixture('RouteCopies')}, debug.traceback, R, m, builder))
     R.Duplicate(combined); R.Duplicate(combined)
     manager.next.scripts.OnClick()
     assert(manager.page==2 and manager.rows[1].route==R.items[1])
-    do
-      local function point(x,y) return {x=x/3000,y=y/2000,map=17} end
-      local lane={point(400,800),point(1600,800)}
-      local sites={point(800,750),point(800,850),point(390,800),point(1651,800)}
-      local flags={}
-      local covered,distance=R.MeasureCoverage(sites,lane,3000,2000,50,flags)
-      assert(covered==3 and flags[1] and flags[2] and flags[3] and not flags[4])
-      assert(math.abs(distance-1200)<0.01,'A two-point route is one leg, not a round trip')
-      assert(R.MeasureCoverage(sites,lane,3000,2000,49)==1)
-      local triangle={point(300,800),point(800,1400),point(1300,800)}
-      assert(R.MeasureCoverage({point(800,800)},triangle,3000,2000,0)==1,'Include the closing edge')
-      assert(R.MeasureCoverage({point(300,800)},{triangle[1],triangle[1]},3000,2000,0)==1)
-      local zigzag={point(200,800),point(550,765),point(900,835),point(1200,765),point(1700,800),point(1000,835)}
-      local draft={map=17,color={1,1,1},name='Corridor',thickness=2,opacity=1}
-      local _,exact=R.MeasureCoverage(zigzag,zigzag,3000,2000,0)
-      for mode,radius in pairs({Conservative=50,Balanced=75,Aggressive=95,Custom=100}) do
-        assert(R.Plan(draft,zigzag,mode,100))
-        local n,yards=R.MeasureCoverage(zigzag,draft.points,3000,2000,radius)
-        assert(n==#zigzag and yards<exact and #draft.points<#zigzag,mode)
-        assert(zigzag[1].x==200/3000 and zigzag[2].y==765/2000)
-      end
-      assert(not R.Plan(draft,zigzag,'Custom',0) and not R.Plan(draft,zigzag,'Balanced',501))
-      assert(not R.Plan(draft,zigzag,'Aggressive',-1) and not R.Plan(draft,zigzag,'Custom',2.5))
-      local screen=R.Preview(draft)
-      local controls=screen.planning
-      local band=screen.map.corridor
-      assert(controls.count.text:find('6 covered') and controls.count.text:find('100.0%%'))
-      assert(controls.exact.text:find('6 points') and controls.current.text:find('km') and controls.saved.text:find('shorter'))
-      assert(math.abs(band.caps[1].width-34)<0.01 and band.legs[1].shown and band.markers[6].shown)
-      controls.toggle.scripts.OnClick()
-      assert(not band.markers[1].shown and not band.legs[1].shown)
-      controls.toggle.scripts.OnClick()
-      local slider=controls.settings.slider
-      mx=42
-      slider.scripts.OnMouseDown(slider)
-      assert(controls.settings.radius.text=='250')
-      mx=100
-      slider.scripts.OnUpdate(slider)
-      slider.scripts.OnMouseUp(slider)
-      assert(controls.settings.radius.text=='500' and not slider.scripts.OnUpdate)
-      controls.settings.radius:SetText('1'); controls.settings.radius.scripts.OnTextChanged()
-      assert(not controls.count.text:find('0 missed') and math.abs(band.caps[1].width-0.34)<0.01)
-      controls.settings.mode.scripts.OnClick()
-      controls.rebuild.scripts.OnClick()
-      assert(#screen.points==6 and #draft.points<6 and screen.points[2].y==765/2000)
-      screen.undo.scripts.OnClick()
-      assert(#screen.points==#draft.points and controls.settings.mode.text=='Custom')
-      controls.settings.mode.scripts.OnClick(); controls.rebuild.scripts.OnClick(); screen.save.scripts.OnClick()
-      assert(draft.mode=='Exact' and #draft.points==6 and draft.points~=draft.spawns)
-      controls.settings:Set('Balanced',80)
-      controls.default.scripts.OnClick()
-      assert(R.DefaultPlan(17)=='Balanced' and options.detectionYards.get()==80)
-      R.ClosePreview()
-      local original=combined.spawns[1].x
-      combined.points[1].x=0.001
-      assert(update(combined) and combined.spawns[1].x==original and combined.mode=='Exact')
-      local generated=R.Generate(17,nil,nil,1)
-      assert(generated.mode=='Balanced' and generated.radius==80)
-      assert(R.MeasureCoverage(generated.spawns,generated.points,3000,2000,60)==#generated.spawns)
-      local duplicatePlan=R.Duplicate(generated)
-      assert(duplicatePlan.spawns~=generated.spawns and duplicatePlan.spawns[1]~=generated.spawns[1])
-      assert(update(duplicatePlan) and duplicatePlan.mode=='Balanced' and duplicatePlan.radius==80)
-      local copied=duplicatePlan.points
-      duplicatePlan.spawns,duplicatePlan.mode,duplicatePlan.radius=nil,nil,nil
-      R.Load()
-      assert(duplicatePlan.points==copied and duplicatePlan.spawns~=copied and duplicatePlan.legacy and duplicatePlan.mode=='Exact')
-      local mapAPI=C_Map
-      C_Map=nil
-      assert(R.DefaultPlan(1001)=='Exact')
-      local unknown={{x=0.1,y=0.2,map=1001},{x=0.6,y=0.7,map=1001}}
-      assert(R.Plan({map=1001},unknown,'Exact',0) and not R.Plan({map=1001},unknown,'Custom',80))
-      C_Map=mapAPI
-      R.Close(); R.CreateWindow()
-      assert(builder.planning.mode.text=='Balanced')
-      builder.planning.mode.scripts.OnClick(); builder.preview.scripts.OnClick()
-      assert(builder.draft.mode=='Aggressive' and #builder.draft.spawns==5, 'Keep the two locations from deleted sessions')
-      R.ClosePreview(); builder.cancel.scripts.OnClick()
-      options.detectionYards.set(nil,0)
-    end
+    assert(xpcall(${fixture('Planning')}, debug.traceback, R, options, combined, update, builder))
     manager.hideAll.scripts.OnClick()
     assert(R.db.hidden and not line.shown and not ghost.shown)
     R.Close(); addon.fffroutes()
@@ -2005,7 +1563,7 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
       assert(options.detectionYards.get()==93)
       m:OnDisable()
     end
-    assert(xpcall(assert(load(${JSON.stringify(fs.readFileSync(path.join(__dirname,'HerbGather.lua'),'utf8'))}, '@HerbGather.lua')),debug.traceback,H,m,ns,options))
+    assert(xpcall(${fixture('Gather')}, debug.traceback, H, m, ns, options))
     -- The insight cases supply their own history. Don't mix in the earlier deleted sessions.
     R.db.knowledge=nil
     assert(xpcall(function()

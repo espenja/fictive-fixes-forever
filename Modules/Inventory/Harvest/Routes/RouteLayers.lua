@@ -67,6 +67,7 @@ end
 
 local function HideWorld()
   if overlay and overlay.map then
+    P.CancelWorld(overlay)
     overlay:Hide()
     overlay.map = nil
   end
@@ -165,13 +166,18 @@ local function ClearLayers()
   HideWorld()
   P.HideMini()
   Q.HideMini()
+  Q.HideGuide()
   R.DrawMini(nil)
 end
 
 local function Draw(x, y, map)
+  if showReminders and Q.Sample(x, y, map) then return R.RefreshMaps() end
   if #world > 0 or ghost or showRange or showPaint or showReminders then DrawWorld(x, y, map) end
   if showPaint then P.DrawMini(x, y, map) end
-  if showReminders then Q.DrawMini(x, y, map) end
+  if showReminders then
+    Q.DrawGuide()
+    Q.DrawMini(x, y, map)
+  end
   local onMini = #mini > 0 and R.DrawMini(mini, x, y, map)
   -- Count each active route once, even when both maps show the same zone.
   SetCount(worldCount + (onMini and #mini - shared or 0))
@@ -183,8 +189,7 @@ local function Tick()
   if showPaint or showReminders or #mini > 0 or (showRange and WorldMapFrame and WorldMapFrame:IsShown()) then
     x, y, map = H.PlayerPosition()
     if showPaint then P.Sample(x, y, map) end
-    local removed = showReminders and Q.Sample(x, y, map)
-    if removed or (map and map ~= zone) then return R.RefreshMaps() end
+    if map and map ~= zone then return R.RefreshMaps() end
   end
   Draw(x, y, map)
 end

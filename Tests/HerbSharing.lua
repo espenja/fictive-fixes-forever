@@ -15,6 +15,12 @@ local plan = {name='Private name', encounters={{name='Private encounter'}}, map=
 local text, sites = R.ExportRoute(plan)
 assert(text, sites)
 assert(sites == 1, 'Only selected herbs and sources near a spawn count, once per site')
+local settings = H.settings()
+local goalList = settings.goalList
+settings.goalList, plan.rule = nil, {plan=true}
+local incomplete, reason = R.ExportRoute(plan)
+settings.goalList, plan.rule = goalList, nil
+assert(not incomplete and reason:find('craft list',1,true), 'Do not silently export only the pins when a rule fails')
 plan.name, plan.encounters, plan.points[1].zone, plan.points[2].t = 'Changed', nil, 'Changed', 777
 log.start, log.name, log.pickups[1].count, log.pickups[1].name = 9999, 'Changed', 7, 'Changed'
 assert(R.ExportRoute(plan) == text, 'Names, encounters, session details and yield must not affect the export')

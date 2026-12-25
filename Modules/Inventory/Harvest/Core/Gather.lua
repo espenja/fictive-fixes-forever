@@ -80,7 +80,9 @@ function M:OnCast(event, unit, cast, spell)
       FinishEarly(action, false)
       action = {profession = profession, cast = cast}
     end
-    action.success, action.expires = true, GetTime() + (action.open and 30 or 3)
+    action.success = true
+    -- Auto-loot can close before the cast succeeds. Keep the window's deadline.
+    if not action.open and not action.closed then action.expires = GetTime() + 3 end
     FinishEarly(action, true)
   elseif action and action.cast == cast then
     FinishEarly(action, false)
@@ -180,10 +182,9 @@ end
 
 function H.LootAction(entry, link)
   local a = action
-  if not a or not (a.open or a.closed) or GetTime() > a.expires then
-    Miss(entry, not a and (rejected or "no matching cast") or GetTime() > a.expires and "loot expired" or "no loot window")
-    return
-  end
+  if not a then return Miss(entry, rejected or "no matching cast") end
+  if GetTime() > a.expires then return Miss(entry, "loot expired") end
+  if not (a.open or a.closed) then return Miss(entry, "no loot window") end
   if a.slots then
     local remaining = a.slots[entry.id]
     local paired = a.pair and a.pair[entry.id]

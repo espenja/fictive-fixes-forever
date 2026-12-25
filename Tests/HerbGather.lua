@@ -244,6 +244,14 @@ cast(2575,vein,{{ore,1}}); m:OnLootClosed(); now=now+5; loot(ore)
 cast(2575,vein,{{ore,1}}); m:Pause(); m:Pause(); loot(ore)
 cast(2575,vein,{{ore,1}}); m:OnWorld(); loot(ore)
 assert(m.quantity==before and not db.char.harvestResources)
+m:OnCast('UNIT_SPELLCAST_START','player','closed',2575)
+window(vein,{{ore,2}}); loot(ore); m:OnLootClosed()
+now=now+0.5
+m:OnCast('UNIT_SPELLCAST_SUCCEEDED','player','closed',2575)
+assert(m.quantity==before+1, 'Keep early loot when the cast succeeds after the window closes')
+now=now+0.6; loot(ore)
+assert(m.quantity==before+1, 'Cast success must not restart the one-second window for late loot')
+before=m.quantity
 m:OnCast('UNIT_SPELLCAST_START','player','early',2575)
 window(vein,{{ore,1},{unknown,2}}); loot(ore)
 assert(m.quantity==before)
@@ -316,9 +324,13 @@ do
   assert(panel.mouseWheel and panel.rows[1].value.text=='No price' and panel.rows[10].name.text=='Extra 10')
   local function Scroll(delta) panel.scripts.OnMouseWheel(panel, delta) end
   local height = panel.height
+  -- Scrolling should keep the displayed quotes until the next price refresh.
+  prices[firebloom] = 2000
   Scroll(-1)
   assert(panel.rows[1].name.text=='Extra 02' and panel.rows[10].name.text=='Firebloom'
     and panel.rows[10].amount.text=='10', 'Scroll to session items older than the ten latest pickups')
+  assert(panel.rows[10].value.text=='1g 0c', 'Scrolling must not reprice the session')
+  prices[firebloom] = 1000
   for i = 1, 3 do Scroll(-1) end
   assert(panel.rows[1].name.text=='Extra 04' and panel.rows[10].name.text=='Icecap' and panel.height==height,
     'Keep ten rows visible at the end of the list')

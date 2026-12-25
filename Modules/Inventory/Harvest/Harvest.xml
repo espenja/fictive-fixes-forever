@@ -4,10 +4,12 @@
   <Script file="Core\AutoPause.lua"/>
   <Script file="Core\Values.lua"/>
   <Script file="UI\Tracker.lua"/>
+  <Script file="UI\TrackerDisplay.lua"/>
   <Script file="UI\Windows.lua"/>
   <Script file="UI\Recap.lua"/>
   <Script file="UI\ValueDebug.lua"/>
   <Script file="Core\Log.lua"/>
+  <Script file="Core\SessionState.lua"/>
   <Script file="Insights\Reports.lua"/>
   <Script file="Routes\Route.lua"/>
   <Script file="UI\RouteMap.lua"/>
@@ -32,6 +34,7 @@
   <Script file="UI\Planning.lua"/>
   <Script file="Routes\MiniTrail.lua"/>
   <Script file="Visuals\MapPaint.lua"/>
+  <Script file="Visuals\WorldPaint.lua"/>
   <Script file="Visuals\MapReminders.lua"/>
   <Script file="UI\Calibration.lua"/>
   <Script file="Routes\RouteLayers.lua"/>

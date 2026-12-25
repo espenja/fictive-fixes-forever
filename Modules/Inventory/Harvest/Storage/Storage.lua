@@ -298,7 +298,7 @@ local function Due(owner)
     if tier == "shared" then
       keep = days.activity * days.encounters == 0 and 0 or math.max(days.activity, days.encounters)
     end
-    if pressure or (keep > 0 and now - at >= keep * 86400) then return true end
+    if pressure or (keep > 0 and now - at > keep * 86400) then return true end
   end
   return false
 end

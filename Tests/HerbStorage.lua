@@ -67,6 +67,9 @@ H.LoadLog(); R.Load(); H.TrimRoutes()
 m.mode,m.allLoot='herbs',false
 assert(H.FarmName(saved)=='Field' and S.Summary(saved).value==65*350 and S.Summary(saved).total==65)
 assert(S.Count(route,'points')==2 and S.Has(saved,'route') and reads==0)
+local farms=H.Report({tab='Farms',farms='Names'})
+assert(farms[1].left=='Field' and farms[1].detail:find('2 sessions') and reads==0,
+  'Farm names and totals should not unpack archived pickups')
 local filtered=H.View(saved)
 assert(filtered.pickups[65].name=='Dreamfoil' and filtered.nodes==65 and reads==2)
 assert(saved.route[65].t==130 and reads==3)

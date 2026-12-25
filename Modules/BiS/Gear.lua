@@ -167,6 +167,9 @@ function Module:ComparisonDetails(entry)
   return table.concat(lines, "\n")
 end
 
+-- A pick can be best both before and after raiding. Situational labels don't count.
+local WOWHEAD_BIS = {BiS = true, BIS = true, ["BiS / Pre-BiS"] = true}
+
 local function EquippedRank(entry, lane, view)
   if not entry then return end
   if view == "all" then view = nil end
@@ -175,7 +178,7 @@ local function EquippedRank(entry, lane, view)
     if not view or view == guide.key then
       local position = Position(entry, guide.key, lane)
       if guide.key == "wowhead" then
-        if entry.wowhead and entry.wowhead:lower() == "bis" then return 1 end
+        if WOWHEAD_BIS[entry.wowhead] then return 1 end
         -- Show listed picks without treating a qualified first row or set pick as BiS.
         if position == 1 or (not position and entry.wowheadUnranked) then position = math.huge end
       elseif not position and entry.order[guide.key] then

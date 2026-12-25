@@ -198,6 +198,8 @@ local function SourceKind(entry, source)
   local title = entry.acquisition and entry.acquisition.title or ""
   local text = (title .. " " .. source):lower()
   if text:find("raid token", 1, true) then return "raidQuest" end
+  -- Several dungeon bosses fight in an arena. Their drops aren't PvP rewards.
+  if text:find("dungeon drop", 1, true) then return "dungeon" end
   if text:find("pvp", 1, true) or text:find("honor vendor", 1, true)
       or text:find("arena", 1, true) then return "pvp" end
   if text:find("reputation", 1, true) or text:find("exalted", 1, true)
@@ -208,7 +210,7 @@ local function SourceKind(entry, source)
   end
   if text:find("raid drop", 1, true) or text:find("hyjal summit", 1, true)
       or text:find("barrow deeps", 1, true) or text:find("onyxia's lair", 1, true) then return "raid" end
-  if text:find("dungeon drop", 1, true) or text:find("upper blackrock spire", 1, true)
+  if text:find("upper blackrock spire", 1, true)
       or text:find("lower blackrock spire", 1, true) or text:find("blackrock depths", 1, true)
       or text:find("scholomance", 1, true) or text:find("stratholme", 1, true)
       or text:find("dire maul", 1, true) then return "dungeon" end
@@ -233,7 +235,7 @@ local function PresentSource(entry, source)
       return "Source not confirmed · " .. raw
     end
     local kind = SourceKind(entry, raw)
-    if SOURCE_LABELS[kind] then return SOURCE_LABELS[kind] .. " · " .. raw end
+    if SOURCE_LABELS[kind] then return SOURCE_LABELS[kind] .. " · " .. raw, kind end
   end
   return source
 end
@@ -285,7 +287,8 @@ local function RenderCards(module, entries, fromSet, wowtbcView)
     local item, acquisition = pick and pick.item or entry.item, entry.acquisition
     local id = item[1]
     local source = searching and module.searchSources[entry] or (acquisition.title .. " · " .. acquisition.instructions)
-    source = PresentSource(entry, source)
+    local kind
+    source, kind = PresentSource(entry, source)
     if entry.price then source = entry.price .. " Undermine Reals · " .. source end
     if pick and pick.contextLabel then source = pick.contextLabel .. ": " .. pick.position .. " · " .. source end
     card.item, card.entry, card.setPick = item, entry, pick
@@ -295,7 +298,7 @@ local function RenderCards(module, entries, fromSet, wowtbcView)
     card.faction:SetText(searching and (entry.slot .. (faction and (" · " .. faction) or "")) or faction or "")
     if searching then card.guideLabel:SetText(entry.guideName) end
     card.source:SetText((source:gsub("\n", " ")))
-    card.source:SetTextColor(unpack(SOURCE_COLORS[SourceKind(entry, source)] or COLOR.muted))
+    card.source:SetTextColor(unpack(SOURCE_COLORS[kind or SourceKind(entry, source)] or COLOR.muted))
     card.star:SetShown(module:IsWanted(entry))
     card.rank:SetText(RankLabel(entry, pick, wowtbcView, module.placement))
     card.nextMatch, module.rows[id] = module.rows[id], card

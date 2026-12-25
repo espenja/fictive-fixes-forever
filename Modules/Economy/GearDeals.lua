@@ -426,8 +426,8 @@ function Module:FindDeals(filters)
     local typeMenu = listing.class == "weapon" and "weapons" or "types"
     local subtype = item and item.subtype
     AddGearChoices(gearChoices, listing, typeMenu, subtype)
-    -- Cache suffix names while the auction house is open, even for filtered listings.
-    local variantName = item and listing.itemID and BrowseVariantName(listing)
+    -- The auction key can supply the suffix before the item loads, but only while the auction house is open.
+    local variantName = listing.itemID and BrowseVariantName(listing)
     local bisPick = bisItems and bisItems[listing.itemID or C_Item.GetItemInfoInstant(listing.link)]
     if not bisItems or bisPick then
       local matchesGear = not hasGearFilter or gear.slots[listing.class] or gear.slots[listing.slot]

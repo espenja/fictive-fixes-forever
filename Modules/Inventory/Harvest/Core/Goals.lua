@@ -9,7 +9,8 @@ function H.AfterPickup(entry)
   if not entry.price then return end
   local total = M.session.value
   local before = total - entry.price * entry.count
-  for step = math.floor(before / MILESTONE) + 1, math.floor(total / MILESTONE) do
+  -- One pickup can cross several milestones, but they share one burst animation.
+  if math.floor(total / MILESTONE) > math.floor(before / MILESTONE) then
     H.Celebrate("milestone")
   end
 end

@@ -2491,6 +2491,14 @@ try {
         end
         expectOrder(ids)
       end
+      do
+        local check = pick("Waist").check
+        inventory.WaistSlot = MakeLink(18405, "Belt of the Archmage")
+        events.PLAYER_EQUIPMENT_CHANGED(Module)
+        assert(check:IsShown() and check.tint[2] > check.tint[1], "A Wowhead BiS / Pre-BiS pick counts as BiS")
+        inventory.WaistSlot = nil
+        events.PLAYER_EQUIPMENT_CHANGED(Module)
+      end
       pick("Rings")
       expectGuideBadges(row(1))
       expectGuideBadges(row(2))
@@ -3488,6 +3496,10 @@ try {
       assert(Module.rows[22267].source.TextColor[3] > Module.rows[22267].source.TextColor[1], "Dungeon drops use blue")
       assert(Module.rows[226773].source.TextColor[1] > Module.rows[226773].source.TextColor[3], "Quests use gold")
       assert(Module.rows[10250].source.TextColor[3] > Module.rows[10250].source.TextColor[1], "World drops use a neutral tint")
+      pick("Waist")
+      local sash = Module.rows[11662].source
+      assert(has(sash.Text, "Ring of Law arena") and sash.TextColor[3] > sash.TextColor[1],
+        "The Blackrock Depths arena gives dungeon loot, not PvP rewards")
       pick("Hands")
       assert(Module.rows[273885].source.TextColor[2] > Module.rows[273885].source.TextColor[3], "Crafted items use teal")
       pick("Head")

@@ -62,7 +62,7 @@ function R.ResolveRule(map, selected, herbs, rule, route, rows, profession)
   local priced = rule.minUnit or rule.minNode or rule.top
   for _, row in ipairs(rows or R.HerbStats(map, selected, route, profession)) do
     local id, price = row.id, row.price
-    if (not priced or price) and (not required or required[id])
+    if not result[id] and (not priced or price) and (not required or required[id])
       and (not rule.minUnit or price >= rule.minUnit)
       and (not rule.minNode or row.visits > 0 and 1.0 * price * row.count >= 1.0 * rule.minNode * row.visits) then
       local owned = inventory and inventory(id)

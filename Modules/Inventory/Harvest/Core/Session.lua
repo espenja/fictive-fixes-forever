@@ -287,7 +287,11 @@ local function DisplayRow(key, name, order, default)
     end,
     set = function(_, value)
       SettingsForProfile()[key] = value
-      if Module.panel then Module:Refresh() end
+      if key == "showStats" or key == "showEncounters" then
+        H.RefreshTrackerLayout()
+      elseif Module.panel then
+        Module:Refresh()
+      end
     end}
 end
 

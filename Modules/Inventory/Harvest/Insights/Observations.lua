@@ -153,9 +153,13 @@ local function Accrue(now)
   if not bucket then return end
   local dt = now - lastSample
   lastSample = now
-  -- A long gap leaves us without a reliable speed or location for that time.
-  if dt <= 0 or dt > 10 then return end
+  if dt <= 0 then return end
   local b = bucket
+  -- Discard exposure from a long gap too, so it cannot skew the next cell.
+  if dt > 10 then
+    if playerWatch then I.TickEncounters(b, 0) end
+    return
+  end
   b.seconds = b.seconds + dt
   if playerWatch then
     Add(b, "watched", dt)

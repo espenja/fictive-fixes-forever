@@ -18,12 +18,12 @@ Paths below are relative to this folder. `README.txt` describes user-facing beha
 
 | Folder | Start here |
 | --- | --- |
-| `Core/` | `Session.lua` for shared state, `Log.lua` for pickup history, `Values.lua` for pricing, `Lifecycle.lua` for events and cleanup. `Options.lua` is Harvest-specific, unlike the addon's root `Core/Options.lua`. |
-| `UI/` | `Tracker.lua` is the main frame. `Journal.lua`, `Playback.lua`, `Analysis.lua` and `Insights.lua` display reports. `RouteManager.lua`, `RouteCreate.lua`, `RoutePreview.lua`, `Planning.lua` and `Calibration.lua` handle route workflows. |
+| `Core/` | `Session.lua` holds shared state. `SessionState.lua` manages active time, zones, runs and pauses. `Log.lua` keeps pickup history, filtered views and statistics. `Values.lua` handles pricing. `Lifecycle.lua` handles events and cleanup. `Options.lua` is Harvest-specific, unlike the addon's root `Core/Options.lua`. |
+| `UI/` | `Tracker.lua` builds the frame and handles controls. `TrackerDisplay.lua` updates its appearance, layout, values and rows. `Journal.lua`, `Playback.lua`, `Analysis.lua` and `Insights.lua` display reports. `RouteManager.lua`, `RouteCreate.lua`, `RoutePreview.lua`, `Planning.lua` and `Calibration.lua` handle route workflows. |
 | `Routes/` | `Route.lua` records movement. `Loop.lua` and `Coverage.lua` plan paths. `Library.lua` owns saved routes and Trash. `RouteLayers.lua`, `MiniTrail.lua` and `Guide.lua` handle overlays and pace comparisons. |
 | `Insights/` | `Observations.lua` samples activity. `Encounters.lua` and `Background.lua` manage player detection. `Availability.lua` tracks site visits. `Intelligence.lua`, `History.lua` and `Reports.lua` prepare results for display. |
 | `Storage/` | `Storage.lua` manages archives, `Codec.lua` packs records, `Rollup.lua` aggregates older data and `StorageStats.lua` estimates usage. |
-| `Visuals/` | Fairy, seasonal artwork, detection shading and the three `.tga` textures. |
+| `Visuals/` | `MapPaint.lua` records coverage and draws both maps. `WorldPaint.lua` plans the world map rectangles. This folder also contains the fairy, seasonal artwork, detection shading, reminder circles, guide pointer and textures. |
 
 The wider refactor also touched BiS, Alchemy, the herb bag panel, Gear Deals, Bag Value, tooltip comparisons, leveling reminders, interface helpers and core options. It aimed to preserve behavior while reducing repeated scans, allocations and duplicated callbacks.
 

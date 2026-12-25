@@ -91,7 +91,7 @@ local function DrawList(list)
 end
 
 -- Search only changes the visible rows. It never changes the saved resource choices.
-local function ShowHerbs(b)
+local function ShowHerbs(b, deferDraw)
   local list = b.herbs
   local query = b.search:GetText():lower()
   local items = {}
@@ -107,7 +107,7 @@ local function ShowHerbs(b)
   end
   list.items, list.page = items, 1
   b.sort:SetText("Sort: " .. sorts[b.sortIndex])
-  DrawList(list)
+  if not deferDraw then DrawList(list) end
 end
 
 local function ReadRule(b)
@@ -175,7 +175,8 @@ local function Changed(b, sourcesChanged)
   if sourcesChanged then
     DrawList(b.sessions)
     b.herbs.stats = b.zone and R.HerbStats(b.zone.id, b.sessions.selected, b.editing, b.profession) or {}
-    ShowHerbs(b)
+    -- Summary draws the rows after it resolves the automatic matches.
+    ShowHerbs(b, b.zone and not b.recorded)
   end
   Summary(b)
   if b.editing and not b.zone then

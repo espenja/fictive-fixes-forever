@@ -5,7 +5,9 @@ local oldMap, oldCursor, oldShift, oldTooltip = frame.GetMapID, GetCursorPositio
 local hidden, viewed = R.db.hidden, 17
 R.db.hidden = true
 function frame:GetMapID() return viewed end
-local shift, mouseX, mouseY = false, 0, 0
+local oldAlt, oldFacing = IsAltKeyDown, GetPlayerFacing
+local shift, alt, mouseX, mouseY = false, false, 0, 0
+function IsAltKeyDown() return alt end
 function GetCursorPosition() return mouseX, mouseY end
 function IsShiftKeyDown() return shift end
 function Minimap:GetScript(event) return self.scripts[event] end
@@ -16,7 +18,7 @@ Q.Enable()
 local function click(button, shifted, dx, dy)
   local cx, cy = Minimap:GetCenter()
   mouseX, mouseY = (cx + dx) * 2, (cy - dy) * 2
-  shift = shifted
+  shift, alt = shifted == true, shifted == 'alt'
   Minimap:GetScript('OnMouseUp')(Minimap, button)
 end
 local function near(actual, expected, message)
@@ -42,6 +44,8 @@ assert(quick.shown and not quick.clearReminders.shown, 'Hide the clear action wh
 local function rowTop(button)
   return button.y + (button.parent == quick.clearPaint.parent and 0 or button.parent.y)
 end
+quick.lockGuide.scripts.OnClick()
+assert(options.lockGuide.get() and quick.lockGuide.text == 'Lock arrow: On')
 local originalHeight, originalOptionsY = quick.height, rowTop(quick.options)
 local spacing = rowTop(quick.paint) - rowTop(quick.clearPaint)
 local footerGap = rowTop(quick.clearPaint) - rowTop(quick.breakdown)
@@ -52,6 +56,9 @@ assert(rowTop(quick.clearPaint) - rowTop(quick.clearReminders) == spacing
   and rowTop(quick.clearReminders) - rowTop(quick.breakdown) == footerGap
   and footerGap >= quick.clearReminders.height,
   'Show the reminder action last in Maps and keep the footer separate')
+assert(Q.guide.shown and not Q.guide.mouseEnabled, 'A newly created locked guide lets clicks through')
+quick.lockGuide.scripts.OnClick()
+assert(Q.guide.mouseEnabled and not options.lockGuide.get(), 'Unlock without hiding the guide')
 local marks = addon.db.char.harvestReturnReminders
 local layer = getMini()
 assert(#stockClicks == 4 and #marks == 1 and layer.shown and overlay.shown,
@@ -75,7 +82,7 @@ assert(#marks == 0 and not layer.shown and not overlay.shown and not quick.clear
   'Shift-right-click inside the last circle clears it on both maps without a ping')
 click('RightButton', true, 80, 0)
 
-options.mapReminderColor.set(nil, 0.2, 0.4, 0.8, 0.6)
+options.mapPriorityReminderColor.set(nil, 0.2, 0.4, 0.8, 0.6)
 assert(worldLine.red == 0.2 and worldLine.opacity == 0.6 and layer.reminders[1].red == 0.2,
   'Recolor existing reminders on both maps')
 
@@ -90,10 +97,13 @@ near(arrow.ey, -100)
 assert(arrow.red == 0.2 and arrow.opacity == 0.6 and overlay.shown, 'Keep the reminder color and world map circle')
 setView(false, false, 300)
 move(0.2, 0.46, 0.4, 17)
-assert(layer.reminders.used == 32, 'Zooming out shows the circle when the spot fits again')
+local ring = layer.rings[1]
+assert(ring.shown and not arrow.shown, 'Zooming out replaces the edge arrow with a complete circle')
+near(ring.width * 56 / 64, 200 * 25 / 300, 'Keep the visible ring diameter at 50 yards')
+near(ring.x, (marks[1].x - 0.46) * 3000 / 3)
 setView(true, false, 100)
 move(0.2, 0.46, 0.4, 17)
-assert(layer.reminders.used == 2 and arrow.ey < -180 and arrow.ey < arrow.sy,
+assert(not ring.shown and layer.reminders.used == 2 and arrow.ey < -180 and arrow.ey < arrow.sy,
   'The arrow rotates to point down when facing west')
 near(arrow.ex, 100)
 
@@ -108,9 +118,10 @@ assert(arrow.ex > roundTip + 15 and arrow.ey < -180 and arrow.ex < 200 and arrow
 
 setView(true, false, 100)
 move(0.2, 0.505, 0.4, 17)
-assert(layer.reminders.used == 32, 'Walking back within range restores the circle')
-near(layer.reminders[1].sx, 125)
-near(layer.reminders[1].sy, -165, 'An eastward reminder rotates below the player when facing west')
+assert(ring.shown and not arrow.shown, 'Walking back within range restores the circle')
+near(ring.width * 56 / 64, 50)
+near(ring.x, 0)
+near(ring.y, -65, 'An eastward reminder rotates below the player when facing west')
 click('RightButton', true, 0, -70)
 assert(#marks == 2 and #stockClicks == 4)
 near(marks[2].x, 0.505 - 70 / 3000, 'A click above the player faces west on a rotating minimap')
@@ -124,7 +135,7 @@ assert(#marks == 2 and marks[2] == west and layer.shown and overlay.shown and #s
 
 Q.Disable()
 R.StopMaps()
-assert(not layer.shown and not overlay.shown)
+assert(not layer.shown and not overlay.shown and not Q.guide.shown)
 click('RightButton', true, 0, 0)
 assert(#stockClicks == 5 and #marks == 2, 'Disabling Harvest restores native click behavior')
 Q.Enable()
@@ -132,7 +143,8 @@ R.RefreshMaps()
 assert(layer.shown and overlay.shown and #marks == 2, 'Re-enabling draws the saved reminders')
 
 move(0.5, 0.522, 0.4, 18)
-assert(#marks == 2 and not layer.shown and overlay.shown, 'Returning on a different map does not clear a reminder')
+assert(#marks == 2 and not layer.shown and overlay.shown and not Q.guide.shown,
+  'A different zone does not clear a reminder or guide the player to it')
 viewed = 18
 move(0.5, 0.522, 0.4, 18)
 assert(not overlay.shown, 'Only show reminders on the world map they belong to')
@@ -160,13 +172,108 @@ assert(quick.clearReminders.shown and not overlay.shown, 'Offer to clear reminde
 click('RightButton', true, 0, -70)
 assert(layer.shown and overlay.shown)
 quick.clearReminders.scripts.OnClick()
-assert(not addon.db.char.harvestReturnReminders and not layer.shown and not overlay.shown,
+assert(not addon.db.char.harvestReturnReminders and not layer.shown and not overlay.shown and not Q.guide.shown,
   'Clear saved reminders across all zones and hide them on both maps')
 assert(quick.shown and not quick.clearReminders.shown and quick.height == originalHeight and rowTop(quick.options) == originalOptionsY,
   'Remove the clear action without closing the menu or leaving an empty row')
 shift = false
 clickCrest(nil, 'RightButton')
 GameTooltip = oldTooltip
+
+-- The screen arrow follows the player, even with a north-up or hidden minimap.
+local facing = 0
+function GetPlayerFacing() return facing end
+setView(false, false, 100)
+viewed = 17
+move(0.5, 0.5, 0.4, 17)
+options.mapReminderColor.set(nil, 0.9, 0.7, 0.1, 0.8)
+click('RightButton', 'alt', 0, -40)
+local guide = Q.guide
+local function drag(frame, x, y, interrupted)
+  function frame:StartMoving() self.moving = true end
+  function frame:StopMovingOrSizing() self.moving = false end
+  function frame:GetPoint() return 'TOP', UIParent, 'TOP', self.x, self.y end
+  frame.scripts.OnDragStart(frame)
+  assert(frame.moving)
+  frame.x, frame.y = x, y
+  if interrupted then frame:Hide() else frame.scripts.OnDragStop(frame) end
+  assert(not frame.moving, 'Stop dragging when the guide disappears')
+end
+drag(guide, 93, -170)
+guide:Hide()
+Q.guide = nil
+move(0.1, 0.5, 0.4, 17)
+guide = Q.guide
+assert(guide.x == 93 and guide.y == -170, 'Restore the guide independently of the tracker')
+options.lockGuide.set(nil, true)
+guide.scripts.OnDragStart(guide)
+assert(not guide.mouseEnabled and not guide.dragging, 'A locked guide cannot be dragged')
+options.lockGuide.set(nil, false)
+assert(guide.mouseEnabled and guide.x == 93 and guide.y == -170, 'Unlock in the same place')
+drag(guide, -30, -140, true)
+move(0.1, 0.5, 0.4, 17)
+assert(H.settings().guidePosition[3] == -30 and guide.shown, 'Keep the last position after an interrupted drag')
+H.settings().guidePosition = nil
+local function heading()
+  near(guide.arrow.rotation, guide.gem.rotation, 'The gem and rim must stay aligned')
+  return guide.arrow.rotation
+end
+local pending = addon.db.char.harvestReturnReminders
+assert(#pending == 1 and not pending[1].high and guide.shown and guide.label.text == 'Normal  ·  40 yd')
+near(heading(), 0, 'Face north for a northern target')
+local originalTheme = options.theme.get()
+options.theme.set(nil, 'frost')
+move(0.1, 0.5, 0.4, 17)
+assert(guide.gem.red == 0.43 and guide.gem.green == 0.84 and guide.gem.blue == 1)
+assert(worldLine.red == 0.9 and ring.red == 0.9, 'The theme must not override circle colors')
+click('RightButton', true, 90, 0)
+near(heading(), -math.pi / 2, 'An eastern target points right')
+assert(pending[2].high and guide.label.text == 'High  ·  90 yd' and guide.gem.red == 0.43,
+  'A more distant priority circle takes over immediately without replacing the theme')
+options.theme.set(nil, 'ember')
+move(0.1, 0.5, 0.4, 17)
+assert(guide.gem.red == 1 and guide.gem.green == 0.67 and guide.gem.blue == 0.38)
+options.greyscale.set(nil, true)
+move(0.1, 0.5, 0.4, 17)
+assert(guide.gem.red == guide.gem.blue and guide.gem.red == guide.gem.green)
+options.greyscale.set(nil, false)
+options.theme.set(nil, originalTheme)
+click('RightButton', true, -60, 0)
+click('RightButton', 'alt', 0, 70)
+near(heading(), math.pi / 2, 'A western target points left')
+assert(#stockClicks == 5 and #pending == 4 and guide.label.text == 'High  ·  60 yd',
+  'Select the nearest high-priority circle, not the latest click or the closest normal circle')
+facing = math.pi / 2
+move(0.1, 0.5, 0.4, 17)
+near(heading(), 0, 'Facing west puts a western target straight ahead')
+facing = nil
+move(0.1, 0.5, 0.4, 17)
+assert(not guide.shown, 'Hide the arrow when facing is unavailable')
+facing = 0
+setCombat(true)
+move(0.1, 0.5, 0.4, 17)
+assert(not guide.shown and not timers[0.1])
+setCombat(false)
+R.RefreshMaps(nil, 'PLAYER_REGEN_ENABLED')
+assert(guide.shown and guide.label.text == 'High  ·  60 yd')
+Minimap:Hide()
+move(0.1, 0.5 - 60 / 3000, 0.4, 17)
+near(heading(), -math.pi / 2)
+assert(#pending == 3 and guide.label.text == 'High  ·  150 yd',
+  'Arriving at one priority circle guides to the next before any normal circle')
+move(0.1, 0.5 + 90 / 3000, 0.4, 17)
+near(heading(), math.atan2(90, 40))
+assert(#pending == 2 and guide.label.text == 'Normal  ·  98 yd',
+  'Fall back to the nearest normal circle in yards')
+move(0.1, 0.5, 0.38, 17)
+near(math.abs(heading()), math.pi)
+assert(#pending == 1 and guide.label.text == 'Normal  ·  110 yd')
+move(0.1, 0.5, 0.435, 17)
+assert(#pending == 0 and not guide.shown and not timers[0.1] and not timers[0.5],
+  'Hide the arrow and stop the timer after the last arrival')
+Minimap:Show()
+IsAltKeyDown, GetPlayerFacing = oldAlt, oldFacing
+H.settings().mapPriorityReminderColor = nil
 
 H.settings().mapReminderColor = nil
 Minimap.GetEffectiveScale = nil

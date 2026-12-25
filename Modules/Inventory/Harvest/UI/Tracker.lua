@@ -1,4 +1,4 @@
--- Render the main tracker, recent pickups and floating loot notices.
+-- Build the tracker and handle its controls, prompts and floating notices.
 local addonName, addonTable = ...
 local H = addonTable.Harvest
 local Module, SettingsForProfile, Money = H.module, H.settings, H.Money
@@ -48,7 +48,7 @@ local function CreateRow(parent, notice)
   return row
 end
 
-local function SetRow(row, entry, price, theme, summary)
+function H.SetTrackerRow(row, entry, price, theme, summary)
   row.icon:SetTexture(entry.icon)
   row.icon:SetDesaturated(theme.greyscale or false)
   row.name:SetText(entry.name)
@@ -86,7 +86,7 @@ function Module:Notify(entry, price)
     self.notices[#self.notices + 1] = row
   end
   local theme = H.Theme()
-  SetRow(row, entry, price, theme)
+  H.SetTrackerRow(row, entry, price, theme)
   H.StyleNotice(row, entry, price)
   row.age = 0
   Animate(row, 0)
@@ -259,6 +259,7 @@ local function CreateQuickSettings(panel)
   Add("minimap", "Minimap ring", rings.showHerbRange)
   Add("world", "World map ring", rings.showWorldHerbRange)
   Add("facing", "Facing line", rings.showHerbFacing)
+  Add("lockGuide", rings.lockGuide.name, rings.lockGuide)
   Add("paint", "Map paint", rings.mapPaint)
   menu.clearPaint = Row(rings.clearMapPaint.name, rings.clearMapPaint.func)
   local reminders = H.MapReminders
@@ -518,12 +519,7 @@ function Module:CreatePanel()
     self:Refresh()
   end, -20)
   panel.summaryOffset = 0
-  panel:SetScript("OnMouseWheel", function(_, delta)
-    local offset = math.max(0, math.min(panel.summaryOffset - delta, #panel.summaryRows - #panel.rows))
-    if offset == panel.summaryOffset then return end
-    panel.summaryOffset = offset
-    self:Refresh()
-  end)
+  panel:SetScript("OnMouseWheel", H.ScrollSummary)
   panel.empty = Label(panel, "GameFontDisable", "TOP", 0, -105)
   panel.rows = {}
   for i = 1, 10 do
@@ -543,215 +539,6 @@ function Module:CreatePanel()
     H.StopClock()
   end)
   panel:Hide()
-end
-
-local function UpdateEncounters(self)
-  local row = self.panel.encounters
-  if not row:IsShown() then return end
-  local count, watched = H.Insights.EncounterTotals()
-  local enabled = H.Insights.Enabled("record") and H.Insights.Enabled("players")
-  local active = enabled and (watched > 0 or count > 0 or H.Insights.Nearby() ~= nil)
-  if row.count == count and row.watched == watched and row.enabled == enabled and row.active == active then return end
-  row.count, row.watched, row.enabled, row.active = count, watched, enabled, active
-  row.total:SetText("Player encounters: " .. (active and count or enabled and "—" or "Off"))
-  local rate = enabled and watched >= 1 and ("%.1f"):format(count * 3600 / watched) or "—"
-  row.rate:SetText(rate .. " encounters/hr")
-end
-
-function Module:Tick()
-  local seconds = self:Seconds()
-  local clock = self.paused and "Paused" or self.log and H.Clock(seconds) or "Stopped"
-  if self.log and self.log.autoPause then clock = "Paused: " .. self.log.autoPause end
-  if self.inCity == "loading" then clock = "Loading"
-  elseif self.inCity then clock = self.log and "Paused (city)" or "In city" end
-  self.panel.clock:SetText(clock)
-  self.panel.rate:SetText(H.Rate(self.value, seconds, self.missing))
-  H.UpdateStats(seconds)
-  UpdateEncounters(self)
-  if self.panel.isCompact then self.panel.nodes:SetText(clock) end
-  H.TickGoal(seconds)
-  H.UpdateGuide(self.panel, seconds)
-  local journal = self.journal
-  if journal and journal:IsShown() and (journal.tab == "Sessions" or journal.tab == "Zones" or journal.tab == "Runs") then
-    H.DrawJournal()
-  end
-end
-
-local bagLabels = {herbs = "Herbs in bags", mining = "Minerals in bags", both = "Materials in bags", all = "Gold received"}
-
-local function ByItemName(a, b)
-  if a.name == b.name then return a.id < b.id end
-  return a.name < b.name
-end
-
-local function ByItemValue(a, b)
-  if a.value == b.value then return ByItemName(a, b) end
-  return a.value > b.value
-end
-
-local function Summarize(self, panel, byValue)
-  local rows, byID = panel.summaryRows, panel.summaryByID
-  if not rows then
-    rows, byID = {}, {}
-    panel.summaryRows, panel.summaryByID = rows, byID
-  end
-  wipe(byID)
-  local used = 0
-  -- Group variants into one item row, but value each variant with its own quote.
-  for key, count in pairs(self.counts) do
-    local entry = self.itemEntries[key]
-    local row = byID[entry.id]
-    if not row then
-      used = used + 1
-      row = rows[used] or {}
-      rows[used], byID[entry.id] = row, row
-      row.id, row.name, row.icon = entry.id, entry.name, entry.icon
-      row.count, row.value, row.missing = 0, 0, false
-    elseif entry.name < row.name then
-      row.name, row.icon = entry.name, entry.icon
-    end
-    row.count = row.count + count
-    local price = self.prices[key]
-    if price then row.value = row.value + price * count else row.missing = true end
-  end
-  for i = #rows, used + 1, -1 do rows[i] = nil end
-  table.sort(rows, byValue and ByItemValue or ByItemName)
-  return rows
-end
-
-local function ListRows(self, panel, compact, summary, byValue)
-  local session = summary and self.session or nil
-  if panel.summarySession ~= session or panel.summarySort ~= byValue then
-    panel.summarySession, panel.summarySort = session, byValue
-    panel.summaryOffset = 0
-  end
-  if compact or not summary then
-    panel:EnableMouseWheel(false)
-    return self.history, 0, compact and 0 or #self.history
-  end
-  local entries = Summarize(self, panel, byValue)
-  local maxOffset = math.max(0, #entries - #panel.rows)
-  panel.summaryOffset = math.min(panel.summaryOffset, maxOffset)
-  panel:EnableMouseWheel(maxOffset > 0)
-  return entries, panel.summaryOffset, math.min(#panel.rows, #entries)
-end
-
-function Module:Refresh()
-  local panel = self.panel
-  if not panel:IsShown() then return end
-  local settings = SettingsForProfile()
-  local key = settings.theme
-  local theme = H.Theme()
-  H.ApplyCrest(panel, key)
-  local base, accent = theme.base, theme.accent
-  local grey = theme.greyscale or false
-  panel.bagIcon:SetDesaturated(grey)
-  if grey then
-    panel.bags:SetTextColor(1, 1, 1)
-    panel.rate:SetTextColor(1, 1, 1)
-  else
-    panel.bags:SetTextColor(1, 0.82, 0)
-    panel.rate:SetTextColor(1, 0.82, 0)
-  end
-  H.UpdateLights(panel.lights, accent)
-  panel.bg:SetColorTexture(base[1], base[2], base[3], 0.94)
-  panel.strip:SetColorTexture(unpack(accent))
-  panel.header:SetColorTexture(accent[1], accent[2], accent[3], 0.09)
-  panel.title:SetTextColor(unpack(accent))
-  panel.clock:SetTextColor(unpack(accent))
-  local all, mode = self.allLoot, self.mode
-  local unit = all and "items" or mode == "herbs" and "herbs" or "materials"
-  if panel.quickSettings and panel.quickSettings:IsShown() then panel.quickSettings.refresh() end
-  local compact = settings.compact or false
-  local summary = settings.summary == true
-  panel.isCompact = compact
-  local showEncounters = not compact and self.log ~= nil and settings.showEncounters ~= false
-  local showStats = settings.showStats ~= false
-  panel.recent:SetShown(showStats)
-  panel.nodes:SetShown(showStats or compact)
-  panel.space:SetShown(showStats)
-  panel.bagIcon:SetShown(showStats)
-  panel.encounters:SetShown(showEncounters)
-  panel.compact:SetText(compact and "Expand" or "Compact")
-  panel.total:SetShown(not compact)
-  panel.clock:SetShown(not compact)
-  panel.title:SetText(mode == "both" and "Herbs + Mining" or H.modeNames[mode])
-  panel.mode:SetText(all and "Show herbs" or "Show all")
-  panel.bagLabel:SetText(compact and "Session value" or bagLabels[mode])
-  panel.items:SetText(mode == "herbs" and "Herbs" or "Items")
-  panel.session:SetText(not self.log and "Start" or self.paused and "Finish" or "Stop")
-  panel.session:SetShown(self.log ~= nil or not self.inCity)
-  if self.inCity == "loading" then
-    panel.empty:SetText("Waiting for your zone.")
-  elseif self.inCity then
-    panel.empty:SetText("Tracking is off in cities.")
-  elseif not self.log then
-    panel.empty:SetText("Click Start to record a session.")
-  else
-    panel.empty:SetText(all and "No loot yet." or "No " .. unit .. " gathered yet.")
-  end
-  local bags, unknown, free = H.RefreshValues(self, compact)
-  local prices = self.prices
-  local space = free == 0 and "Bags full" or (free .. " free")
-  if free <= 3 then
-    if grey then space = free > 0 and ("Low: " .. free .. " free") or space
-    else space = "|cffff715a" .. space .. "|r" end
-  end
-  panel.space:SetText(space)
-  panel.pause:SetText(self.paused and "Resume" or "Pause")
-  local reason = self.log and self.log.autoPause
-  panel.pause:SetShown(self.started ~= nil and not self.inCity and (not reason or reason == "Idle"))
-  panel.total:SetText("Session: " .. self.quantity .. " " .. unit .. "   ·   " .. Money(self.value, self.missing))
-  panel.bags:SetText(compact and Money(self.value, self.missing) or Money(all and self.cash or bags, unknown))
-  local extra = H.RefreshGoal()
-  if compact then panel.goal:Hide(); extra = 0 end
-  self:Tick()
-  if self.paused then H.StopClock() end
-  if self.started and not self.paused and not self.timer then self.timer = self:ScheduleRepeatingTimer("Tick", 1) end
-  local entries, rowOffset, count = ListRows(self, panel, compact, summary, settings.summaryByValue == true)
-  panel.empty:SetShown(not compact and count == 0)
-  panel.statsDivider:SetShown(count > 0 and (showStats or showEncounters))
-  panel.statsDivider:SetColorTexture(accent[1], accent[2], accent[3], 0.55)
-  panel.buttonDivider:SetColorTexture(accent[1], accent[2], accent[3], 0.55)
-  local guide = H.GuideHeight()
-  panel.guideName:SetShown(guide > 0)
-  panel.guidePace:SetShown(guide > 0)
-  panel.stopGuide:SetShown(guide > 0)
-  local encounterHeight = 0
-  if showEncounters then
-    encounterHeight = panel.encounters:GetHeight()
-    panel.encounters:SetPoint("TOP", panel.footer, "TOP", 0, 0)
-  end
-  panel.recent:SetPoint("TOPLEFT", 10, -3 + encounterHeight)
-  panel.nodes:SetPoint("TOP", 16, -3 + encounterHeight)
-  panel.space:SetPoint("TOPRIGHT", -10, -3 + encounterHeight)
-  -- Compact keeps its clock in the stats row even when the other counters are hidden.
-  local offset = encounterHeight - ((showStats or compact) and 0 or 19)
-  panel.statsDivider:ClearAllPoints()
-  panel.statsDivider:SetPoint("BOTTOMLEFT", panel.footer, "TOPLEFT", 10, offset + 3)
-  if guide > 0 then
-    panel.guideName:SetPoint("BOTTOMLEFT", 12, 69 + offset)
-    panel.guidePace:SetPoint("BOTTOMLEFT", 12, 53 + offset)
-    panel.stopGuide:SetPoint("BOTTOMRIGHT", -6, 63 + offset)
-  end
-  panel:SetHeight(guide + offset + (compact and 127 or 157 + extra + math.max(1, count) * 24))
-  if panel.extra ~= extra then
-    panel.extra = extra
-    panel.empty:SetPoint("TOP", 0, -105 - extra)
-    for i, row in ipairs(panel.rows) do row:SetPoint("TOP", 0, -100 - extra - (i - 1) * 24) end
-  end
-  for i, row in ipairs(panel.rows) do
-    local entry = i <= count and entries[rowOffset + i]
-    if entry then
-      row.bg:SetColorTexture(accent[1], accent[2], accent[3], not summary and i == 1 and 0.14 or (i % 2 == 0 and 0.04 or 0))
-      local price = not summary and (entry.id == 0 and entry.price or prices[entry.variant or entry.id])
-      SetRow(row, entry, price, theme, summary)
-    else
-      row:Hide()
-    end
-  end
-  local j = self.journal
-  if j and j.tab ~= "Sessions" and j.tab ~= "Zones" and j.tab ~= "Runs" then H.DrawJournal() end
 end
 
 function H.ShowPickup(entry)

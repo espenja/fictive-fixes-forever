@@ -28,15 +28,17 @@ move(0.2, 0.005, 0.4, 17)
 local paint = overlay.paint
 local function surfaceStrength(surface, x, y)
   local px, py = x * surface.width, y * surface.height
-  local result = 0
-  for i = 1, surface.paint.used do
-    local strip = surface.paint[i]
-    if px >= strip.x and px < strip.x + strip.width and py >= -strip.y and py < -strip.y + strip.height then
-      assert(result == 0, 'Display each part of the brush only once')
-      result = strip.opacity
+  local found
+  for _, pool in pairs(surface.paint.chunks or {surface.paint}) do
+    for i = 1, pool.used do
+      local strip = pool[i]
+      if px >= strip.x and px < strip.x + strip.width and py >= -strip.y and py < -strip.y + strip.height then
+        assert(strip.shown and not found, 'Display each part of the brush only once')
+        found = strip
+      end
     end
   end
-  return result
+  return found and found.opacity or 0, found
 end
 local function strength(x, y) return surfaceStrength(overlay, x, y) end
 local function near(actual, expected, message)
@@ -71,7 +73,8 @@ move(0.2, nil, nil, 17)
 move(0.2, 0.89, 0.4, 17)
 near(strength(0.89, 0.4), twice, 'Missing positions start a new stroke')
 color.set(nil, 0.1, 0.2, 0.8, 0.24)
-assert(paint[1].green == 0.2 and paint[1].blue == 0.8)
+local _, recolored = strength(0.89, 0.4)
+assert(recolored.green == 0.2 and recolored.blue == 0.8)
 near(strength(0.89, 0.4), 1 - (1 - 0.24)^2, 'Changing opacity updates existing coats')
 
 setCombat(true)
@@ -102,9 +105,13 @@ toggle.set(nil, 'always')
 assert(overlay.shown and strength(0.6, 0.3) == 0, 'Disabling hides existing paint and does not record travel')
 fade.set(nil, 1)
 move(30, 0.2, 0.3, 18)
-near(strength(0.2, 0.3), 1 - (1 - 0.24 * (25 / 60)) * (1 - 0.24), 'A new coat blends with a faded old coat')
+local function shade(value)
+  local interval = (1 - (1 - 0.24)^8) / 32
+  return math.floor(value / interval + 0.5) * interval
+end
+near(strength(0.2, 0.3), shade(1 - (1 - 0.24 * (25 / 60)) * (1 - 0.24)), 'A new coat blends with a faded old coat')
 move(25, 0.2, 0.3, 18)
-near(strength(0.2, 0.3), 0.24 * (35 / 60), 'The first coat fades independently of the second')
+near(strength(0.2, 0.3), shade(0.24 * (35 / 60)), 'The first coat fades independently of the second')
 fade.set(nil, 0)
 near(strength(0.2, 0.3), 0.24, 'Turning off fade does not restore an expired coat')
 fade.set(nil, 1)
@@ -120,11 +127,19 @@ for i = 202, 218 do
   assert(strength(i / 1000, 0.3) > 0, 'A small brush paints between samples without gaps')
 end
 radius.set(nil, 290)
+fade.set(nil, 1)
+mapFrame:Hide()
 for _, x in ipairs({0.13, 0.37, 0.62, 0.87}) do
   move(0.2, x, 0.25, 18)
   move(0.2, x, 0.75, 18)
 end
-assert(strength(0.13, 0.25) == 0 and strength(0.87, 0.75) > 0, 'The limit evicts old paint before recent paint')
+mapFrame:Show()
+move(28.6, 0.87, 0.75, 18)
+near(strength(0.13, 0.25), shade(0.12), 'Keep the first coat at half strength beyond 32,768 cells')
+move(30.1, 0.87, 0.75, 18)
+assert(strength(0.13, 0.25) == 0 and strength(0.87, 0.75) > 0, 'Expire only the oldest stroke after its full minute')
+fade.set(nil, 0)
+assert(strength(0.13, 0.75) == 0 and strength(0.87, 0.75) > 0, 'Turning fade off restores the untimed storage limit')
 clear.func()
 assert(not overlay.shown)
 toggle.set(nil, 'off')
@@ -164,6 +179,14 @@ assert(minimap.paint[1].red == 0.8, 'Use the same color on both maps')
 opacity.set(nil, 20)
 near(miniStrength(0.5, 0.5), 0.1, 'Apply minimap opacity without waiting for movement')
 near(strength(0.28, 0.5), 0.7, 'Do not change world map opacity')
+local worldOpacity = options.worldMapPaintOpacity
+worldOpacity.set(nil, 50)
+near(strength(0.28, 0.5), 0.35, 'Dim existing paint without changing the base coat')
+worldOpacity.set(nil, 0)
+assert(not overlay.shown and minimap.shown, 'Hide only the world map trail')
+near(miniStrength(0.5, 0.5), 0.1, 'Keep the minimap opacity unchanged')
+worldOpacity.set(nil, 100)
+near(strength(0.28, 0.5), 0.7, 'Restore the existing trail')
 move(0.2, nil, nil, 17)
 assert(not minimap.shown, 'Hide paint when player coordinates are missing')
 move(0.2, 0.28, 0.5, 17)
@@ -228,6 +251,23 @@ do
   toggle.set(nil, 'always')
   assert(overlay.shown and strength(0.72, 0.5) > 0 and strength(0.75, 0.5) == 0,
     'Keep old paint without recording travel after the session')
+  clear.func()
+  -- New overlaps near the top must leave distant paint in place.
+  radius.set(nil, 60)
+  move(0.2, 0.5, 0.8, 17)
+  local initial, distant = strength(0.5, 0.8)
+  local moves, setPoint = 0, distant.SetPoint
+  function distant:SetPoint(...)
+    moves = moves + 1
+    setPoint(self, ...)
+  end
+  for i = 1, 3 do
+    move(0.2, 0.25, 0.2, 17)
+    move(0.2, 0.45, 0.2, 17)
+  end
+  distant.SetPoint = setPoint
+  near(strength(0.25, 0.2), 1 - (1 - initial)^3, 'Blend every pass through the upper trail')
+  assert(moves == 0 and strength(0.5, 0.8) == initial, 'Do not reposition unchanged paint while moving')
   clear.func()
   m.sessions = savedSessions
   worldRing.set(nil, savedRing)

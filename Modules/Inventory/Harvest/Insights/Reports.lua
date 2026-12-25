@@ -136,9 +136,11 @@ local function FarmRows(byName)
     Total(group, data.value, data.missing)
   end
   for _, log in ipairs(M.sessions) do
-    local s = H.View(log)
-    if byName then Include(H.FarmName(log), s)
-    else for name, zone in pairs(s.zones) do Include(name, zone) end end
+    if byName then
+      Include(H.FarmName(log), H.Storage.Summary(log))
+    else
+      for name, zone in pairs(H.View(log).zones) do Include(name, zone) end
+    end
   end
   for _, row in ipairs(rows) do
     row.rate = row.seconds >= 1 and row.value / row.seconds or -1

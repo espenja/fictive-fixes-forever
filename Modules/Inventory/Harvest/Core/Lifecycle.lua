@@ -7,6 +7,7 @@ local castEvents = {"UNIT_SPELLCAST_START", "UNIT_SPELLCAST_FAILED", "UNIT_SPELL
 
 local function OpenTracker(input)
   if input:match("^%s*miss%s*$") then return H.ShowGatherMiss() end
+  if input:match("^%s*paintstats%s*$") then return H.MapPaint.PrintStats() end
   local name = input:match("^name%s+(.+)$")
   if name and Module.log then H.RenameSession(Module.log, name) end
   Module:Open()

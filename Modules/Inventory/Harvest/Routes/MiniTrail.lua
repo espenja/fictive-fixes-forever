@@ -78,6 +78,11 @@ local function Transparency()
   return H.settings().herbRangeTransparency or 15
 end
 
+local function WorldTransparency()
+  local settings = H.settings()
+  return settings.worldHerbRangeTransparency or settings.herbRangeTransparency or 15
+end
+
 -- Intersections at a square edge can round just outside the minimap.
 local function Clamp(value)
   return math.max(0, math.min(1, value))
@@ -195,7 +200,7 @@ function R.DrawWorldRange(overlay, x, y, map)
     world.lines = {}
     overlay.range = world
   end
-  local yards, color, alpha = Radius(), Color(), 1 - Transparency() / 100
+  local yards, color, alpha = Radius(), Color(), 1 - WorldTransparency() / 100
   local w, h = 2 * yards * overlay.width / width, 2 * yards * overlay.height / height
   if world.w ~= w or world.h ~= h or world.color ~= color or world.alpha ~= alpha then
     world.w, world.h, world.color, world.alpha = w, h, color, alpha
@@ -314,12 +319,25 @@ options.herbRangeColor = {
 }
 
 options.herbRangeTransparency = {
-  type = "range", name = "Ring transparency (%)", order = 4.64, min = 0, max = 100, step = 1,
+  type = "range", name = "Minimap ring transparency (%)", order = 4.64, min = 0, max = 100, step = 1,
   desc = "0% is solid. 100% is invisible. Default: 15%.",
   get = Transparency,
   set = function(_, value)
-    H.settings().herbRangeTransparency = value
-    H.RefreshHerbRange()
+    local settings = H.settings()
+    -- Preserve the old shared value before the first minimap-only change.
+    settings.worldHerbRangeTransparency = WorldTransparency()
+    settings.herbRangeTransparency = value
+    if ring and ring:IsShown() then DrawRange(ring) end
+  end,
+}
+
+options.worldHerbRangeTransparency = {
+  type = "range", name = "World map ring transparency (%)", order = 4.645, min = 0, max = 100, step = 1,
+  desc = "0% is solid. 100% is invisible. Does not change the minimap ring or facing line.",
+  get = WorldTransparency,
+  set = function(_, value)
+    H.settings().worldHerbRangeTransparency = value
+    if H.RangeVisible("showWorldHerbRange") and H.module:IsEnabled() then R.RefreshMaps() end
   end,
 }
 

@@ -478,8 +478,9 @@ Selecting and excluding resources
   gathering cast in silver, choose the top N by price, set a stock threshold,
   or select missing ingredients from your Harvest goal's Alchemy list. The
   inventory scope follows Harvest goals. Check individual materials to include
-  them even when they miss the thresholds. Rules run on rebuild, not while
-  riding. Price filters skip missing quotes.
+  them even when they miss the thresholds. Checked materials don't use up
+  any of the top N places. Rules run on rebuild, not while riding. Price
+  filters skip missing quotes.
 
   In View, right-click a resource site outside point editing. Choose a reason
   and scope: Route, Family (master and linked copies), or Zone. Rebuilding
@@ -507,6 +508,8 @@ Sharing routes
   need the updated addon. Merging sites is optional. An imported site is a
   discovery, not a measured yield. Repeating a merge doesn't add the same
   resource twice. Imports check Trash and active routes for duplicates.
+  If a filter rule can't run, export shows the error instead of sharing only
+  the materials you checked. Fix the rule and export again.
   Shares contain map geometry, planning settings, professions and resource
   IDs, not names, player sightings or session statistics.
 
@@ -661,8 +664,9 @@ Gathering detection and coverage
   when your position and the zone scale are available outside combat.
   Both rings default to 185 yards and use your theme's accent. Set Ring radius
   from 1 to 300 yards. Uncheck Use theme color to pick a custom Ring color.
-  Ring transparency works with both colors. It defaults to 15%, from 0%
-  (solid) to 100% (invisible). Each profile remembers your choices.
+  Set Minimap ring transparency and World map ring transparency separately,
+  from 0% (solid) to 100% (invisible). Both start at your previous ring
+  setting, or 15% for new profiles.
   The rings scale with zoom and don't need a route. Zoom out if the boundary
   is outside the map.
   Turn on Show facing line on minimap to aim at a node. Turn your character
@@ -677,30 +681,63 @@ Gathering detection and coverage
   Change Paint color to set the color and opacity. The default is translucent
   green. Each pass leaves one continuous coat. Paint gets darker only after
   the brush leaves an area and comes back. Standing still adds nothing.
-  Set Paint fade in minutes to fade each coat from when you painted it. Zero
-  turns fading off. Clear paint in current area clears your character's map,
-  not the map you're browsing. Turning the mode off hides the paint and stops
-  recording. Paint pauses in combat and needs working map coordinates. Older
-  paint is dropped when the coverage limit is reached. Paint does not survive
+  Paint fade sets how many minutes each coat takes to fade away. With a
+  timer, paint expires by age, not by the amount of ground you cover.
+  Longer timers can use more memory. Setting Paint fade to zero stops
+  fading and immediately keeps only the newest 32,768 cells across all maps.
+  Clear paint in current area clears your character's map, not the map you're
+  browsing. Turning the mode off hides the paint and stops recording. Paint
+  pauses in combat and needs working map coordinates. Paint does not survive
   /reload.
+
+  World map paint detail defaults to Automatic. It uses Normal (256) on a
+  typical map, Performance (128) on small maps and Detailed (512) when
+  zoomed in. You can also select a fixed starting detail under Map rings.
+  Harvest combines nearby cells using the strongest coat, so thin paths
+  stay visible but may look wider. It simplifies crowded parts of the map
+  first to stay within 640 world paint textures. Fading uses 32 shades.
+  Movement updates world paint up to five times a second. Stored coverage,
+  minimap paint, reminders and guidance keep their own detail and timing.
+
+  Use /fffharvest paintstats with the world map open to see stored cells,
+  visible and allocated world paint textures, display resolution and whether
+  the budget reduced detail. Times show the last brush sample and world
+  paint update, not the game's total frame time. The last update includes
+  its age, time spent planning and updating textures, and how many map
+  sections Harvest rebuilt. Large updates run over several frames, aiming
+  for 1.5 ms of work per frame. Check the frame count and peak time to see
+  the longest slice. Closing the map keeps the last completed measurement.
+
   Show paint on minimap shows the same trail on the minimap. Turn it off to
   keep paint on the world map only. Paint color applies to both maps, but its
-  opacity applies only to the world map. Minimap paint opacity limit caps how
+  opacity sets the strength of one world map coat. World map paint opacity
+  dims the whole trail after blending overlaps. 100% keeps the original
+  strength and 0% hides it without stopping recording or changing the
+  minimap. Minimap paint opacity limit caps how
   strong overlapping paint can get on the minimap. It defaults to 12% so
   gathering nodes stay visible. A single pass uses half the limit.
 
-  Shift-right-click a spot on the minimap to leave a reminder circle. It
-  appears on the minimap and that zone's world map, even with Map paint off.
-  Shift-right-click inside an existing circle to clear just that reminder.
-  If circles overlap, the one with the closest center is cleared.
-  When the circle is completely out of minimap range, an arrow on the edge
-  points toward it. The arrow disappears as soon as any part of the circle
-  comes into view.
-  The circle clears when you come within 25 yards of its center. If you mark
-  a spot that close to you, leave the circle first and then come back.
-  Change Reminder circle color under Options > Map rings. Harvest saves your
-  character's last 24 pending reminders across reloads. Placement and
-  return checks pause in combat and need working map coordinates.
+  Shift-right-click the minimap to mark a high-priority spot (red by default).
+  Alt-right-click to mark a normal spot. Existing reminders count as normal.
+  Use either shortcut inside a circle to remove it. If circles overlap,
+  the click removes the one with the closest center.
+
+  The gold pointer above your character has a gem that matches your Harvest
+  theme, including Greyscale. Its label shows priority and distance in yards.
+  Left-drag the arrow or its text to move both. Harvest saves the position
+  separately from the tracker. Turn on Lock arrow under Quick settings > Maps
+  or Options > Map rings to let clicks pass through. It starts unlocked.
+  It points to the nearest high-priority circle in your zone, then the
+  nearest normal one. Turn until the arrow points up to face the target.
+  Each circle clears within 25 yards of its center. The arrow switches to
+  the next target and disappears when none remain in your zone. If you mark
+  a spot underfoot, leave the circle before returning to clear it.
+
+  Both maps show the circles even with Map paint off. Minimap edge arrows
+  point to circles outside its range. Set each priority's color under
+  Options > Map rings. Harvest saves your character's last 24 reminders
+  across reloads. Placement and guidance pause in combat and require map
+  coordinates. The screen arrow also needs your character's facing.
 
   The circle is a distance guide, not a guarantee that tracking will
   reveal every node inside it. It doesn't change route detection settings.
@@ -1032,8 +1069,9 @@ pick. Unlisted or empty
 slots get no check. All guides uses the best listed rank. Select a guide to
 see only its ranks. Both equipped rings or trinkets must be listed to show
 a check, and the weaker placement sets its color. Only BiS counts as complete.
-Progress shows equipped BiS picks from the guides. Rings and trinkets need
-both positions filled. Weapon slots follow the equipped weapon type.
+Progress counts equipped BiS picks, including Wowhead's "BiS / Pre-BiS"
+rank. Situational picks don't count as BiS. Rings and trinkets need both
+positions filled. Weapon slots follow the equipped weapon type.
 Gear cards have an orange border for equipped items and a blue border for
 items you own but aren't wearing. Bags uses your current inventory. Bank uses
 Syndicator's cached data for this character. Visit the bank to refresh it.

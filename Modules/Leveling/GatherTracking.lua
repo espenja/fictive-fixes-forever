@@ -156,8 +156,9 @@ local function CheckXPFood(tooltip, bag, slot, itemID, level, best, pending)
   return best, pending
 end
 
+local seen = {}
 local function ScanXPFood(tooltip, level)
-  local seen = {}
+  for id in pairs(seen) do seen[id] = nil end
   local best, pending
   for bag = 0, NUM_BAG_SLOTS do
     for slot = 1, C_Container.GetContainerNumSlots(bag) do
@@ -257,10 +258,12 @@ function Module:OnAuraRestrictionsChanged()
 end
 
 local function GetTrackingWarning(spellID)
-  local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(spellID)
-  local warning
+  local name, warning
   for index = 1, C_Minimap.GetNumTrackingTypes() do
     local tracking = C_Minimap.GetTrackingInfo(index)
+    if tracking and not tracking.spellID and not name and C_Spell and C_Spell.GetSpellName then
+      name = C_Spell.GetSpellName(spellID)
+    end
     if tracking and (tracking.spellID == spellID or (not tracking.spellID and name and tracking.name == name)) then
       if tracking.active then return end
       warning = tracking.name .. " is OFF"
@@ -270,8 +273,12 @@ local function GetTrackingWarning(spellID)
 end
 
 local function ShowWarnings(self, tracking, wellRested, food)
-  -- Aura changes often leave every line unchanged. Each bag scan returns a new food record.
-  if tracking == self.shownTracking and wellRested == self.shownWellRested and food == self.shownFood then return end
+  -- A bag scan can return a new record for the same food.
+  local previous = self.shownFood
+  if tracking == self.shownTracking and wellRested == self.shownWellRested then
+    if food == previous or (food and previous and food.name == previous.name
+        and food.percent == previous.percent and food.minutes == previous.minutes) then return end
+  end
   self.shownTracking, self.shownWellRested, self.shownFood = tracking, wellRested, food
   local message = tracking
   if wellRested then

@@ -16,9 +16,9 @@ local function RestoreVisual(unit)
   if not state then return end
   faded[unit] = nil
   -- Another addon may already have changed this frame's appearance.
-  if Available(state.visual) and state.visual:GetAlpha() == 0 then
-    state.visual:SetAlpha(state.alpha)
-  end
+  if not Available(state.visual) then return end
+  local alpha = state.visual:GetAlpha()
+  if (not issecretvalue or not issecretvalue(alpha)) and alpha == 0 then state.visual:SetAlpha(state.alpha) end
 end
 
 local function Fade(unit, plate)

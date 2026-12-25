@@ -127,6 +127,20 @@ do
   assert(gem.location.x == ore.location.x and mining.nodes == 1 and mining.actions == 3 and mining.attempts == 3)
   assert(mining.herbs[10620] == 5 and mining.herbs[12365] == 1 and mining.herbs[12363] == 1 and mining.value == 35000)
   assert(I.Metrics(b, 'herbs').nodes == 1 and b.nodes == 2 and b.actions == 4 and b.watched == 2)
+  do
+    local player, guid, self, party, raid = UnitIsPlayer, UnitGUID, UnitIsUnit, UnitInParty, UnitInRaid
+    UnitIsPlayer = function(unit) return unit == 'nameplate1' end
+    UnitGUID = function() return 'nearby' end
+    UnitIsUnit = function() return false end
+    UnitInParty, UnitInRaid = UnitIsUnit, UnitIsUnit
+    local frame = m.encounterFrame
+    frame.scripts.OnEvent(frame, 'NAME_PLATE_UNIT_ADDED', 'nameplate1')
+    advance(12)
+    frame.scripts.OnEvent(frame, 'NAME_PLATE_UNIT_REMOVED', 'nameplate1')
+    advance(2)
+    assert((I.Bucket().visibleSeconds or 0) == 0, 'Discard player time from unsampled gaps')
+    UnitIsPlayer, UnitGUID, UnitIsUnit, UnitInParty, UnitInRaid = player, guid, self, party, raid
+  end
   x=0.6; hour=17; advance(2)
   assert(I.Bucket()~=b and I.Bucket().hour==17)
   for i=1,900 do advance(2) end

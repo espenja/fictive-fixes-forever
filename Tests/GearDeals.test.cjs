@@ -547,8 +547,17 @@ try {
     C_AuctionHouse.GetItemKeyInfo = function() end
     click(Module.window, "Search")
     assert(#Module.results == 1, "Retain a variant name after the client stops providing it")
-    Module.filters.query = ""
     C_Item.GetItemInfo = getItemInfo
+    catalog["item:1"].pending = true
+    C_AuctionHouse.GetItemKeyInfo = function() return {itemName = "Quickblade of the Monkey"} end
+    bus:Fire(source, "full_incremental_scan_complete", {summary(1, 35, 41, 118500)})
+    assert(#Module.results == 0, "Wait for the vendor price before listing a deal")
+    C_AuctionHouse.GetItemKeyInfo = function() end
+    catalog["item:1"].pending = false
+    click(Module.window, "Search")
+    assert(#Module.results == 1 and Module.results[1].name == "Quickblade of the Monkey",
+      "Keep the auction suffix when item data arrives after the auction house closes")
+    Module.filters.query = ""
     click(Module.window, "Search")
 
     local exactLink = "|cff00ff00|Hitem:1::::::41:12345|h[Quickblade of the Monkey]|h|r"

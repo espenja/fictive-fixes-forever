@@ -52,7 +52,8 @@ end
 
 local function Discoveries(route, spawns, out, profession)
   local selected = R.SourceSet(route)
-  local herbs = R.ResolveRule(route.map, selected, route.herbs, route.rule, route)
+  local herbs, err = R.ResolveRule(route.map, selected, route.herbs, route.rule, route)
+  if err then return nil, err end
   local lookup = R.SpawnLookup(route.map, spawns)
   local seen, count = {}, 0
   local known = {herbs = {}, mining = {}}
@@ -89,8 +90,12 @@ local function Export(route)
   local out = {Number(route.map), Number(mode + codes[profession] * 8), Number(route.radius or 0),
     Number(#points), Number(n), ""}
   Geometry(out, points, route.recorded)
-  if spawns then Geometry(out, spawns, false, profession) end
-  local count = spawns and Discoveries(route, spawns, out, profession) or 0
+  local count, err = 0
+  if spawns then
+    Geometry(out, spawns, false, profession)
+    count, err = Discoveries(route, spawns, out, profession)
+    if err then return nil, err end
+  end
   out[6] = Number(count)
   local raw = concat(out)
   -- LibDeflate has no output limit. Compress small independent pages so we

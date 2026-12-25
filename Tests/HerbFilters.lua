@@ -30,6 +30,8 @@ assert(not chosen[dream] and chosen[ice])
 local pins = {[dream]=true}
 chosen = resolve({top=1},pins)
 assert(chosen[dream] and chosen[ice] and not pins[ice])
+chosen = resolve({top=1},{[ice]=true})
+assert(chosen[dream] and chosen[ice], 'The highest-priced pin must leave a place for the top unpinned resource')
 rows[2].price = false
 chosen = resolve({top=2})
 assert(chosen[dream] and not chosen[ice], 'Do not rank herbs with missing prices')

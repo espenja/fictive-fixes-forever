@@ -1,0 +1,41 @@
+local R, m, builder = ...
+local manager, edit = R.manager, R.manager.editor
+local trail=R.items[4]
+manager.rows[1].duplicate.scripts.OnClick()
+local branch=manager.rows[1].route
+local function filtersForCopy()
+  manager.rows[1].edit.scripts.OnClick()
+  edit.filters.scripts.OnClick()
+  assert(builder.shown and not builder.mode.shown and not builder.nextZone.shown)
+  assert(builder.sessions.count==1 and builder.sessions.selected[m.sessions[7]])
+end
+filtersForCopy()
+builder.herbs.rows[2].scripts.OnClick() -- Only one Icecap location.
+builder.save.scripts.OnClick()
+assert(builder.shown and branch.recorded and #branch.points==3 and not builder.draft)
+builder.herbs.all.scripts.OnClick(); builder.herbs.rows[1].scripts.OnClick()
+builder.preview.scripts.OnClick()
+assert(#builder.draft.points==2 and branch.recorded)
+R.ClosePreview(); builder.cancel.scripts.OnClick()
+assert(branch.recorded and not branch.herbs and #branch.points==3 and branch.revision==1)
+filtersForCopy()
+builder.name:SetText('Evening Dreamfoil'); builder.herbs.rows[1].scripts.OnClick()
+builder.adaptive.scripts.OnClick(); builder.planning:Set('Exact',70)
+builder.preview.scripts.OnClick(); R.ClosePreview(); builder.save.scripts.OnClick()
+assert(#R.items==5 and R.items[5]==branch and branch.revision==2 and not branch.recorded)
+assert(branch.visibility=='manual' and not branch.enabled and branch.name=='Evening Dreamfoil')
+assert(#branch.spawns==2 and branch.herbs[13463] and not branch.herbs[13467])
+assert(trail.recorded and #trail.points==3 and not trail.herbs and not trail.adaptive and trail.revision==1)
+filtersForCopy()
+assert(builder.herbs.selected[13463] and builder.weighted and builder.planning.radius:GetText()=='70')
+builder.cancel.scripts.OnClick()
+R.Trash(branch); R.Delete(branch)
+local original=R.items[3]
+local duplicate=R.Duplicate(original)
+manager.rows[1].edit.scripts.OnClick(); edit.filters.scripts.OnClick()
+assert(builder.sessions.count==2 and builder.visits:GetText()=='2' and builder.herbs.selected[13463])
+builder.herbs.all.scripts.OnClick(); builder.visits:SetText('1')
+builder.preview.scripts.OnClick(); R.ClosePreview(); builder.save.scripts.OnClick()
+assert(not duplicate.herbs and duplicate.minVisits==1 and #duplicate.spawns==3)
+assert(original.herbs[13463] and original.minVisits==2 and #original.spawns==2)
+R.Trash(duplicate); R.Delete(duplicate)
