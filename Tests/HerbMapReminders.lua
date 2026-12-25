@@ -44,12 +44,14 @@ local function rowTop(button)
 end
 local originalHeight, originalOptionsY = quick.height, rowTop(quick.options)
 local spacing = rowTop(quick.paint) - rowTop(quick.clearPaint)
-assert(rowTop(quick.clearPaint) - rowTop(quick.encounters) == spacing, 'Leave no gap when there are no reminders')
+local footerGap = rowTop(quick.clearPaint) - rowTop(quick.breakdown)
 click('RightButton', true, 80, 0)
-assert(quick.clearReminders.shown and quick.height > originalHeight and rowTop(quick.options) < originalOptionsY)
+assert(quick.clearReminders.shown and quick.height == originalHeight + spacing
+  and rowTop(quick.options) == originalOptionsY - spacing)
 assert(rowTop(quick.clearPaint) - rowTop(quick.clearReminders) == spacing
-  and rowTop(quick.clearReminders) - rowTop(quick.encounters) == spacing,
-  'Show the reminder action directly after the map paint actions without overlapping other rows')
+  and rowTop(quick.clearReminders) - rowTop(quick.breakdown) == footerGap
+  and footerGap >= quick.clearReminders.height,
+  'Show the reminder action last in Maps and keep the footer separate')
 local marks = addon.db.char.harvestReturnReminders
 local layer = getMini()
 assert(#stockClicks == 4 and #marks == 1 and layer.shown and overlay.shown,

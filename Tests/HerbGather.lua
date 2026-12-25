@@ -258,6 +258,90 @@ local old = {pickups={{id=crystal,count=1,zone='Field'},{id=herb,count=2,zone='F
   zones={Field={seconds=90}},seconds=90,allLoot=true,filtered=true}
 assert(H.View(old,'mining').count==0 and H.View(old,'both').count==2)
 m:Reset(); H.SetMode('both'); assert(not m.started and not m.log)
+do
+  local panel = m.panel
+  local firebloom, icecap = 4625, 13467
+  local bloom = 'GameObject-0-1-2-3-2866-1'
+  local function take(id, name, count, variant)
+    m:OnLoot(nil, 'You receive loot: |Hitem:'..id..(variant or '')..'|h['..name..']|hx'..count..'.')
+  end
+  m:StartSession()
+  local active = m.log
+  for _, stack in ipairs({3, 6, 1}) do
+    autoLoot(11993, bloom, {{firebloom, stack}}); take(firebloom, 'Firebloom', stack)
+  end
+  for _, stack in ipairs({1, 3, 2}) do
+    autoLoot(11993, plant, {{icecap, stack}}); take(icecap, 'Icecap', stack)
+  end
+  assert(not panel.mouseWheel and panel.rows[6].shown and panel.rows[1].amount.text=='+2')
+  local tooltip, shift = GameTooltip, IsShiftKeyDown
+  GameTooltip = {Hide = function() end}
+  IsShiftKeyDown = function() return false end
+  panel.refreshPrices.scripts.OnClick(panel.refreshPrices, 'RightButton')
+  GameTooltip, IsShiftKeyDown = tooltip, shift
+  local quick = panel.quickSettings
+  assert(quick.shown)
+  quick.summary.scripts.OnClick()
+  assert(panel.rows[1].name.text=='Firebloom'
+    and panel.rows[1].amount.text=='10' and panel.rows[1].value.text=='77s 90c', 'Combine Firebloom stacks into one row')
+  assert(panel.rows[2].name.text=='Icecap' and panel.rows[2].amount.text=='6' and panel.rows[2].value.text=='61s 32c'
+    and not panel.rows[3].shown, 'Keep separate totals for different items')
+  prices[firebloom] = 500
+  quick.summaryByValue.scripts.OnClick()
+  assert(panel.rows[1].name.text=='Icecap' and panel.rows[2].name.text=='Firebloom', 'Sort by total value, not by name')
+  prices[firebloom] = 1000
+  m:Refresh()
+  assert(panel.rows[1].name.text=='Firebloom' and panel.rows[1].value.text=='1g 0c' and panel.rows[1].amount.text=='10',
+    'Sort by current total value, not unit price')
+  options.summaryByValue.set(nil, false)
+  assert(quick.summaryByValue.text=='Sort summary by total value: Off')
+  quick:Hide()
+  H.SetMode('mining')
+  assert(panel.empty.shown and not panel.rows[1].shown, 'Respect the tracker profession filter')
+  m:OnMoney(nil, 'You loot 1 Gold.')
+  H.SetMode('all')
+  assert(panel.bags.text=='1g 0c' and not panel.rows[3].shown, 'Keep gold outside the item summary')
+
+  for i = 1, 10 do take(900100 + i, ('Extra %02d'):format(i), 1) end
+  local info, api, gear = C_Item.GetItemInfo, Auctionator.API.v1, 900120
+  function C_Item.GetItemInfo(id)
+    if id == gear then return 'Gear',nil,2,nil,nil,nil,nil,nil,nil,nil,0,4 end
+    return info(id)
+  end
+  function api.GetAuctionPriceByItemLink(_, link)
+    if link == 'item:900120:1' then return 2000 end
+    if link == 'item:900120:2' then return 3000 end
+  end
+  take(gear, 'Gear', 2, ':1'); take(gear, 'Gear', 1, ':2')
+  assert(panel.mouseWheel and panel.rows[1].value.text=='No price' and panel.rows[10].name.text=='Extra 10')
+  local function Scroll(delta) panel.scripts.OnMouseWheel(panel, delta) end
+  local height = panel.height
+  Scroll(-1)
+  assert(panel.rows[1].name.text=='Extra 02' and panel.rows[10].name.text=='Firebloom'
+    and panel.rows[10].amount.text=='10', 'Scroll to session items older than the ten latest pickups')
+  for i = 1, 3 do Scroll(-1) end
+  assert(panel.rows[1].name.text=='Extra 04' and panel.rows[10].name.text=='Icecap' and panel.height==height,
+    'Keep ten rows visible at the end of the list')
+  assert(panel.rows[9].name.text=='Gear' and panel.rows[9].amount.text=='3' and panel.rows[9].value.text=='70s 0c',
+    'Group one item ID while using separate quotes for its variants')
+  panel.compact.scripts.OnClick()
+  assert(not panel.mouseWheel and not panel.rows[1].shown and panel.compact.text=='Expand')
+  panel.compact.scripts.OnClick()
+  assert(panel.mouseWheel and panel.rows[10].name.text=='Icecap')
+  Scroll(1)
+  assert(panel.rows[1].name.text=='Extra 03')
+  options.summaryByValue.set(nil, true)
+  assert(panel.rows[1].name.text=='Firebloom' and panel.rows[2].name.text=='Gear' and panel.rows[3].name.text=='Icecap'
+    and panel.rows[4].name.text=='Extra 01' and panel.rows[5].name.text=='Extra 02',
+    'Return to the top when sorting changes and order equal values by name')
+  options.summary.set(nil, false)
+  options.summaryByValue.set(nil, false)
+  assert(not panel.mouseWheel and panel.rows[1].amount.text=='+1' and panel.rows[2].amount.text=='+2'
+    and m.log==active, 'Switch back without resetting the session')
+  C_Item.GetItemInfo, api.GetAuctionPriceByItemLink = info, nil
+  m:Reset()
+  H.SetMode('both')
+end
 m:OnDisable()
 db.char,db.profile=oldChar,oldProfile
 GetTime,H.PlayerPosition,C_Spell,C_Item,Auctionator,C_Container=clock,position,spells,items,auction,bags

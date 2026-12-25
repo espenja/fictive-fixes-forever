@@ -42,7 +42,8 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   methods.SetNumeric,methods.SetMaxLetters=noop,noop
   methods.SetVertexOffset,methods.AddMaskTexture=noop,noop
   for name in ('SetDrawLayer SetAllPoints SetMovable SetClampedToScreen EnableMouse RegisterForDrag StartMoving StopMovingOrSizing SetNormalFontObject SetHighlightFontObject SetHeight SetTexture SetTexCoord SetJustifyH SetWordWrap SetFrameStrata ClearAllPoints'):gmatch('%S+') do methods[name] = noop end
-  methods.EnableMouseWheel,methods.RegisterForClicks = noop,noop
+  function methods:EnableMouseWheel(enabled) self.mouseWheel=enabled end
+  methods.RegisterForClicks = noop
   methods.SetFont,methods.SetTextInsets,methods.SetAutoFocus=noop,noop,noop
   methods.SetFocus,methods.ClearFocus,methods.HighlightText=noop,noop,noop
   methods.SetMultiLine,methods.SetFontObject,methods.SetScrollChild,methods.SetCursorPosition=noop,noop,noop,noop
@@ -254,9 +255,11 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
     InCombatLockdown=function() return false end
     assert(quick.paint.text=='Map paint: Off')
     quick.paint.scripts.OnClick()
-    assert(quick.paint.text=='Map paint: On' and options.mapPaint.get())
+    assert(quick.paint.text=='Map paint: In session' and options.mapPaint.get()=='farming')
     quick.paint.scripts.OnClick()
-    assert(quick.paint.text=='Map paint: Off' and not options.mapPaint.get())
+    assert(quick.paint.text=='Map paint: Always' and options.mapPaint.get()=='always')
+    quick.paint.scripts.OnClick()
+    assert(quick.paint.text=='Map paint: Off' and options.mapPaint.get()=='off')
     InCombatLockdown=oldCombat
     toggle(nil,'RightButton'); assert(not quick.shown)
     panel.GetCenter=function() return 1750,250 end

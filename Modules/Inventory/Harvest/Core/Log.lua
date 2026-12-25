@@ -355,6 +355,7 @@ local function Track(entry)
       M.gatheredCounts[entry.id] = (M.gatheredCounts[entry.id] or 0) + entry.count
     end
     local key = entry.variant or entry.id
+    M.itemEntries[key] = entry
     M.counts[key] = (M.counts[key] or 0) + entry.count
     M.rollingCounts[key] = (M.rollingCounts[key] or 0) + entry.count
   end
@@ -363,7 +364,7 @@ end
 function H.Filter()
   M.session = H.View(M.log)
   M.quantity, M.cash, M.recentCash, M.firstRecent = 0, 0, 0, 1
-  M.counts, M.rollingCounts, M.history = {}, {}, {}
+  M.counts, M.rollingCounts, M.history, M.itemEntries = {}, {}, {}, {}
   M.gatheredCounts, M.gatheredQuantity = {}, 0
   if not M.session then return end
   local pickups = M.session.pickups

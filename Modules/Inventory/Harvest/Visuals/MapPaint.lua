@@ -16,7 +16,7 @@ local function Color() return H.settings().mapPaintColor or defaultColor end
 local function FadeMinutes() return H.settings().mapPaintFade or 0 end
 local function ShowMini() return H.settings().showMinimapPaint ~= false end
 local function MiniOpacity() return H.settings().minimapPaintOpacity or 12 end
-function P.Enabled() return H.settings().mapPaint == true end
+function P.Enabled() return H.RangeVisible("mapPaint") end
 function P.BreakStroke() previousMap = nil end
 
 local function Unlink(cell)
@@ -324,12 +324,12 @@ end
 
 local options = H.module.options.args.rings.args
 options.mapPaint = {
-  type = "toggle", name = "Paint explored areas", order = 4.65, width = "full",
-  desc = "Use the Harvest ring as a brush, even without a route or running session. Turn off to hide the paint and stop adding it.",
-  get = P.Enabled,
-  set = function(_, enabled)
-    H.settings().mapPaint = enabled
-    P.BreakStroke()
+  type = "select", name = "Paint explored areas", order = 4.65, width = "full",
+  values = {off = "Off", farming = "In session", always = "Always"}, sorting = {"off", "farming", "always"},
+  desc = "Use the Harvest ring as a brush. In session hides paint and stops adding it when the session is paused or stopped.",
+  get = function() return H.MapVisibilityMode("mapPaint") end,
+  set = function(_, mode)
+    H.settings().mapPaint = mode
     Refresh()
   end,
 }

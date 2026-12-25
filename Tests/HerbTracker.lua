@@ -10,11 +10,12 @@ local picker = quick.modePicker
 assert(quick.shown and picker.shown and picker.choices.herbs.text == "[x] Herbalism")
 picker.back.scripts.OnClick()
 local edge = 0
-for _, key in ipairs({"mode", "calm", "greyscale", "lights", "notices", "minimap", "world", "facing",
-    "encounters", "stats", "goal", "theme", "breakdown", "options"}) do
-  local button = quick[key]
-  assert(-button.y >= edge, key .. " overlaps the preceding setting")
-  edge = button.height - button.y
+for _, key in ipairs({"trackerHeading", "mode", "summary", "summaryByValue", "encounters", "stats", "goal",
+    "appearanceHeading", "calm", "greyscale", "lights", "notices", "theme",
+    "mapsHeading", "minimap", "world", "facing", "paint", "clearPaint", "breakdown", "options"}) do
+  local row = quick[key]
+  assert(-row.y >= edge, key .. " overlaps the preceding row")
+  edge = row.height - row.y
 end
 assert(edge <= quick.height)
 quick.mode.scripts.OnClick()

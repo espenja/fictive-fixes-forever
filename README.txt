@@ -287,16 +287,18 @@ crest pulses as Harvest recalculates values and hourly rates using current
 market estimates. This doesn't run an auction scan, reset the session or
 change historical pickup prices. It also works while paused or stopped.
 
-Right-click the crest for Quick settings beside the tracker. Toggle Calm mode,
-Greyscale, fairy effects, floating pickups and the facing line. Show or hide
-player encounters and the 15m/hr, nodes or items per hour and bag space row
-independently. Hiding a row doesn't stop recording. Compact keeps its clock.
+Right-click the crest for Quick settings beside the tracker. Under Tracker,
+show or hide player encounters and the 15m/hr, nodes or items per hour and
+bag space row independently. Hiding a row doesn't stop recording. Compact
+keeps its clock. Under Appearance, toggle Calm mode, Greyscale, fairy effects
+or floating pickups. Under Maps, toggle the facing line or manage map paint,
+rings and reminder circles.
 Each theme button previews its colors and crest before you select it.
 Theme changes apply immediately. Try several, then click Back to return to Quick settings.
 Choose a session goal or turn it off. Use Farming goals to set amounts,
 the material or the list. Switching goals keeps those choices. Click either
 map ring button to cycle through Off, Visible when farming and Always visible.
-Click Map paint to turn coverage on or off for both maps. Click Clear paint in
+Click Map paint to cycle through Off, In session and Always. Click Clear paint in
 current area to erase coverage where your character is. Clear all reminder
 circles appears just below the paint controls when you have pending reminders.
 It removes them from every zone. Choose All settings for the full Harvest
@@ -306,10 +308,17 @@ Choose Bag value breakdown or Shift-right-click the crest to inspect carried
 materials by ID. The report follows your profession view. All loot shows both
 professions in the inspector. Left-click the crest to refresh prices.
 
-The last ten pickups show quantity and stack value, newest first. The bag total
-includes materials you already owned, bought or looted from creatures. It counts
-shared materials only once. The hourly rate includes all matching pickups this
-session, even if you sold them. The 15m rate uses the last 15 active minutes,
+The tracker normally shows the last ten pickups, newest first. Right-click the
+crest and turn on Session summary to show one row per item with its total
+quantity and estimated value for the session. Turn on Sort summary by total
+value to put the highest totals first. Otherwise, the summary sorts by item
+name. Both options are also in Options > Tracker and appearance.
+Scroll over the tracker to see more items. The summary follows the current
+tracking mode and uses current prices. Coins and quest gold still appear in
+Gold received, not in the item list.
+The bag total includes materials you already owned, bought or looted from
+creatures. It counts shared materials only once. The hourly rate includes all
+matching pickups this session, even if you sold them. The 15m rate uses the last 15 active minutes,
 or the session so far if shorter. Both use current market prices before fees.
 Harvest and Herb Panel include the backpack, regular bags and the equipped
 reagent bag. Harvest excludes the bank. Its debug report shows the bag IDs scanned.
@@ -326,8 +335,8 @@ movement, missing coordinates or a long wait can split one visit. The planner's
 Compact mode
   Click Compact at the bottom right to hide pickup rows and the goal bar.
   The small frame shows session value, gold per hour, the 15-minute rate,
-  active time and free slots. Click Expand to restore the full frame.
-  Your profile remembers the layout. Tracking continues in both layouts.
+  active time and free slots. Click Expand to return to your previous list view.
+  Your profile remembers the layout. Tracking continues in all three views.
 
 Dungeon runs
   Open History > Runs. To inspect an older session, select it first.
@@ -660,8 +669,10 @@ Gathering detection and coverage
   until the line crosses its icon. The line points straight up on a rotating
   minimap. It follows the ring's visibility, color and transparency, stopping
   at the map edge if you zoom in past the ring. It never selects a target.
-  Under Options > Map rings, turn on Paint explored areas to see where you've
-  traveled, even with the world map closed or no session running.
+  Under Options > Map rings, set Paint explored areas to Always or In session.
+  Always also paints while no session is running. In session hides paint and
+  stops adding it when you pause or stop the session. Either mode can paint
+  with the world map closed. Hidden paint can reappear when painting resumes.
   The brush uses the Ring radius in yards, even when the ring is hidden.
   Change Paint color to set the color and opacity. The default is translucent
   green. Each pass leaves one continuous coat. Paint gets darker only after

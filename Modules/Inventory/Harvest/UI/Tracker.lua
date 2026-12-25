@@ -48,13 +48,13 @@ local function CreateRow(parent, notice)
   return row
 end
 
-local function SetRow(row, entry, price, theme)
+local function SetRow(row, entry, price, theme, summary)
   row.icon:SetTexture(entry.icon)
   row.icon:SetDesaturated(theme.greyscale or false)
   row.name:SetText(entry.name)
-  row.amount:SetText(entry.id == 0 and "+" or "+" .. entry.count)
+  row.amount:SetText(summary and tostring(entry.count) or entry.id == 0 and "+" or "+" .. entry.count)
   row.amount:SetTextColor(unpack(theme.accent))
-  row.value:SetText(price and Money(price * entry.count) or "No price")
+  row.value:SetText(summary and Money(entry.value, entry.missing) or price and Money(price * entry.count) or "No price")
   row:Show()
 end
 
@@ -145,8 +145,7 @@ end
 
 local function CreateQuickSettings(panel)
   local ui = H.UI
-  local normalHeight = 478
-  local menu = ui.Dialog(244, normalHeight)
+  local menu = ui.Dialog(244, 1)
   menu:SetScript("OnDragStart", nil)
   menu.title = Label(menu, "GameFontNormal", "TOPLEFT", 12, -12, "Quick settings")
   ui.Window(menu)
@@ -170,10 +169,17 @@ local function CreateQuickSettings(panel)
     end
     menu.refreshReminders()
   end
-  local rowY, rowParent = -65, main
-  local function Row(text, click)
-    local button = ui.Button(rowParent, text, -10, 224, click, rowY)
-    rowY = rowY - 26
+  local rowHeight = 25
+  local rowY, rowParent = -35, main
+  local function Heading(text)
+    local heading = Label(main, "GameFontNormalSmall", "TOPLEFT", 12, rowY, text)
+    heading:SetHeight(16)
+    rowY = rowY - 22
+    return heading
+  end
+  local function Row(text, click, style)
+    local button = ui.Button(rowParent, text, -10, 224, click, rowY, style)
+    rowY = rowY - rowHeight
     return button
   end
   local function Add(key, caption, option)
@@ -192,24 +198,6 @@ local function CreateQuickSettings(panel)
     controls[#controls + 1] = button
     menu[key] = button
   end
-  Add("calm", "Calm mode", tracker.calm)
-  Add("greyscale", "Greyscale", tracker.greyscale)
-  Add("lights", "Fairy and stars", tracker.lights)
-  Add("notices", "Floating pickups", tracker.notices)
-  Add("minimap", "Minimap ring", rings.showHerbRange)
-  Add("world", "World map ring", rings.showWorldHerbRange)
-  Add("facing", "Facing line", rings.showHerbFacing)
-  Add("paint", "Map paint", rings.mapPaint)
-  menu.clearPaint = Row(rings.clearMapPaint.name, rings.clearMapPaint.func)
-  local reminders = H.MapReminders
-  menu.clearReminders = ui.Button(main, "Clear all reminder circles", -10, 224, reminders.Clear, rowY)
-  menu.clearReminders:Hide()
-  local lower = CreateFrame("Frame", nil, main)
-  lower:SetPoint("BOTTOMLEFT", main, "BOTTOMLEFT", 0, 0)
-  lower:SetPoint("TOPRIGHT", main, "TOPRIGHT", 0, 0)
-  rowParent = lower
-  Add("encounters", "Player encounters", tracker.showEncounters)
-  Add("stats", nil, tracker.showStats)
 
   local function Back()
     if menu.picker then menu.picker:Hide(); menu.picker = nil end
@@ -223,7 +211,7 @@ local function CreateQuickSettings(panel)
       button:SetText((value == current and "[x] " or "") .. option.values[value])
     end
   end
-  local function Picker(key, title, option, keys, y, parent)
+  local function Picker(key, title, option, keys)
     local function Open()
       local picker = menu[key .. "Picker"]
       if not picker then
@@ -246,24 +234,53 @@ local function CreateQuickSettings(panel)
       main:Hide()
       picker:Show()
     end
-    menu[key] = ui.Button(parent, "", -10, 224, Open, y)
+    menu[key] = Row("", Open)
     return Open
   end
   local keys = {}
   for key in pairs(theme.values) do keys[#keys + 1] = key end
   table.sort(keys, function(a, b) return theme.values[a] < theme.values[b] end)
-  menu.openMode = Picker("mode", "Tracking", mode, H.modeOrder, -39, main)
-  Picker("goal", "Session goal", goal, {"none", "gold", "herb", "nodes", "materials", "plan"}, rowY, lower)
-  Picker("theme", "Theme", theme, keys, rowY - 26, lower)
-  menu.breakdown = ui.Button(lower, "Bag value breakdown", -10, 224, function() ToggleBreakdown(panel) end, rowY - 60)
-  menu.options = ui.Button(lower, "All settings", -10, 224, function()
+  menu.trackerHeading = Heading("Tracker")
+  menu.openMode = Picker("mode", "Tracking", mode, H.modeOrder)
+  Add("summary", "Session summary", tracker.summary)
+  Add("summaryByValue", "Sort summary by total value", tracker.summaryByValue)
+  Add("encounters", "Player encounters", tracker.showEncounters)
+  Add("stats", nil, tracker.showStats)
+  Picker("goal", "Session goal", goal, {"none", "gold", "herb", "nodes", "materials", "plan"})
+
+  menu.appearanceHeading = Heading("Appearance")
+  Add("calm", "Calm mode", tracker.calm)
+  Add("greyscale", "Greyscale", tracker.greyscale)
+  Add("lights", "Fairy and stars", tracker.lights)
+  Add("notices", "Floating pickups", tracker.notices)
+  Picker("theme", "Theme", theme, keys)
+
+  menu.mapsHeading = Heading("Maps")
+  Add("minimap", "Minimap ring", rings.showHerbRange)
+  Add("world", "World map ring", rings.showWorldHerbRange)
+  Add("facing", "Facing line", rings.showHerbFacing)
+  Add("paint", "Map paint", rings.mapPaint)
+  menu.clearPaint = Row(rings.clearMapPaint.name, rings.clearMapPaint.func)
+  local reminders = H.MapReminders
+  menu.clearReminders = ui.Button(main, "Clear all reminder circles", -10, 224, reminders.Clear, rowY)
+  menu.clearReminders:Hide()
+
+  local lower = CreateFrame("Frame", nil, main)
+  lower:SetPoint("BOTTOMLEFT", main, "BOTTOMLEFT", 0, 0)
+  lower:SetPoint("TOPRIGHT", main, "TOPRIGHT", 0, 0)
+  rowParent = lower
+  rowY = rowY - 6
+  menu.breakdown = Row("Bag value breakdown", function() ToggleBreakdown(panel) end)
+  menu.options = Row("All settings", function()
     menu:Hide()
     Settings.OpenToCategory(Module.settingsCategoryID)
-  end, rowY - 88, "primary")
+  end, "primary")
+  local normalHeight = -rowY + 13
+  menu:SetHeight(normalHeight)
   menu.refreshReminders = function()
     local shown = reminders.Has()
     if menu.picker or menu.clearReminders:IsShown() == shown then return end
-    local extra = shown and 26 or 0
+    local extra = shown and rowHeight or 0
     menu.clearReminders:SetShown(shown)
     lower:SetPoint("TOPRIGHT", main, "TOPRIGHT", 0, -extra)
     menu:SetHeight(normalHeight + extra)
@@ -500,6 +517,13 @@ function Module:CreatePanel()
     settings.compact = not settings.compact
     self:Refresh()
   end, -20)
+  panel.summaryOffset = 0
+  panel:SetScript("OnMouseWheel", function(_, delta)
+    local offset = math.max(0, math.min(panel.summaryOffset - delta, #panel.summaryRows - #panel.rows))
+    if offset == panel.summaryOffset then return end
+    panel.summaryOffset = offset
+    self:Refresh()
+  end)
   panel.empty = Label(panel, "GameFontDisable", "TOP", 0, -105)
   panel.rows = {}
   for i = 1, 10 do
@@ -555,10 +579,68 @@ end
 
 local bagLabels = {herbs = "Herbs in bags", mining = "Minerals in bags", both = "Materials in bags", all = "Gold received"}
 
+local function ByItemName(a, b)
+  if a.name == b.name then return a.id < b.id end
+  return a.name < b.name
+end
+
+local function ByItemValue(a, b)
+  if a.value == b.value then return ByItemName(a, b) end
+  return a.value > b.value
+end
+
+local function Summarize(self, panel, byValue)
+  local rows, byID = panel.summaryRows, panel.summaryByID
+  if not rows then
+    rows, byID = {}, {}
+    panel.summaryRows, panel.summaryByID = rows, byID
+  end
+  wipe(byID)
+  local used = 0
+  -- Group variants into one item row, but value each variant with its own quote.
+  for key, count in pairs(self.counts) do
+    local entry = self.itemEntries[key]
+    local row = byID[entry.id]
+    if not row then
+      used = used + 1
+      row = rows[used] or {}
+      rows[used], byID[entry.id] = row, row
+      row.id, row.name, row.icon = entry.id, entry.name, entry.icon
+      row.count, row.value, row.missing = 0, 0, false
+    elseif entry.name < row.name then
+      row.name, row.icon = entry.name, entry.icon
+    end
+    row.count = row.count + count
+    local price = self.prices[key]
+    if price then row.value = row.value + price * count else row.missing = true end
+  end
+  for i = #rows, used + 1, -1 do rows[i] = nil end
+  table.sort(rows, byValue and ByItemValue or ByItemName)
+  return rows
+end
+
+local function ListRows(self, panel, compact, summary, byValue)
+  local session = summary and self.session or nil
+  if panel.summarySession ~= session or panel.summarySort ~= byValue then
+    panel.summarySession, panel.summarySort = session, byValue
+    panel.summaryOffset = 0
+  end
+  if compact or not summary then
+    panel:EnableMouseWheel(false)
+    return self.history, 0, compact and 0 or #self.history
+  end
+  local entries = Summarize(self, panel, byValue)
+  local maxOffset = math.max(0, #entries - #panel.rows)
+  panel.summaryOffset = math.min(panel.summaryOffset, maxOffset)
+  panel:EnableMouseWheel(maxOffset > 0)
+  return entries, panel.summaryOffset, math.min(#panel.rows, #entries)
+end
+
 function Module:Refresh()
   local panel = self.panel
   if not panel:IsShown() then return end
-  local key = SettingsForProfile().theme
+  local settings = SettingsForProfile()
+  local key = settings.theme
   local theme = H.Theme()
   H.ApplyCrest(panel, key)
   local base, accent = theme.base, theme.accent
@@ -580,9 +662,9 @@ function Module:Refresh()
   local all, mode = self.allLoot, self.mode
   local unit = all and "items" or mode == "herbs" and "herbs" or "materials"
   if panel.quickSettings and panel.quickSettings:IsShown() then panel.quickSettings.refresh() end
-  local compact = SettingsForProfile().compact or false
+  local compact = settings.compact or false
+  local summary = settings.summary == true
   panel.isCompact = compact
-  local settings = SettingsForProfile()
   local showEncounters = not compact and self.log ~= nil and settings.showEncounters ~= false
   local showStats = settings.showStats ~= false
   panel.recent:SetShown(showStats)
@@ -626,8 +708,9 @@ function Module:Refresh()
   self:Tick()
   if self.paused then H.StopClock() end
   if self.started and not self.paused and not self.timer then self.timer = self:ScheduleRepeatingTimer("Tick", 1) end
-  panel.empty:SetShown(not compact and #self.history == 0)
-  panel.statsDivider:SetShown(not compact and #self.history > 0 and (showStats or showEncounters))
+  local entries, rowOffset, count = ListRows(self, panel, compact, summary, settings.summaryByValue == true)
+  panel.empty:SetShown(not compact and count == 0)
+  panel.statsDivider:SetShown(count > 0 and (showStats or showEncounters))
   panel.statsDivider:SetColorTexture(accent[1], accent[2], accent[3], 0.55)
   panel.buttonDivider:SetColorTexture(accent[1], accent[2], accent[3], 0.55)
   local guide = H.GuideHeight()
@@ -651,17 +734,18 @@ function Module:Refresh()
     panel.guidePace:SetPoint("BOTTOMLEFT", 12, 53 + offset)
     panel.stopGuide:SetPoint("BOTTOMRIGHT", -6, 63 + offset)
   end
-  panel:SetHeight(guide + offset + (compact and 127 or 157 + extra + math.max(1, #self.history) * 24))
+  panel:SetHeight(guide + offset + (compact and 127 or 157 + extra + math.max(1, count) * 24))
   if panel.extra ~= extra then
     panel.extra = extra
     panel.empty:SetPoint("TOP", 0, -105 - extra)
     for i, row in ipairs(panel.rows) do row:SetPoint("TOP", 0, -100 - extra - (i - 1) * 24) end
   end
   for i, row in ipairs(panel.rows) do
-    local entry = not compact and self.history[i]
+    local entry = i <= count and entries[rowOffset + i]
     if entry then
-      row.bg:SetColorTexture(accent[1], accent[2], accent[3], i == 1 and 0.14 or (i % 2 == 0 and 0.04 or 0))
-      SetRow(row, entry, entry.id == 0 and entry.price or prices[entry.variant or entry.id], theme)
+      row.bg:SetColorTexture(accent[1], accent[2], accent[3], not summary and i == 1 and 0.14 or (i % 2 == 0 and 0.04 or 0))
+      local price = not summary and (entry.id == 0 and entry.price or prices[entry.variant or entry.id])
+      SetRow(row, entry, price, theme, summary)
     else
       row:Hide()
     end

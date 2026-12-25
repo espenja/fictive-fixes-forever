@@ -11,12 +11,14 @@ function mapFrame:GetMapID() return viewed end
 local hidden, originalRadius = R.db.hidden, radius.get()
 R.db.hidden = true
 R.RefreshMaps()
-assert(not toggle.get() and not timers[0.1], 'Paint must be off by default')
+assert(toggle.get() == 'off' and not timers[0.1], 'Paint must be off by default')
+H.settings().mapPaint = true
+assert(toggle.get() == 'always', 'Keep painting outside sessions for profiles that had paint enabled')
 local red, green, blue, alpha = color.get()
 assert(green > red and green > blue and alpha > 0 and alpha < 1)
 radius.set(nil, 60)
 mapFrame:Hide()
-toggle.set(nil, true)
+toggle.set(nil, 'always')
 move(0.2, 0.005, 0.4, 17)
 mapFrame:Show()
 move(0.2, 0.005, 0.4, 17)
@@ -90,10 +92,10 @@ assert(not overlay.shown, 'Stay clear while standing still')
 move(0.2, 0.212, 0.3, 18)
 near(strength(0.2, 0.3), 0.24, 'Start painting again on movement')
 
-toggle.set(nil, false)
+toggle.set(nil, 'off')
 assert(not overlay.shown and not timers[0.1])
 move(5, 0.6, 0.3, 18)
-toggle.set(nil, true)
+toggle.set(nil, 'always')
 assert(overlay.shown and strength(0.6, 0.3) == 0, 'Disabling hides existing paint and does not record travel')
 fade.set(nil, 1)
 move(30, 0.2, 0.3, 18)
@@ -122,7 +124,7 @@ end
 assert(strength(0.13, 0.25) == 0 and strength(0.87, 0.75) > 0, 'The limit evicts old paint before recent paint')
 clear.func()
 assert(not overlay.shown)
-toggle.set(nil, false)
+toggle.set(nil, 'off')
 
 -- The minimap shows the same world coverage at a separate opacity.
 showMini.set(nil, true)
@@ -130,7 +132,7 @@ setView(false, false, 100)
 radius.set(nil, 60)
 viewed = 17
 mapFrame:Hide()
-toggle.set(nil, true)
+toggle.set(nil, 'always')
 for i = 0, 5 do move(0.25, 0.225 + i * 0.011, 0.5, 17) end
 local minimap = getMini()
 assert(minimap.shown and not overlay.shown, 'Show paint on the minimap with the world map closed')
@@ -189,10 +191,44 @@ local clickCrest = panel.refreshPrices.scripts.OnClick
 clickCrest(nil, 'RightButton')
 panel.quickSettings.clearPaint.scripts.OnClick()
 assert(not minimap.shown and not overlay.shown, 'Quick settings clears coverage on both maps')
-assert(toggle.get(), 'Clearing does not turn off map paint')
+assert(toggle.get() == 'always', 'Clearing does not turn off map paint')
 clickCrest(nil, 'RightButton')
 GameTooltip, IsShiftKeyDown = tooltip, shift
-toggle.set(nil, false)
+
+do
+  local m, worldRing = H.module, options.showWorldHerbRange
+  local savedSessions, savedRing = m.sessions, worldRing.get()
+  assert(not m.log)
+  m.sessions = {}
+  fade.set(nil, 0)
+  radius.set(nil, 1)
+  toggle.set(nil, 'farming')
+  assert(not minimap.shown and not overlay.shown and not timers[0.1], 'Session-only paint needs a session')
+  worldRing.set(nil, 'always')
+  move(0.2, 0.65, 0.5, 17)
+  assert(not minimap.shown and strength(0.65, 0.5) == 0, 'Other live map layers must not record paint')
+  m:StartSession()
+  move(0.2, 0.70, 0.5, 17)
+  assert(minimap.shown and strength(0.70, 0.5) > 0 and strength(0.65, 0.5) == 0,
+    'Start painting on both maps without painting the earlier path')
+  m:Pause()
+  assert(not minimap.shown and strength(0.70, 0.5) == 0, 'Hide paint on both maps when paused')
+  move(0.2, 0.71, 0.5, 17)
+  m:Pause()
+  move(0.2, 0.72, 0.5, 17)
+  assert(minimap.shown and strength(0.72, 0.5) > 0 and strength(0.71, 0.5) == 0,
+    'Resume without joining the stroke across the pause')
+  m:Reset()
+  assert(not minimap.shown and strength(0.72, 0.5) == 0, 'Hide paint on both maps when the session stops')
+  move(0.2, 0.75, 0.5, 17)
+  toggle.set(nil, 'always')
+  assert(overlay.shown and strength(0.72, 0.5) > 0 and strength(0.75, 0.5) == 0,
+    'Keep old paint without recording travel after the session')
+  clear.func()
+  m.sessions = savedSessions
+  worldRing.set(nil, savedRing)
+end
+toggle.set(nil, 'off')
 fade.set(nil, 0)
 opacity.set(nil, 12)
 radius.set(nil, originalRadius)

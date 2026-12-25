@@ -278,9 +278,13 @@ function Module:ProfileChanged()
   if settings.hidden then self.panel:Hide() elseif #self.history > 0 or settings.hidden == false then self:Open() end
 end
 
-local function DisplayRow(key, name, order)
+local function DisplayRow(key, name, order, default)
   return {type = "toggle", name = name, order = order, width = "full",
-    get = function() return SettingsForProfile()[key] ~= false end,
+    get = function()
+      local value = SettingsForProfile()[key]
+      if value == nil then return default end
+      return value
+    end,
     set = function(_, value)
       SettingsForProfile()[key] = value
       if Module.panel then Module:Refresh() end
@@ -310,8 +314,10 @@ Module.options = {
     notices = {type = "toggle", name = "Show floating harvests", order = 2,
       get = function() return not SettingsForProfile().quiet end,
       set = function(_, value) SettingsForProfile().quiet = not value end},
-    showEncounters = DisplayRow("showEncounters", "Show player encounters on the tracker", 1.3),
-    showStats = DisplayRow("showStats", "Show 15m/hr, nodes or items per hour and bag space", 1.4),
+    showEncounters = DisplayRow("showEncounters", "Show player encounters on the tracker", 1.3, true),
+    showStats = DisplayRow("showStats", "Show 15m/hr, nodes or items per hour and bag space", 1.4, true),
+    summary = DisplayRow("summary", "Show session summary instead of recent pickups", 1.5, false),
+    summaryByValue = DisplayRow("summaryByValue", "Sort summary by total value", 1.6, false),
     greyscale = {type = "toggle", name = "Greyscale", order = 1.1,
       desc = "Remove color from the tracker and theme accents without changing your selected theme.",
       get = function() return SettingsForProfile().greyscale or false end,

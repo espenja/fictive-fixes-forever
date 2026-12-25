@@ -217,21 +217,24 @@ function R.DrawWorldRange(overlay, x, y, map)
   return true
 end
 
-local function RangeMode(key)
+local function MapVisibilityMode(key)
   local mode = H.settings()[key]
   -- Previous profiles used checkboxes that worked independently of sessions.
   if mode == true then return "always" end
   return mode or "off"
 end
+H.MapVisibilityMode = MapVisibilityMode
 
 function H.RangeVisible(key)
-  local mode = RangeMode(key)
+  local mode = MapVisibilityMode(key)
   return mode == "always" or (mode == "farming" and H.module.log ~= nil and not H.module.paused)
 end
 
 function H.SessionRangeChanged()
-  if RangeMode("showHerbRange") == "farming" then H.ShowHerbRange(H.RangeVisible("showHerbRange")) end
-  if RangeMode("showWorldHerbRange") == "farming" then R.RefreshMaps() end
+  if MapVisibilityMode("showHerbRange") == "farming" then H.ShowHerbRange(H.RangeVisible("showHerbRange")) end
+  if MapVisibilityMode("showWorldHerbRange") == "farming" or MapVisibilityMode("mapPaint") == "farming" then
+    R.RefreshMaps()
+  end
 end
 
 function H.RefreshHerbRange()
@@ -245,7 +248,7 @@ local function RangeOption(key, name, order)
   options[key] = {
     type = "select", name = name, order = order, values = modes,
     desc = "Visible when farming shows the ring only while a Harvest session is running. Pauses and city stops hide it.",
-    get = function() return RangeMode(key) end,
+    get = function() return MapVisibilityMode(key) end,
     set = function(_, value)
       H.settings()[key] = value
       if not H.module:IsEnabled() then return end

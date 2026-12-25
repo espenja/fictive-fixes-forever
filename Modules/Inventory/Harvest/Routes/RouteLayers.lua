@@ -236,7 +236,9 @@ function R.RefreshMaps(_, event)
   for map, choice in pairs(choices) do
     if type(choice) == "table" and choice.trashed then choices[map] = nil end
   end
-  showRange, showPaint, showReminders = H.RangeVisible("showWorldHerbRange"), P.Enabled(), Q.Has()
+  local paint = P.Enabled()
+  if showPaint and not paint then P.BreakStroke() end
+  showRange, showPaint, showReminders = H.RangeVisible("showWorldHerbRange"), paint, Q.Has()
   local routesEnabled = not db.hidden and (db.world or db.mini)
   local hasRoute = routesEnabled and (#R.items > 0 or (db.world and R.ghost))
   if not (showRange or showPaint or showReminders or hasRoute) then
