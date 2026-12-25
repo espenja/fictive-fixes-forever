@@ -19,6 +19,7 @@ local defaults = {
       QuestieTrackerHover = false,
       MBBButtonScale = false,
       WellRestedQuestGuard = false,
+      WhisperCleanup = false,
     },
     bisBadgeStyle = "center",
     bisSpecIconPlacement = "topRight",

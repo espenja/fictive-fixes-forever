@@ -39,6 +39,10 @@ try {
     logout()
     assert(history.zero and history.four, 'Skip unsupported saved data')
     WhisperMessengerDB.schemaVersion = 8
+    local preview
+    function addon:Print(text) preview = text end
+    module.options.args.preview.func()
+    assert(preview:find('3 conversations below 5 messages', 1, true) and history.four and history.zero and history.growing)
     table.insert(history.growing.messages, {})
     history.new = chat(1)
     logout()
