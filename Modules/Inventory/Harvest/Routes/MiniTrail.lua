@@ -219,7 +219,8 @@ end
 
 local function MapVisibilityMode(key)
   local mode = H.settings()[key]
-  -- Previous profiles used checkboxes that worked independently of sessions.
+  -- Use the paint default for unset profiles and the old enabled checkbox.
+  if key == "mapPaint" and (mode == nil or mode == true) then return "farming" end
   if mode == true then return "always" end
   return mode or "off"
 end

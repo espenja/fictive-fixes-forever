@@ -669,8 +669,8 @@ Gathering detection and coverage
   until the line crosses its icon. The line points straight up on a rotating
   minimap. It follows the ring's visibility, color and transparency, stopping
   at the map edge if you zoom in past the ring. It never selects a target.
-  Under Options > Map rings, set Paint explored areas to Always or In session.
-  Always also paints while no session is running. In session hides paint and
+  Paint explored areas defaults to In session. Choose Always under Options >
+  Map rings to also paint while no session is running. In session hides paint and
   stops adding it when you pause or stop the session. Either mode can paint
   with the world map closed. Hidden paint can reappear when painting resumes.
   The brush uses the Ring radius in yards, even when the ring is hidden.

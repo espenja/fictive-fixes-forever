@@ -29,6 +29,7 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   local function noop() end
   local now = 100
   function GetTime() return now end
+  function InCombatLockdown() return false end
   math.randomseed(123)
   local zone = 'Felwood'
   local kind = 'none'
@@ -253,8 +254,6 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
     quick.minimap.scripts.OnClick(); assert(options.showHerbRange.get()=='off')
     local oldCombat=InCombatLockdown
     InCombatLockdown=function() return false end
-    assert(quick.paint.text=='Map paint: Off')
-    quick.paint.scripts.OnClick()
     assert(quick.paint.text=='Map paint: In session' and options.mapPaint.get()=='farming')
     quick.paint.scripts.OnClick()
     assert(quick.paint.text=='Map paint: Always' and options.mapPaint.get()=='always')

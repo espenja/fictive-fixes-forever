@@ -10,10 +10,13 @@ local viewed = 17
 function mapFrame:GetMapID() return viewed end
 local hidden, originalRadius = R.db.hidden, radius.get()
 R.db.hidden = true
+H.settings().mapPaint = nil
 R.RefreshMaps()
-assert(toggle.get() == 'off' and not timers[0.1], 'Paint must be off by default')
+assert(toggle.get() == 'farming' and not timers[0.1], 'Default to In session without painting outside a session')
 H.settings().mapPaint = true
-assert(toggle.get() == 'always', 'Keep painting outside sessions for profiles that had paint enabled')
+assert(toggle.get() == 'farming', 'Use In session for the old enabled checkbox')
+H.settings().mapPaint = false
+assert(toggle.get() == 'off', 'Keep the old disabled checkbox off')
 local red, green, blue, alpha = color.get()
 assert(green > red and green > blue and alpha > 0 and alpha < 1)
 radius.set(nil, 60)
@@ -202,7 +205,8 @@ do
   m.sessions = {}
   fade.set(nil, 0)
   radius.set(nil, 1)
-  toggle.set(nil, 'farming')
+  H.settings().mapPaint = nil
+  R.RefreshMaps()
   assert(not minimap.shown and not overlay.shown and not timers[0.1], 'Session-only paint needs a session')
   worldRing.set(nil, 'always')
   move(0.2, 0.65, 0.5, 17)
