@@ -121,8 +121,15 @@ function Module:OnAddonLoaded(_, name)
   end
 end
 
+local function ClearScanResults(module)
+  module.itemMetadata, module.results, module.searchNote, module.gearChoices, module.statChoices = nil, nil, nil, nil, nil
+end
+
 function Module:OnDisable()
   Addon:UnregisterChatCommand("fffgear")
+  if self.scanTimer then self.scanTimer:Cancel() end
+  self.scanTimer, self.snapshot = nil, nil
+  ClearScanResults(self)
   if self.scanBus then
     self.scanBus:Unregister(self, self.scanEvents)
     self.scanBus, self.scanEvents, self.browseScanEvent = nil, nil, nil
@@ -140,10 +147,6 @@ local function ReadEquipment(reference)
   local class = classID == Enum.ItemClass.Weapon and "weapon"
     or classID == Enum.ItemClass.Armor and "armor" or "other"
   return {class = class, slot = slot}
-end
-
-local function ClearScanResults(module)
-  module.itemMetadata, module.results, module.searchNote, module.gearChoices, module.statChoices = nil, nil, nil, nil, nil
 end
 
 local function ExpireScan(module)

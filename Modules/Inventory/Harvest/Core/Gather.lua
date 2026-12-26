@@ -18,7 +18,7 @@ function H.GatherSpell(id)
   if name == M.mining then return "mining" end
 end
 
-local action, previous, serial, movedAt
+local action, previous, serial
 local lastMiss, rejected
 
 local function Miss(entry, reason)
@@ -45,15 +45,19 @@ local function FinishEarly(a, success)
   a.early = nil
 end
 
-function H.ClearGather()
-  FinishEarly(action, false)
+function H.DiscardPendingGather()
   wipe(pending)
+end
+
+function H.ClearGather(keepSession)
+  FinishEarly(action, false)
+  if not keepSession or not M.log then H.DiscardPendingGather() end
   action, previous = nil, nil
 end
 
 function H.InitGather()
   H.ClearGather()
-  serial, movedAt = 0, 0
+  serial = 0
   if M.log then
     local entries = M.log.pickups
     for i = #entries, 1, -1 do
@@ -239,7 +243,7 @@ function H.LootAction(entry, link)
 end
 
 function H.GatherMoved()
-  previous, movedAt = nil, serial
+  previous = nil
   H.Activity()
 end
 
@@ -258,15 +262,27 @@ local function Capture(a)
   serial = serial + 1
   a.order, a.at = serial, GetTime()
   if M.log and a.profession == "mining" then a.x, a.y, a.map = H.PlayerPosition() end
-  if SameVein(a, a.at, a.x, a.y, a.map) then a.visit = previous.visit end
+  if SameVein(a, a.at, a.x, a.y, a.map) then
+    a.visit = previous.visit
+    -- Several strikes may all be waiting for item data. Share a visit only
+    -- after one of their materials is confirmed.
+    if not a.visit then
+      previous.vein = previous.vein or {}
+      a.vein = previous.vein
+    end
+  end
+  previous = a
 end
 
 local function Tag(entry, a)
   if not a.serial then
     Capture(a)
     a.serial, entry.firstAction = a.order, true
-    if not a.visit then a.visit, entry.node = a.serial, true end
-    if a.serial > movedAt and (not previous or a.serial > previous.serial) then previous = a end
+    if a.vein then a.visit = a.vein.visit end
+    if not a.visit then
+      a.visit, entry.node = a.serial, true
+      if a.vein then a.vein.visit = a.visit end
+    end
   end
   entry.gathered, entry.profession, entry.action, entry.visit = true, a.profession, a.serial, a.visit
 end
@@ -286,7 +302,9 @@ function H.TagGather(entry, a, link)
       if not M.log then entry.at = time() end
       local rows = pending[id] or {}
       pending[id] = rows
-      rows[#rows + 1] = {entry = entry, action = a, link = link, log = M.log, run = run and not run.done and run}
+      local row = {entry = entry, action = a, link = link, log = M.log, run = run and not run.done and run}
+      rows[#rows + 1] = row
+      if row.log then H.Insights.CapturePending(row) end
       if #rows == 1 then C_Item.RequestLoadItemDataByID(id) end
       return true
     end
@@ -302,17 +320,18 @@ function H.RetryResource(id, success)
   local changed
   for _, row in ipairs(rows) do
     local entry, a = row.entry, row.action
-    local learned = Resources.Learn(id, a.profession)
+    local eligible = row.log == M.log and (M.log or M.pendingHerbs or H.CanOfferStart(a.profession))
+    local learned = eligible and Resources.Learn(id, a.profession)
     if learned == nil then
       local waiting = pending[id] or {}
       pending[id] = waiting
       waiting[#waiting + 1] = row
-    elseif learned and (M.log or M.pendingHerbs or H.CanOfferStart(a.profession)) then
+    elseif learned then
       Tag(entry, a)
       if row.log then
         -- All loot already owns this pickup. Keep its timestamp, zone and route point.
         entry.icon = select(5, C_Item.GetItemInfoInstant(id))
-        H.PromoteGather(entry, row.run)
+        H.PromoteGather(row)
         changed = true
       else
         H.ReceiveLoot(entry, row.link)

@@ -173,12 +173,16 @@ do
   local view=I.Open()
   for _,tab in ipairs({'Schedule','Activity','Competition','Live','Prices','Sites','Data'}) do
     view.tabs[tab].scripts.OnClick()
+    if tab=='Data' then assert(not view.results and view.empty.text:find('Estimating storage')) end
+    drainWork(view,'report')
     assert(view.rows[1].shown,tab)
   end
   view.tabs.Schedule.scripts.OnClick()
   view.filters.hour.button.scripts.OnClick()
+  drainWork(view,'report')
   assert(view.filter.hour==0 and view.empty.shown)
   view.reset.scripts.OnClick()
+  drainWork(view,'report')
   assert(view.rows[1].shown)
   options.insights_players.set(nil,false)
   advance(2)
@@ -197,6 +201,10 @@ do
   view.tabs.Data.scripts.OnClick(); view.clear.scripts.OnClick()
   assert(log.observations and view.confirm)
   view.clear.scripts.OnClick()
+  assert(log.observations and first.location and view.empty.text:find('Clearing observations'), 'No partial clear before commit')
+  I.Close()
+  runWork()
+  assert(not view.results, 'Finishing a confirmed clear must not reopen a closed report')
   assert(not first.location and not old.pickups[1].location and not log.observations and not log.quotes and not log.sites)
   assert(#log.pickups==n and first.name=='Dreamfoil')
   m:Pause()

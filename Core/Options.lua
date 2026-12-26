@@ -25,6 +25,13 @@ local function CreateModuleOptions(addon, name, module)
   if pages then
     page.childGroups = pages
     for key, group in pairs(settings.args) do page.args[key] = group end
+    if module == (addonTable.Harvest and addonTable.Harvest.module) then
+      for key, group in pairs(page.args) do
+        if key ~= "enabled" and not group.disabled then
+          group.disabled = function() return not module:IsEnabled() or module.loadProblem ~= nil end
+        end
+      end
+    end
   else
     page.args.settings = settings
   end
@@ -45,6 +52,10 @@ function Addon:InitializeOptions()
             type = "description",
             name = "A personal collection of useful features. Choose a module under FictiveFixesForever to change its settings.",
             order = 1,
+          },
+          database = {
+            type = "execute", name = "Manage saved data", order = 2,
+            func = function() addonTable.Database.Open() end,
           },
         },
       },

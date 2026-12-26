@@ -33,6 +33,14 @@ local function run(frame)
   end
   error('Storage work failed to complete')
 end
+do
+  local enabled=m.IsEnabled
+  m.IsEnabled=function() return false end
+  assert(options.optimizeStorage.disabled() and not S.Optimize())
+  options.optimizeStorage.func()
+  assert(not S.busy and not active.archive)
+  m.IsEnabled=enabled
+end
 local combat=InCombatLockdown
 InCombatLockdown=function() return true end
 local worker=S.Optimize()
@@ -50,6 +58,7 @@ local dashboard=I.Open('Data')
 dashboard.optimize.scripts.OnClick()
 assert(S.busy and dashboard.optimize.shown)
 run(worker)
+drainWork(dashboard,'report')
 assert(dashboard.pageText.text=='1 / 2' and dashboard.rows[1].left.text=='Estimated saved data')
 dashboard.scripts.OnMouseWheel(dashboard,-1)
 assert(dashboard.rows[1].left.text=='Pickups and gathering coordinates')
@@ -101,6 +110,36 @@ local function archived(key, rows)
   assert(data,raw)
   return {data=data,raw=raw,count=#rows}
 end
+do
+  local char=addon.db.char
+  local resumed=session(1)
+  local original=resumed.pickups[1]
+  resumed.archive={pickups=archived('pickups',resumed.pickups),route=archived('route',resumed.route),
+    observations=archived('observations',{{zone='Field',watched=1}})}
+  resumed.pickups,resumed.route=nil,nil
+  resumed.herbSummary={total=1}
+  addon.db.char={herbSessions={resumed},herbSessionActive=true,herbStorage={version=999}}
+  assert(not H.LoadLog() and not rawget(resumed,'pickups') and addon.db.char.herbStorage.version==999)
+  addon.db.char.herbStorage=nil
+  local data=resumed.archive.observations.data
+  resumed.archive.observations.data='!'
+  assert(not H.LoadLog() and not rawget(resumed,'pickups') and resumed.archive.route and not addon.db.char.herbStorage)
+  resumed.archive.observations.data=data
+  assert(H.LoadLog())
+  R.Load()
+  assert(not resumed.archive and not resumed.herbSummary and rawget(resumed,'pickups')[1].id==original.id)
+  resumed.pickups[2]=original
+  resumed.route[2]={map=17,x=0.3,y=0.4,t=7}
+  resumed.observations[1].watched=3
+  m.log=nil
+  run(S.Optimize())
+  S.Release()
+  assert(not resumed.archive and H.LoadLog() and #resumed.pickups==2 and resumed.route[2].t==7 and resumed.observations[1].watched==3)
+  addon.db.char.herbSessions={}
+  assert(not H.LoadLog())
+  addon.db.char=char
+  assert(H.LoadLog()); R.Load()
+end
 saved.archive.observations=archived('observations',{
   {zone='Thunder Bluff',watched=60,encounters=90}, {zone='Field',watched=20,encounters=3},
   {map=1456,zone='Localized city',watched=23,encounters=11}})
@@ -138,10 +177,64 @@ H.DropRoute(saved)
 run(S.Optimize())
 assert(not S.Has(saved,'route') and saved.pickups[1].point==nil and saved.pickups[1].location)
 assert(S.UniqueCount()==65 and route.points[1].x==0.2)
-S.ClearObservations()
-run(S.Optimize())
-assert(S.UniqueCount()==0 and not saved.pickups[1].location and saved.pickups[1].name=='Dreamfoil')
+do
+  local oldProblem=S.db.problem
+  local data=route.archive.points.data
+  route.archive.points.data='!'
+  local old=active.observations
+  local ok,reason
+  route.versions={{settings=S.Pack('catalog',{{pointsCount=2,spawnsCount=0}}),points=data..':'}}
+  R.db.knowledge={[99]={data='!',count=1}}
+  assert(#S.Validate()==3 and S.db.problem==oldProblem and route.versions[1].points==data..':')
+  R.db.knowledge,route.versions=nil,nil
+  run(S.ClearObservations(function(success,message) ok,reason=success,message end))
+  assert(not ok and reason and active.observations==old and saved.pickups[1].location and route.archive.points.data=='!')
+  route.archive.points.data=data
+  setProfileStep(2)
+  S.ClearObservations()
+  worker.scripts.OnUpdate(worker)
+  S.Stop()
+  assert(active.observations==old and saved.pickups[1].location)
+  local extra=session(1).pickups[1]
+  S.ClearObservations()
+  worker.scripts.OnUpdate(worker)
+  active.pickups[2]=extra
+  setProfileStep(0)
+  run(worker)
+  assert(active.observations==old and saved.pickups[1].location and extra.location,
+    'Loot arriving during the clear must abort the whole change')
+  active.pickups[2]=nil
+end
+run(S.ClearObservations())
+assert(S.UniqueCount()==1 and not saved.pickups[1].location and saved.pickups[1].name=='Dreamfoil',
+  'Clear coordinates but keep the live gathering point from the recorded trail')
 assert(not saved.archive.catalog and route.trashed and #route.points==2)
+
+do
+  local delayed=session(3)
+  for _, e in ipairs(delayed.pickups) do e.location=nil end
+  delayed.pickups[1].point=nil
+  delayed.pickups[1].visit=1
+  delayed.pickups[2].node,delayed.pickups[2].visit,delayed.pickups[2].id=nil,1,13467
+  delayed.herbSummary,delayed.catalog={total=0},{}
+  addon.db.char.herbSessions={delayed,active}
+  assert(H.LoadLog())
+  run(S.Optimize())
+  local sites=S.Catalog(delayed)
+  assert(S.CatalogComplete(delayed) and #sites==2 and sites[1].ids[13463] and sites[1].ids[13467]
+    and sites[1].visits==1 and sites[1].x==delayed.route[2].x and delayed.locations==0)
+  local original=delayed.archive.pickups
+  delayed.herbSummary.total=0
+  local rebuilt
+  run(S.RebuildIndexes(function(ok) rebuilt=ok end))
+  assert(rebuilt and delayed.herbSummary.total==3 and delayed.archive.pickups==original and not active.herbSummary)
+  local intact=original.data
+  original.data='!'
+  delayed.herbSummary.total=9
+  run(S.RebuildIndexes(function(ok) rebuilt=ok end))
+  assert(not rebuilt and delayed.herbSummary.total==9 and original.data=='!')
+  original.data=intact
+end
 
 -- Load an old herb-only archive alongside a paused mixed session. Neither the
 -- ordinary gem nor a vendor-only fallback belongs in the mining market value.

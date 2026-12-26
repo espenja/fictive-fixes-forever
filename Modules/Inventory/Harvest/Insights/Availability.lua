@@ -114,7 +114,65 @@ function I.VisitSample(b, x, y, map, tracking, nearby)
   end
 end
 
-function I.VisitPickup(b, e, nearby)
+-- Save the approach, if any, without adding an unconfirmed item to the site.
+function I.CaptureVisit(row)
+  local p, a = row.location, row.action
+  if not p then return end
+  if a.visit then
+    if a.visit == lastVisit then row.pass, row.site = lastPass, lastSite end
+    return
+  end
+  row.visits = I.Enabled("visits")
+  if not row.visits or not next(active) then return end
+  local zone = H.Routes.SiteZone(p.map)
+  local radius = a.profession == "mining" and 1 or 15
+  for site, pass in pairs(active) do
+    if not pass.hit and site.map == p.map and site.profession == a.profession and
+        DistanceSquared(zone, site, p.x, p.y) <= radius * radius then
+      row.site, row.pass, row.passBucket = site, pass, site.bucket
+      return
+    end
+  end
+end
+
+local function ConfirmVisit(row, b, e, nearby)
+  local a, p = row.action, e.location
+  if not p then return end
+  if not e.node then
+    local pass = a.confirmedPass or row.pass or (lastVisit == e.visit and lastPass)
+    if pass and pass.hit then Remember(pass, e.id) end
+    local site = a.confirmedSite or row.site or (lastVisit == e.visit and lastSite)
+    if site then Remember(site, e.id) end
+    return
+  end
+  local zone = H.Routes.SiteZone(p.map, row.visits)
+  if zone then a.confirmedSite = I.IndexSite(zone, p, e.id, a.profession) end
+  if not row.visits then return end
+  local pass = row.pass
+  if pass and not pass.hit then
+    pass.hit, pass.id = e.serverAt, e.id
+    if active[row.site] == pass then
+      Save(row.site, pass)
+    else
+      -- Leaving the area already saved this approach as a miss.
+      local original = row.passBucket
+      local group = I.Metrics(original, a.profession)
+      original.misses, group.misses = original.misses - 1, group.misses - 1
+    end
+  else
+    -- A later approach belongs to the live sampler, not this earlier pickup.
+    pass = {x = p.x, y = p.y, map = p.map, id = e.id, profession = a.profession, at = e.serverAt,
+      hit = e.serverAt, direct = true, nearby = nearby, zone = b.zone, sub = b.sub, day = b.day, hour = b.hour, route = b.route}
+    local log = row.log
+    log.sites = log.sites or {}
+    log.sites[#log.sites + 1] = pass
+    I.AddMetric(b, a.profession, "visits")
+  end
+  a.confirmedPass = pass
+end
+
+function I.VisitPickup(b, e, nearby, row)
+  if row then return ConfirmVisit(row, b, e, nearby) end
   if not e.node then
     if e.visit and e.visit == lastVisit then
       if lastSite then Remember(lastSite, e.id) end
@@ -181,13 +239,15 @@ function I.AddPass(s, pass)
   if peak then s.peak = max(s.peak or 0, peak) end
 end
 
-function I.SiteRows(filter)
+function I.SiteRows(filter, check)
   local rows, groups = {}, {}
   local mode = filter.mode or M.mode
   for _, log in ipairs(M.sessions) do
-    local sites = log.sites
+    if check then check() end
+    local sites = H.Storage.Rows(log, "sites", check)
     if sites then
       for _, pass in ipairs(sites) do
+        if check then check() end
         local profession = pass.profession or "herbs"
         if (mode == "both" or mode == "all" or mode == profession)
             and (not filter.herb or pass.id == filter.herb or pass.ids and pass.ids[filter.herb]) and I.Match(pass, filter) then
@@ -205,6 +265,7 @@ function I.SiteRows(filter)
   end
   local now = I.Server()
   for _, s in pairs(groups) do
+    if check then check() end
     local p = s.pass
     local id = filter.herb or p.id
     local name = C_Item.GetItemInfo(id) or ("Item " .. id)
@@ -219,6 +280,6 @@ function I.SiteRows(filter)
       detail = ("%d gathers · Last %s · Avg return %s · Between gathers %s · Peak players %s"):format(
         s.gathers, last, revisit, repeatHit, s.peak or "—")}
   end
-  table.sort(rows, function(a, b) return a.left < b.left end)
+  addonTable.Work:Sort(rows, function(a, b) return a.left < b.left end, check)
   return rows
 end

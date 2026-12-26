@@ -176,4 +176,33 @@ b.visits:SetText('3'); b.visits.scripts.OnTextChanged()
 R.CloseBuilder()
 assert(not pending)
 m.ScheduleTimer, m.CancelTimer = schedule, cancel
+
+do
+  local S, unpackPage = H.Storage, H.Storage.Unpack
+  local delayed = pickup(ice,0.5,1)
+  delayed.gathered = nil
+  local live = {start=501, filtered=true, pickups={pickup(dream,0.2,1),delayed}}
+  local archived = {start=500,archive={pickups={count=1,data=assert(S.Pack('pickups',{pickup(dream,0.8,1)}))}}}
+  local reads, current = 0, m.log
+  m.sessions, m.log, R.db, R.items = {archived,live}, live, {}, {}
+  S.Unpack = function(...) reads=reads+1; return unpackPage(...) end
+  R.CreateWindow(nil,nil,true)
+  assert(reads==0 and not b.save:IsShown(), 'Opening the builder must not decode archived history')
+  R.CloseBuilder()
+  drainWork(R,'builder')
+  assert(reads==0 and not b:IsShown(), 'Cancel the scan when the builder closes')
+  R.CreateWindow()
+  assert(reads>0 and #b.herbs.stats==1 and b.summary.text:find('Locations: 2/2'))
+  b.sessions.rows[1].scripts.OnClick()
+  b.name:SetText('Pinned live source')
+  delayed.gathered = true
+  R.knowledgeRevision = R.knowledgeRevision + 1
+  R.Discover(live, delayed)
+  drainWork(R,'builder')
+  assert(b.sessions.selected[live] and b.sessions.count==1 and b.name:GetText()=='Pinned live source')
+  assert(#b.herbs.stats==2 and b.summary.text:find('Locations: 2/3'), 'Refresh a promoted pickup without adding a row')
+  R.CloseBuilder()
+  R.ResetDiscoveryIndex()
+  S.Unpack, m.log = unpackPage, current
+end
 m.sessions, R.db, R.items = sessions, db, items

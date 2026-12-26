@@ -50,22 +50,65 @@ local function MigrateBiSModuleFlag(modules)
   modules.BalanceDruidBiS = nil
 end
 
+-- Check the saved root before AceDB can install defaults or change profile keys.
+-- Version 1 keeps the original AceDB layout. Migrate characters and profiles
+-- on first use, since another character may not have logged in since the update.
+local schema = 1
+addonTable.schema = schema
+local function CheckRoot(saved)
+  if saved == nil then return end
+  if type(saved) ~= "table" then return "Invalid SavedVariables root." end
+  if saved.fffVersion ~= nil and saved.fffVersion ~= schema then return "Unsupported FictiveFixesForever data version." end
+  for _, group in ipairs({"profiles", "char", "namespaces", "profileKeys"}) do
+    local records = saved[group]
+    if records ~= nil then
+      if type(records) ~= "table" then return "Invalid database section: " .. group end
+      for _, record in pairs(records) do
+        if type(record) ~= (group == "profileKeys" and "string" or "table") then return "Invalid record in " .. group end
+      end
+    end
+  end
+  for _, profile in pairs(saved.profiles or {}) do
+    for _, key in ipairs({"modules", "herbSession", "herbPanel"}) do
+      if profile[key] ~= nil and type(profile[key]) ~= "table" then return "Invalid profile section: " .. key end
+    end
+    local panel = profile.herbPanel
+    if panel and panel.lists ~= nil and type(panel.lists) ~= "table" then return "Invalid herb lists." end
+    if profile.herbSession and profile.herbSession.theme and not addonTable.Harvest.themeNames[profile.herbSession.theme] then
+      return "Unknown tracker theme."
+    end
+  end
+end
+
 function Addon:OnInitialize()
-  self.db = LibStub("AceDB-3.0"):New("FictiveFixesForeverDB", defaults, true)
+  local issue = CheckRoot(FictiveFixesForeverDB)
+  addonTable.databaseProblem = issue
+  -- A private, temporary database lets AceAddon initialize its module options
+  -- without opening the unsupported saved table. No feature can run on it.
+  self.db = LibStub("AceDB-3.0"):New(issue and {} or "FictiveFixesForeverDB", defaults, true)
+  self:InitializeOptions()
+  if issue then
+    local function Explain() self:Print(issue .. " Features disabled. Back up SavedVariables before recovery.") end
+    self:RegisterChatCommand("fff", Explain)
+    self:RegisterChatCommand("fictivefixesforever", Explain)
+    Explain()
+    return
+  end
   MigrateBiSWindowSettings(self.db.char)
+  if FictiveFixesForeverDB then FictiveFixesForeverDB.fffVersion = schema end
   addonTable.Pricing.InitializeMerchants(self)
   self.db.RegisterCallback(self, "OnProfileChanged", "ApplyModuleStates")
   self.db.RegisterCallback(self, "OnProfileCopied", "ApplyModuleStates")
   self.db.RegisterCallback(self, "OnProfileReset", "ApplyModuleStates")
 
   self:ApplyModuleStates()
-  self:InitializeOptions()
   self:CreateMinimapButton()
   self:RegisterChatCommand("fff", "OpenSettings")
   self:RegisterChatCommand("fictivefixesforever", "OpenSettings")
 end
 
 function Addon:ApplyModuleStates()
+  if addonTable.databaseProblem then return end
   local modules = self.db.profile.modules
   MigrateBiSModuleFlag(modules)
   for name, module in self:IterateModules() do
@@ -82,6 +125,7 @@ function Addon:ApplyModuleStates()
 end
 
 function Addon:SetFeatureEnabled(name, enabled)
+  if addonTable.databaseProblem then return end
   self:GetModule(name)
   self.db.profile.modules[name] = enabled
   self:ApplyModuleStates()

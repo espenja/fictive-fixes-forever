@@ -3,9 +3,13 @@
 local _, addonTable = ...
 local H = addonTable.Harvest
 local R, M = H.Routes, H.module
-local zones, frame, worker, pending, first, queued
-local yield = coroutine.yield
-local budget = 64
+local Work = addonTable.Work
+local zones, pending, first, queued, incomplete
+
+local function Failed(message)
+  incomplete = true
+  H.Storage.db.problem = message
+end
 
 local function Zone(map)
   local zone = zones[map]
@@ -40,46 +44,36 @@ local function Include(p, id, kind, history)
   return Add(grid, "sites", p), Add(grid, id, p)
 end
 
-local remaining
-local function Tick()
-  remaining = remaining - 1
-  if remaining <= 0 then yield() end
-end
-
-local function Catalog(rows)
+local function Catalog(rows, check)
   for _, p in ipairs(rows) do
     local kind = p.profession or "herbs"
     Include(p, p.id, kind, true)
     if p.ids then
       for id in pairs(p.ids) do
-        if id ~= p.id then Include(p, id, kind, true); Tick() end
+        if id ~= p.id then Include(p, id, kind, true); check() end
       end
     end
-    Tick()
+    check()
   end
-end
-
-local function Detached(rows)
-  for _, e in ipairs(rows) do
-    Include(e.location, e.id, e.profession or "herbs")
-    Tick()
-  end
-  yield()
+  coroutine.yield()
 end
 
 -- Legacy sessions may locate a pickup by trail index alone. Keep only the
 -- current trail page instead of decoding the entire recording on demand.
 local function TrailLookup(block)
   local nextPage, page, offset = R.SitePages("route", block), nil, 0
+  local failed
   return function(index)
+    if failed then return end
     if index <= offset then nextPage, page, offset = R.SitePages("route", block), nil, 0 end
     while not page or index > offset + #page do
       if page then offset = offset + #page end
-      yield()
+      coroutine.yield()
       local err
       page, err = nextPage()
-      if not page then
-        if err then H.Storage.db.problem = "Cannot index trail: " .. tostring(err) end
+      if not page or block.count and offset + #page > block.count then
+        failed = true
+        Failed("Cannot index trail: " .. tostring(err or "Invalid trail index or count"))
         return
       end
     end
@@ -87,18 +81,23 @@ local function TrailLookup(block)
   end
 end
 
-local function Session(log)
-  local pinned = queued[log]
-  local catalog = not pinned and rawget(log, "catalog")
-  if catalog then return Catalog(catalog) end
-  local archive = log.archive
-  if not pinned and archive and archive.catalog then
-    return R.ReadSitePages("catalog", archive.catalog, function(page) Catalog(page); yield() end)
+local function Session(log, check)
+  local pinned, archive = queued[log], log.archive
+  -- Older catalogs omitted trail-only visits, even when they had other sites.
+  if not pinned and H.Storage.CatalogComplete(log) then
+    local catalog = rawget(log, "catalog")
+    if catalog then return Catalog(catalog, check) end
+    if archive and archive.catalog then
+      return R.ReadSitePages("catalog", archive.catalog, function(page) Catalog(page, check) end)
+    end
+    return
   end
   -- A session can close before this step. Pin its raw rows and skip queued
   -- entries by identity: a delayed item lookup can confirm an earlier row.
   local state = {}
-  if archive and archive.route then state.lookup = TrailLookup(archive.route) end
+  local trail = rawget(log, "route")
+  if trail then state.lookup = function(index) return trail[index] end
+  elseif archive and archive.route then state.lookup = TrailLookup(archive.route) end
   local function Pickups(rows)
     for i = 1, #rows do
       local e = rows[i]
@@ -107,76 +106,64 @@ local function Session(log)
         local p = R.GatherPoint(state, e, kind, log)
         if p then Include(p, e.id, kind, true) end
       end
-      Tick()
+      check()
     end
   end
   local rows = pinned or rawget(log, "pickups")
   if rows then return Pickups(rows) end
   if archive and archive.pickups then
-    return R.ReadSitePages("pickups", archive.pickups, function(page) Pickups(page); yield() end)
+    return R.ReadSitePages("pickups", archive.pickups, function(page) Pickups(page); coroutine.yield() end)
+  end
+  if rawget(log, "catalog") or archive and archive.catalog then Failed("Cannot verify sites without pickups") end
+end
+
+local function Gather(e, p, kind, summary)
+  local site, item = Include(p, e.id, kind)
+  if summary then
+    -- A match proves a revisit. A miss proves nothing if a source failed.
+    local status = not site and "known" or not incomplete and "new"
+    R.RecordDiscovery(summary, e, p, kind, status, item)
   end
 end
 
-local function Apply(entry)
-  if entry.review then return entry.review() end
-  local site, item = Include(entry.point, entry.event.id, entry.kind)
-  if entry.summary then R.RecordDiscovery(entry.summary, entry.event, entry.point, entry.kind, site, item) end
-end
-
-local function Build()
+local function Build(check)
+  local function Detached(rows)
+    for _, e in ipairs(rows) do
+      Include(e.location, e.id, e.profession or "herbs")
+      check()
+    end
+    coroutine.yield()
+  end
   if R.db and R.db.knowledge then
     for id, saved in pairs(R.db.knowledge) do
-      R.ReadKnowledge(id, saved, Detached)
-      Tick()
+      local ok, err = R.ReadKnowledge(id, saved, Detached, check)
+      if not ok then Failed(err) end
+      check()
     end
   end
   for _, log in ipairs(M.sessions) do
-    local _, err = Session(log)
-    if err then H.Storage.db.problem = "Cannot index gathering sites: " .. tostring(err) end
-    Tick()
+    local _, err = Session(log, check)
+    if err then Failed("Cannot index gathering sites: " .. tostring(err)) end
+    check()
   end
   while first <= #pending do
-    Apply(pending[first])
+    local entry = pending[first]
+    if entry.review then entry.review() else Gather(entry.event, entry.point, entry.kind, entry.summary) end
     first = first + 1
-    Tick()
+    check()
   end
 end
 
-local function Stop()
-  if frame then frame:Hide() end
-  worker, pending, first, queued = nil, nil, nil, nil
-end
-
-function R.StepDiscoveryIndex()
-  if not worker then return end
-  local perf = addonTable.Perf
-  local start = perf and perf:Start()
-  remaining = budget
-  local ok, err = coroutine.resume(worker)
-  if perf then
-    perf:Count("Harvest.discovery.rows", budget - remaining)
-    perf:Finish("Harvest.discovery.step", start)
-  end
-  if not ok then
-    R.ResetDiscoveryIndex()
-    error(err)
-  end
-  if coroutine.status(worker) == "dead" then Stop(); return end
-  return true
-end
-
-local function Update()
-  if not InCombatLockdown() then R.StepDiscoveryIndex() end
+local function Finish()
+  pending, first, queued = nil, nil, nil
 end
 
 local function Start()
-  if not frame then
-    frame = CreateFrame("Frame")
-    frame:SetScript("OnUpdate", Update)
-  end
-  zones, pending, first, queued = {}, {}, 1, {}
-  worker = coroutine.create(Build)
-  frame:Show()
+  zones, pending, first, queued, incomplete = {}, {}, 1, {}, false
+  Work:Run(R, "discovery", Build, Finish, function(message)
+    Failed("Cannot index gathering sites: " .. tostring(message))
+    R.ResetDiscoveryIndex()
+  end)
 end
 
 function R.SiteZone(map, start)
@@ -194,11 +181,7 @@ function R.IndexGather(log, e, p, kind, summary)
     if not summary then return end
     Start()
   end
-  if not worker then
-    local site, item = Include(p, e.id, kind)
-    if summary then R.RecordDiscovery(summary, e, p, kind, site, item) end
-    return
-  end
+  if not pending then return Gather(e, p, kind, summary) end
   queued[log], queued[e] = log.pickups, true
   pending[#pending + 1] = {event = e, point = p, kind = kind, summary = summary}
   local perf = addonTable.Perf
@@ -206,7 +189,7 @@ function R.IndexGather(log, e, p, kind, summary)
 end
 
 function R.AfterDiscoveries(review)
-  if worker then pending[#pending + 1] = {review = review} else review() end
+  if pending then pending[#pending + 1] = {review = review} else review() end
 end
 
 function R.ClearSiteIndex()
@@ -215,9 +198,10 @@ function R.ClearSiteIndex()
   if pending then
     for i = first, #pending do
       local entry = pending[i]
-      if entry.summary then R.RecordDiscovery(entry.summary, entry.event, entry.point, entry.kind, false, true) end
+      if entry.summary then R.RecordDiscovery(entry.summary, entry.event, entry.point, entry.kind, nil, true) end
     end
   end
-  Stop()
+  Work:Cancel(R, "discovery")
+  Finish()
   zones = nil
 end

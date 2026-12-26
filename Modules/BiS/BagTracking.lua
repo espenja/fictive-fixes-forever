@@ -121,6 +121,7 @@ local function ConnectBaganator(module)
       SetBagTag(module, button, matches, false, classToken, specs)
     end
     local function Watch(details)
+      if not (module.showBadges or module.previewBadges) then return end
       local button = details.region
       if details.regionType ~= "ItemButton" or not button.SetItemDetails then return end
       if not watched[button] then

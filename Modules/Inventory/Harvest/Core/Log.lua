@@ -145,10 +145,18 @@ local function GatherYield(run, entry)
   AddYield(run, H.Origin(entry), entry)
 end
 
--- Item data confirmed a pickup already counted in All loot. Rebuild the
--- filtered view in pickup order without sampling the player's new position.
-function H.PromoteGather(entry, run)
-  local log = M.log
+local function ConfirmGather(entry, row)
+  H.Insights.Pickup(entry, row)
+  local routes = H.Routes
+  if row then routes.knowledgeRevision = routes.knowledgeRevision + 1 end
+  routes.TrackPickup(entry)
+  routes.Discover(M.log, entry)
+  if entry.node and not row then H.MeasureSighting(entry) end
+end
+
+-- All loot already counted this stack. Only add the gathering metrics.
+function H.PromoteGather(row)
+  local log, entry, run = row.log, row.entry, row.run
   AddAction(log, entry, entry.node)
   AddAction(log.zones[entry.zone], entry, entry.node)
   if run then
@@ -156,8 +164,7 @@ function H.PromoteGather(entry, run)
     GatherYield(run, entry)
   end
   views[log] = nil
-  H.Routes.TrackPickup(entry)
-  H.Routes.Discover(log, entry)
+  ConfirmGather(entry, row)
 end
 
 local function Track(entry)
@@ -197,14 +204,7 @@ function H.Record(entry, price)
   -- Don't attach a later position or observation to loot gathered before consent.
   if not pending then H.RoutePickup(entry) end
   Append(M.log, entry)
-  if not pending then
-    H.Insights.Pickup(entry)
-    if entry.gathered then
-      H.Routes.TrackPickup(entry)
-      H.Routes.Discover(M.log, entry)
-    end
-    if entry.node then H.MeasureSighting(entry) end
-  end
+  if not pending and entry.gathered then ConfirmGather(entry) end
   local view = views[M.log]
   if view and H.Includes(entry, M.log, view.mode) then Append(view, entry) end
   M.session = H.View(M.log)

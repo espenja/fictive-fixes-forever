@@ -42,6 +42,52 @@ It reads the last saved copy without running Lua or changing the file. The
 report groups serialized bytes across all characters and profiles. It does
 not print their names or item data. Changes since the last save are not shown.
 
+Saved data and recovery
+-----------------------
+Open /fffdata or /fff > Manage saved data. Overview estimates the main data
+stored for this character and active profile, not the size of the entire file.
+Validate checks Harvest archives and saved Herb Panel lists without changing
+them. Use Retention to open Harvest options. The soft storage budget can
+summarize older detail. Lowering the route limit removes older non-favorite
+recordings. Keep backups before changing either setting.
+
+Rebuild indexes recreates derived information from readable sessions. Review
+the explanation and click Rebuild now to confirm. It cannot restore missing
+or unreadable original records. Let it finish before changing your history.
+At login, Harvest checks resumable sessions and restores archived entries to
+writable records. A damaged active session stops Harvest rather than starting
+over. An unsupported addon database version keeps features off. Do not delete
+your history to clear an error. With WoW closed, copy both the SavedVariables
+file and its backup before changing versions or restoring a known good copy.
+
+Export Harvest after finishing the session and waiting for maintenance to end.
+This private transfer includes sessions, paths, pickups, observations, visits,
+price history, discoveries, routes, linked copies, Trash, revisions, route
+performance and exclusions. It includes your labels and timestamps. It omits
+return reminders, temporary map choices and active session state. Normal
+retention still applies after import. It is not a byte-for-byte backup.
+To share one route without your history, use Share
+one route, then select the route and choose Tools > Export. Export lists copies
+Herb Panel lists. Export settings copies portable module preferences, tracker
+and goal options, lists, and Alchemy sorting and favorites. It omits character
+identifiers, chat cleanup consent, window positions, local retention limits,
+merchant quotes and other character-specific history. Imported yields do not
+teach the local client to classify new loot as a gathering material. Harvest
+learns those items only when you gather them here.
+
+Copy each selected chunk with Ctrl+C. Use Next to save every chunk in order,
+one per line. To restore, choose Import, paste one chunk, click Add chunk and
+repeat. Preview verifies the complete set before enabling Apply import. Use
+only trusted backups. Transfers are limited to 32 MiB of encoded text. Close
+the window before applying to discard a preview. Existing records stay intact:
+
+  Harvest skips duplicates and retains conflicting records separately.
+  Lists skips matches by name or ID. Rename a list first to avoid conflicts.
+  Settings creates a new Imported profile. Choose it in /fff > Profiles.
+
+Background jobs share a 1.5 ms target per frame and pause during combat.
+Individual operations such as decoding a legacy block can take longer.
+
 Runtime performance
 -------------------
 Use /fffperf on to start a fresh recording. Open /fffperf to copy the current
@@ -962,7 +1008,8 @@ Gear Deals
 After /reload, run an Auctionator full scan with Gear Deals enabled, then
 type /fffgear or open it under /fff > Gear Deals. Press Escape to
 close the window, even while editing a filter. Scan results stay in memory
-for 10 minutes after the last full scan, or until you reload or log out.
+for 10 minutes after the last full scan, or until you disable Gear Deals,
+reload or log out.
 Shopping lists still persist. Opening Gear Deals never runs a scan. Both the
 default summary scan and listing scans are supported. If a scan completed
 before Gear Deals could capture it, run another one; older price history
@@ -1361,7 +1408,7 @@ Runtime checks:
 Start /fffperf on and gather in a zone with a saved route. Compare the first
 pickup with later ones. Historical work should run in the background, not in
 the pickup handler. Aim for less than 1 ms per ordinary pickup or paint sample
-and 1–2 ms per storage slice. These are targets, not guaranteed frame times.
+and 1.5 ms for shared background work. These are targets, not guaranteed frame times.
 Use /fffperf reset before changing the tracker theme. A theme change alone
 should not scan bags. Close Alchemy and check that hidden rows stop updating.
 Try one session, several sessions and a long history. Use /fffperf off when
@@ -1394,6 +1441,8 @@ Automated validation
 With Node.js, the local Auctionator addon, and an existing Fengari installation:
   node Tests\CoreOptions.test.cjs <path-to-installed-fengari-package>
   node Tests\Startup.test.cjs <path-to-installed-fengari-package>
+  node Tests\Database.test.cjs <path-to-installed-fengari-package>
+  node Tests\Items.test.cjs <path-to-installed-fengari-package>
   node Tests\HerbPanel.test.cjs <path-to-installed-fengari-package>
   node Tests\HerbSession.test.cjs <path-to-installed-fengari-package>
   node Tests\AlchemyProfits.test.cjs <path-to-installed-fengari-package>

@@ -3,6 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { lua, lauxlib, lualib, to_luastring, to_jsstring } = require(process.argv[2] || "fengari");
 
+const itemsSource = fs.readFileSync(path.join(__dirname, "..", "Core", "Items.lua"), "utf8");
 const modulePath = path.join(__dirname, "..", "Modules", "Inventory", "HerbPanel.lua");
 const moduleSource = fs.readFileSync(modulePath, "utf8");
 const catalogSource = fs.readFileSync(path.join(__dirname, "..", "Modules", "Inventory", "AlchemyCatalog.lua"), "utf8");
@@ -21,6 +22,7 @@ function run(settings, assertions, label) {
       return module
     end
     local addonTable = {Addon = addon}
+    assert(load(${JSON.stringify(itemsSource)}, "@Core/Items.lua"))("FictiveFixesForever", addonTable)
     assert(load(${JSON.stringify(pricingSource)}, "@Modules/Economy/Pricing.lua"))("FictiveFixesForever", addonTable)
     assert(load(${JSON.stringify(inventorySource)}, "@Modules/Economy/Inventory.lua"))("FictiveFixesForever", addonTable)
     assert(load(${JSON.stringify(resourcesSource)}, "@Modules/Economy/Resources.lua"))("FictiveFixesForever", addonTable)
@@ -232,8 +234,15 @@ run(`{lists = {{id = "prices", name = "Price test", itemIDs = {}, craftQuantitie
     return row
   end
   module.viewMode = "crafts"
-  module.pendingItemInfo = {}
+  local dataFrame, timer, refresh = {}, nil, nil
+  function CreateFrame() return dataFrame end
+  function dataFrame:SetScript(key, fn) self[key] = fn end
+  function dataFrame:RegisterEvent(event) self.event = event end
+  function dataFrame:UnregisterEvent() self.event = nil end
+  C_Timer = {After = function(_, fn) timer = fn end}
+  function module:ScheduleTimer(fn) refresh = fn; return fn end
   module.panel = {
+    IsShown = function(self) return self.shown end,
     SetScale = function() end,
     SetHeight = function() end,
     Show = function(self) self.shown = true end,
@@ -254,7 +263,7 @@ run(`{lists = {{id = "prices", name = "Price test", itemIDs = {}, craftQuantitie
     GetItemCount = function(itemID) return bagCounts[itemID] or 0 end,
     GetItemInfo = function(itemID)
       local names = {[13512] = "Flask of Supreme Power", [13459] = "Greater Shadow Protection Potion", [13463] = "Dreamfoil", [13465] = "Mountain Silversage", [13468] = "Black Lotus", [8925] = "Crystal Vial"}
-      return names[itemID], nil, nil, nil, nil, nil, nil, nil, nil, "icon"
+      if names[itemID] then return names[itemID], nil, nil, nil, nil, nil, nil, nil, nil, "icon" end
     end,
   }
   GameTooltip = {lines = {}}
@@ -335,6 +344,15 @@ run(`{lists = {{id = "prices", name = "Price test", itemIDs = {}, craftQuantitie
   bagCounts[6370], bagCounts[3820], bagCounts[3372] = 2, 1, 0
   module:RefreshPanel()
   assert(module.rows[1].count.value == "1x/1x", "Lead Vials should not limit craftable count")
+  local get = C_Item.GetItemInfo
+  C_Item.GetItemInfo = function(id)
+    if id == 5634 then return "Free Action Potion", nil, nil, nil, nil, nil, nil, nil, nil, "potion" end
+    return get(id)
+  end
+  dataFrame:OnEvent(dataFrame.event, 5634, true)
+  timer()
+  refresh()
+  assert(module.rows[1].icon.value == "potion", "Replace the craft icon when the item loads")
   settings.lists[1].craftQuantities = {[274273] = 1}
   bagCounts[248822], bagCounts[248821], bagCounts[13464], bagCounts[18256] = 1, 12, 9, 0
   module:RefreshPanel()
@@ -532,8 +550,8 @@ run(`{lists = {}, selectedList = "", showPanel = true, showAllHerbs = true}`, `
     GetItemCount = function(itemID) return bagCounts[itemID] or 0 end,
   }
   IsShiftKeyDown = function() return false end
-  module.pendingItemInfo = {}
   module.panel = {
+    IsShown = function(self) return self.shown end,
     SetHeight = function(self, value) self.height = value end,
     SetScale = function(self, value) self.scale = value end,
     Show = function(self) self.shown = true end,
@@ -659,6 +677,28 @@ run(`{lists = {}, selectedList = "", showPanel = true, showAllHerbs = true}`, `
   assert(module.scopeButton.value == "Bags")
   module:ToggleCountScope()
   assert(not settings.showRealmCounts and module.rows[1].count.value == "8/120")
+  local held, paints = true, 0
+  IsShiftKeyDown = function() return held end
+  function module.panel:Show() self.shown = true; paints = paints + 1 end
+  module:OnModifierStateChanged(nil, "LSHIFT")
+  assert(module.rows[1].count.value == "9/120" and not settings.showRealmCounts)
+  module:OnModifierStateChanged(nil, "RSHIFT")
+  assert(paints == 1, "Holding both Shift keys should not repeat the realm lookup")
+  held = false
+  module:OnModifierStateChanged(nil, "RSHIFT")
+  assert(module.rows[1].count.value == "8/120" and paints == 2)
+  held = true
+  module:ToggleCountScope()
+  module:OnModifierStateChanged(nil, "LSHIFT")
+  assert(paints == 3, "A saved realm view ignores Shift")
+  settings.showRealmCounts = false
+  module:ToggleCollapsed()
+  module:OnModifierStateChanged(nil, "LSHIFT")
+  assert(paints == 4, "Collapsed counts ignore Shift")
+  module:ClosePanel()
+  settings.collapsed = false
+  module:OnModifierStateChanged(nil, "LSHIFT")
+  assert(paints == 4 and not module.panel.shown)
 `, "all herbs in bags mode");
 
 run(`{lists = {{id = "oil", name = "Oil", craftQuantities = {[3824] = 3}}}, selectedList = "oil", showPanel = false}`, `
@@ -674,5 +714,25 @@ run(`{lists = {{id = "oil", name = "Oil", craftQuantities = {[3824] = 3}}}, sele
   local _, herbs = addonTable.HerbTargets.Requirements(addonTable.HerbTargets.Find("oil"))
   assert(herbs[3818] == 12 and herbs[3369] == 12 and not herbs[3372])
 `, "multi-output targets and hidden panels");
+
+run(`{lists = {}}`, `
+  local loaded = false
+  C_Item = {
+    GetItemInfo = function(id) if loaded then return "Dreamfoil" end end,
+    GetItemInfoInstant = function() return nil end,
+    RequestLoadItemDataByID = function() error("Disabled panel must not request items") end,
+  }
+  NUM_BAG_SLOTS = 0
+  C_Container = {
+    GetContainerNumSlots = function() return 1 end,
+    GetContainerItemInfo = function() return {itemID = 9999, stackCount = 1} end,
+  }
+  local targets = addonTable.HerbTargets
+  assert(targets.Name(13463) == "Item 13463")
+  local _, required = targets.Requirements({craftQuantities = {[13512] = 1}})
+  assert(required[13463] == 20 and not targets.Herbs()[9999])
+  loaded = true
+  assert(targets.Name(13463) == "Dreamfoil", "A later planner lookup sees newly available data")
+`, "shared lookups with the herb panel disabled");
 
 console.log("Herb Panel tests passed.");

@@ -42,7 +42,7 @@ R.ResetDiscoveryIndex()
 local discovery=herb(0.95)
 second.pickups[2]=discovery
 R.Discover(second,discovery)
-while R.StepDiscoveryIndex() do end
+while stepDiscovery() do end
 assert(child.pendingUpdate and #child.points==2 and #master.points==3)
 R.ReviewDiscoveries()
 local updates=R.ReviewPlans(master,true,true)
@@ -126,8 +126,8 @@ do
     local fresh = {map=17, profession='mining', herbs={[7909]=true}}
     R.items = {known, fresh}
     R.db = {items=R.items}
-    m.log, m.sessions = live, {old, {archive={catalog={data=unrelated,count=1}}},
-      {archive={catalog={data=data,count=1}}}, live}
+    m.log, m.sessions = live, {old, {catalogVersion=1,archive={catalog={data=unrelated,count=1}}},
+      {catalogVersion=1,archive={catalog={data=data,count=1}}}, live}
     R.ResetDiscoveryIndex()
     local function gather(x, id, first)
       local e=herb(x,id)
@@ -139,13 +139,17 @@ do
     gather(0.1,10620,true)
     gather(0.9,12363)
     assert(reads==0 and visits==2 and not known.pendingUpdate, 'Loot and first zone access must not inspect history')
-    assert(R.StepDiscoveryIndex() and visits<=66 and reads<=1, 'One worker step must bound rows and archive reads')
+    local clockStep = select(7,...)
+    clockStep(1)
+    assert(stepDiscovery() and visits<=4 and reads==0, 'Stop at the frame deadline before the row cap')
+    clockStep(0)
+    assert(stepDiscovery() and visits<=68 and reads<=1, 'One worker step must bound rows and archive reads')
     local before = reads
     gather(0.9,7909)
     assert(reads==before and not fresh.pendingUpdate, 'Keep discoveries queued while older sources load')
     R.ReviewDiscoveries()
     local steps=1
-    while R.StepDiscoveryIndex() do steps=steps+1; assert(steps<30) end
+    while stepDiscovery() do steps=steps+1; assert(steps<30) end
     assert(reads==2 and steps>=size/64 and fresh.pendingUpdate and not known.pendingUpdate,
       'Finish queued discoveries after session end, using catalog yields and the first visit position')
     fresh.pendingUpdate=nil
@@ -153,6 +157,73 @@ do
     assert(not fresh.pendingUpdate and reads==2, 'Keep the warm site index across sessions')
     R.ResetDiscoveryIndex()
   end
+  S.Unpack, H.Origin = unpackPage, origin
+  local problem = S.db.problem
+  local old = herb(0.2)
+  old.location, old.point = nil, 2
+  local archive = {
+    catalog={data=unrelated,count=1},
+    pickups={data=assert(S.Pack('pickups',{herb(0.7)}))..':'..assert(S.Pack('pickups',{old})),count=2},
+    route={data=assert(S.Pack('route',{{map=17,x=0.8,y=0.4}}))..':'..
+      assert(S.Pack('route',{{map=17,x=0.2,y=0.4}})),count=2}}
+  local route, live = {map=17}, {pickups={}}
+  m.log, m.sessions, R.items, R.db = live, {{archive=archive},live}, {route}, {}
+  local function discover(x)
+    local e = herb(x)
+    live.pickups[#live.pickups+1] = e
+    R.Discover(live,e)
+  end
+  discover(0.2)
+  discover(0.7)
+  drainWork(R,'discovery')
+  assert(not route.pendingUpdate, 'An old partial catalog must not hide direct or trail-only sites')
+  local original, notifications, offers = addon.Print, 0, R.OfferUpdates
+  H.settings = function() return {} end
+  addon.Print = function() notifications=notifications+1 end
+  local offered
+  R.OfferUpdates = function(_,new,revisited) offered={new,revisited} end
+  for _, key in ipairs({'route','pickups','catalog','detached'}) do
+    R.ResetDiscoveryIndex()
+    live.pickups, route.pendingUpdate, S.db.problem, offered = {}, nil, nil, nil
+    local damaged = {data='!',count=1}
+    local source = {archive={pickups=archive.pickups,route=archive.route}}
+    m.sessions, R.db = {source,live}, {}
+    if key=='detached' then R.db.knowledge={[1]=damaged}
+    else
+      source.archive[key] = damaged
+      if key=='catalog' then source.catalogVersion=1 end
+    end
+    discover(0.3)
+    drainWork(R,'discovery')
+    discover(0.6)
+    R.ReviewDiscoveries()
+    assert(S.db.problem and route.pendingUpdate and notifications==0 and offered and offered[1]==0 and offered[2]==0,
+      'Unreadable '..key..' must allow review without claiming new sites or revisits')
+  end
+  addon.Print, R.OfferUpdates = original, offers
+  local rows = {}
+  for i=1,65 do rows[i]=herb(0.3) end
+  local block = {data=assert(S.Pack('pickups', rows)),count=#rows}
+  local originalData = block.data
+  R.db.knowledge, m.sessions = {[1]=block}, {}
+  R.ResetDiscoveryIndex()
+  R.SiteZone(17,true)
+  assert(stepDiscovery() and block.data==originalData)
+  R.ResetDiscoveryIndex()
+  assert(block.data==originalData, 'Cancelling migration must leave the original readable')
+  local pack = S.Pack
+  S.Pack = function() return pack('pickups',{herb(0.1)}) end
+  R.SiteZone(17,true)
+  drainWork(R,'discovery')
+  assert(block.data==originalData and S.db.problem:find('Cannot split'), 'Reject mismatched replacement pages')
+  S.Pack = pack
+  R.ResetDiscoveryIndex()
+  R.SiteZone(17,true)
+  drainWork(R,'discovery')
+  local pages = R.SitePages('pickups',block)
+  assert(#pages()==64 and #pages()==1 and not pages(), 'Split a readable legacy block once')
+  R.ResetDiscoveryIndex()
+  S.db.problem = problem
   H.settings, H.Origin, S.Unpack = settings, origin, unpackPage
   m.sessions, m.log, R.db, R.items = sessions, current, db, items
 end

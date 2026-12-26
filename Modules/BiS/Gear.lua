@@ -24,8 +24,12 @@ local function Toggle(entry, value)
   local char = Addon.db.char
   char.bisPreferences = char.bisPreferences or {}
   local key = ItemKey(entry)
-  if char.bisPreferences[key] == value then value = nil end
+  local previous = char.bisPreferences[key]
+  if previous == value then value = nil end
   char.bisPreferences[key] = value
+  if (previous == "hide" or value == "hide") and Module.lootRolls and next(Module.lootRolls) then
+    Module:RefreshRollBadges()
+  end
   if Module.window and Module.window:IsShown() then
     local offset = Module.scroll:GetValue()
     Module:ShowSlot(Module.selected)

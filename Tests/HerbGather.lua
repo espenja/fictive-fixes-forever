@@ -329,6 +329,87 @@ do
   m:StartSession(); assert(m.quantity==1 and m.log.nodes==1 and not m.history[1].point)
   options.forgetResources.func()
 end
+do
+  m:Reset()
+  local settings, I, R = H.settings(), H.Insights, H.Routes
+  local calendar, server, afk, oldX = C_DateAndTime, GetServerTime, UnitIsAFK, x
+  local flags, pause, resume = settings.insights, settings.pauseAFK, settings.autoResume
+  local hour, away, base = 10, false, now
+  C_DateAndTime = {GetCurrentCalendarTime=function() return {year=2026,month=12,monthDay=20,weekday=1,hour=hour} end}
+  GetServerTime = function() return 1800000000 + math.floor(now-base) end
+  UnitIsAFK = function() return away end
+  settings.insights, settings.pauseAFK, settings.autoResume = {players=false}, true, true
+  local function pendingStacks()
+    loaded=false
+    cast(2575,vein,{{unknown,3}}); loot(unknown); loot(unknown,2); m:OnLootClosed()
+  end
+  local function confirm()
+    loaded=true
+    m:OnItemInfo(nil,unknown,true); m:OnItemInfo(nil,unknown,true)
+  end
+  for _, transition in ipairs({'world','manual','automatic'}) do
+    x, hour = 0.25, 10
+    m:StartSession()
+    pendingStacks()
+    local active, original, stamp = m.log, I.Bucket(), GetServerTime()
+    local first, second = active.pickups[1], active.pickups[2]
+    assert(not first.location and not first.serverAt and not original.herbs and original.nodes==0)
+    local revision = R.knowledgeRevision
+    x, hour, now = 0.85, 11, now+30
+    if transition=='world' then
+      m:OnWorld()
+      cast(2575,other,{{ore,1}}); loot(ore); m:OnLootClosed()
+    elseif transition=='manual' then m:Pause(); assert(m.paused)
+    else away=true; m:CheckPause(); assert(m.paused) end
+    confirm()
+    assert(m.log==active and first.node and first.firstAction and first.action==second.action and not second.node)
+    assert(first.location.x==0.25 and second.location.x==0.25 and first.serverAt==stamp and first.serverHour==10)
+    local mining = I.Metrics(original,'mining')
+    assert(original.nodes==1 and original.actions==1 and original.herbs[unknown]==3 and mining.nodes==1
+      and mining.actions==1 and mining.attempts==1 and mining.herbs[unknown]==3 and mining.missing)
+    local visit = active.sites[#active.sites]
+    assert(visit.hit==stamp and visit.x==0.25 and visit.id==unknown)
+    assert(R.knowledgeRevision>revision and m.session==H.View(active) and m.gatheredCounts[unknown]==3)
+    if transition=='world' then
+      assert(m.history[1].id==ore and m.quantity==4 and I.Bucket().herbs[ore]==1 and not I.Bucket().herbs[unknown])
+    else
+      assert(m.paused and m.quantity==3 and m.log.count==3 and not I.Bucket())
+      if away then away=false; m:CheckPause() else m:Pause() end
+      assert(not m.paused and I.Bucket().nodes==0)
+    end
+    m:Reset(); options.forgetResources.func()
+  end
+  m:StartSession()
+  m:OnCast('UNIT_SPELLCAST_START','player','gather',2575)
+  pendingStacks(); pendingStacks()
+  local veinBucket = I.Bucket()
+  m:OnWorld(); confirm()
+  assert(m.log.nodes==1 and m.log.actions==2 and m.quantity==6 and veinBucket.nodes==1 and veinBucket.actions==2
+    and veinBucket.attempts==2 and veinBucket.herbs[unknown]==6 and m.history[1].visit==m.history[4].visit,
+    'Strikes awaiting the same material share a vein, not an action')
+  m:Reset(); options.forgetResources.func()
+  settings.insights.record=false
+  m:StartSession(); pendingStacks()
+  settings.insights.record=true
+  m:OnWorld(); confirm()
+  assert(m.quantity==3 and not m.history[1].serverAt and not m.history[1].location and not I.Bucket().herbs,
+    'Turning on Insights must not attach a later sample to an earlier gather')
+  m:Reset(); options.forgetResources.func()
+  m:StartSession(); pendingStacks()
+  local rejected, original = m.log.pickups[1], I.Bucket()
+  m:OnWorld(); m:OnItemInfo(nil,unknown,false); confirm()
+  assert(not rejected.gathered and not rejected.location and not original.herbs and original.actions==0 and not m.log.sites)
+  pendingStacks(); m:OnDisable(); m:OnEnable(); confirm()
+  assert(m.log.count==6 and m.quantity==0 and not catalog.Matches(unknown,'mining'), 'Disable discards unconfirmed items')
+  m:Reset()
+  loaded=false
+  cast(2575,vein,{{ore,1},{unknown,1}}); loot(ore); loot(unknown); m:OnLootClosed()
+  m:StartSession(); confirm()
+  assert(m.log.count==1 and not catalog.Matches(unknown,'mining'), 'Do not move unresolved pre-start items into a session')
+  m:Reset()
+  settings.insights, settings.pauseAFK, settings.autoResume = flags, pause, resume
+  C_DateAndTime, GetServerTime, UnitIsAFK, x = calendar, server, afk, oldX
+end
 local old = {pickups={{id=crystal,count=1,zone='Field'},{id=herb,count=2,zone='Field',gathered=true,node=true}},
   zones={Field={seconds=90}},seconds=90,allLoot=true,filtered=true}
 assert(H.View(old,'mining').count==0 and H.View(old,'both').count==2)

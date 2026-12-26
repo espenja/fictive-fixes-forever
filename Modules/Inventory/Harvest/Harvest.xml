@@ -57,5 +57,6 @@
   <Script file="Routes\Revisions.lua"/>
   <Script file="Routes\Sharing.lua"/>
   <Script file="Routes\Performance.lua"/>
+  <Script file="Storage\Transfer.lua"/>
   <Script file="Core\Lifecycle.lua"/>
 </Ui>

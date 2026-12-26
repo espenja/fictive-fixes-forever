@@ -4,6 +4,7 @@ local Addon = addonTable.Addon
 local Module = Addon:NewModule("AlchemyProfits")
 local Catalog = addonTable.AlchemyCatalog
 local Pricing = addonTable.Pricing
+local Items = addonTable.Items
 
 Module.displayName = "Alchemy profits"
 Module.description = "Compare auction sale prices with the lowest auction or vendor reagent cost and estimate the net from crafting and selling each recipe."
@@ -300,19 +301,7 @@ function Module:SetFavorite(kind, id)
 end
 
 function Module:QueryItemInfo(itemID)
-  local name, _, _, _, _, _, _, _, _, icon
-  if C_Item and C_Item.GetItemInfo then
-    name, _, _, _, _, _, _, _, _, icon = C_Item.GetItemInfo(itemID)
-  elseif GetItemInfo then
-    name, _, _, _, _, _, _, _, _, icon = GetItemInfo(itemID)
-  end
-  if not name and C_Item and C_Item.RequestLoadItemDataByID and not self.pendingItemInfo[itemID] then
-    self.pendingItemInfo[itemID] = true
-    C_Item.RequestLoadItemDataByID(itemID)
-  end
-  if not icon and C_Item and C_Item.GetItemInfoInstant then
-    icon = select(5, C_Item.GetItemInfoInstant(itemID))
-  end
+  local name, icon = Items:Get(itemID, self, self.OnItemsLoaded)
   return name, icon or FALLBACK_ICON
 end
 
@@ -970,32 +959,19 @@ function Module:OpenSettings()
   Settings.OpenToCategory(self.settingsCategoryID)
 end
 
-function Module:OnItemInfoReceived(_, itemID, success)
-  if not self.pendingItemInfo[itemID] then return end
-  self.pendingItemInfo[itemID] = nil
-  if success == false or not self.panel or not self.panel:IsShown() then return end
-  if self.loadedItems then
-    self.loadedItems[itemID] = true
-    return
-  end
-  local loaded = {[itemID] = true}
-  self.loadedItems = loaded
-  C_Timer.After(0, function()
-    if self.loadedItems ~= loaded then return end
-    self.loadedItems = nil
-    if not self.panel:IsShown() then return end
-    if not self.db.profile.showHerbs then
-      for id in pairs(loaded) do
-        if self.dynamicMaterials[id] then
-          LayoutRows(self)
-          return
-        end
+function Module:OnItemsLoaded(loaded)
+  if not self.panel or not self.panel:IsShown() then return end
+  if not self.db.profile.showHerbs then
+    for id, success in pairs(loaded) do
+      if success and self.dynamicMaterials[id] then
+        LayoutRows(self)
+        return
       end
     end
-    for _, row in ipairs(self.rows) do
-      if row.index and loaded[row.itemID] then UpdateIcon(self, row) end
-    end
-  end)
+  end
+  for _, row in ipairs(self.rows) do
+    if row.index and loaded[row.itemID] then UpdateIcon(self, row) end
+  end
 end
 
 function Module:OnAddonLoaded(_, name)
@@ -1026,11 +1002,9 @@ function Module:OnInitialize()
 end
 
 function Module:OnEnable()
-  self.pendingItemInfo = {}
   if self.panel then RestorePanelLayout(self.panel, GetSettings()) end
   Addon:RegisterChatCommand("fffalchemy", function() self:OpenPanel() end)
   self:RegisterEvent("ADDON_LOADED", "OnAddonLoaded")
-  self:RegisterEvent("GET_ITEM_INFO_RECEIVED", "OnItemInfoReceived")
   self.db.RegisterCallback(self, "OnProfileChanged", "OnProfileChanged")
   self.db.RegisterCallback(self, "OnProfileCopied", "OnProfileChanged")
   self.db.RegisterCallback(self, "OnProfileReset", "OnProfileChanged")
@@ -1038,7 +1012,7 @@ function Module:OnEnable()
 end
 
 function Module:OnDisable()
-  self.loadedItems = nil
+  Items:Cancel(self)
   Addon:UnregisterChatCommand("fffalchemy")
   self:UnregisterAllEvents()
   if self.db then

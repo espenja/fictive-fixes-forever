@@ -2,11 +2,11 @@
 local addonName, addonTable = ...
 local Addon = addonTable.Addon
 local Pricing = addonTable.Pricing
+local Items = addonTable.Items
 local Module = Addon:NewModule("HerbPanel")
 
 Module.displayName = "Herb panel"
 Module.description = "Track herb needs and compare saved craft costs using the lower auction or vendor price."
-Module.pendingItemInfo = {}
 
 local targets = {}
 addonTable.HerbTargets = targets
@@ -798,23 +798,14 @@ local function GetTrackedCharacterCount(itemID)
   return CountRealmItems(itemID, GetRealmSource())
 end
 
-local function QueryItemInfo(itemID)
-  if C_Item and C_Item.GetItemInfo then
-    return C_Item.GetItemInfo(itemID)
-  elseif GetItemInfo then
-    return GetItemInfo(itemID)
+local function OnItemsLoaded(module, results)
+  for _, success in pairs(results) do
+    if success then return module:ScheduleRefresh() end
   end
 end
 
-function Module:UpdateItemInfo(itemID)
-  local name, _, _, _, _, _, _, _, _, icon = QueryItemInfo(itemID)
-  if not name and C_Item and C_Item.RequestLoadItemDataByID and not self.pendingItemInfo[itemID] then
-    self.pendingItemInfo[itemID] = true
-    C_Item.RequestLoadItemDataByID(itemID)
-  end
-  if not icon and C_Item and C_Item.GetItemInfoInstant then
-    icon = select(5, C_Item.GetItemInfoInstant(itemID))
-  end
+local function ItemInfo(module, itemID)
+  local name, icon = Items:Get(itemID, module, OnItemsLoaded)
   return name or ("Item " .. itemID), icon or FALLBACK_ICON
 end
 
@@ -895,7 +886,7 @@ local function ShowCraftPriceTooltip(row)
   GameTooltip:ClearLines()
   GameTooltip:AddLine("Herb Panel ingredient price sources")
   for _, ingredient in ipairs(economics.ingredients or {}) do
-    local name = QueryItemInfo(ingredient.itemID) or ("Item " .. ingredient.itemID)
+    local name = ItemInfo(nil, ingredient.itemID)
     local amount = "price missing"
     if ingredient.unitPrice then
       amount = (ingredient.source or "Unknown") .. ": " .. FormatMoney(ingredient.unitPrice)
@@ -953,7 +944,7 @@ end
 local function SortHerbsByName(module, itemIDs)
   local names = {}
   for _, itemID in ipairs(itemIDs) do
-    names[itemID] = module:UpdateItemInfo(itemID):lower()
+    names[itemID] = ItemInfo(module, itemID):lower()
   end
   table.sort(itemIDs, function(left, right)
     if names[left] == names[right] then return left < right end
@@ -987,10 +978,7 @@ local function IsBagHerb(module, itemID)
   if herb ~= nil then return herb end
 
   -- An uncached item can join the list when its data arrives.
-  if C_Item and C_Item.RequestLoadItemDataByID and not module.pendingItemInfo[itemID] then
-    module.pendingItemInfo[itemID] = true
-    C_Item.RequestLoadItemDataByID(itemID)
-  end
+  if module then Items:Get(itemID, module, OnItemsLoaded) end
   return false
 end
 
@@ -1015,16 +1003,16 @@ function targets.Find(id)
 end
 
 function targets.Requirements(list)
-  return GetCraftHerbRequirements(Module, list)
+  return GetCraftHerbRequirements(nil, list)
 end
 
 function targets.Name(id)
-  return Module:UpdateItemInfo(id)
+  return ItemInfo(nil, id)
 end
 
 function targets.Herbs()
   local herbs = {}
-  CollectBagHerbs(Module, herbs)
+  CollectBagHerbs(nil, herbs)
   for id in pairs(HERB_ITEM_IDS) do herbs[id] = true end
   return herbs
 end
@@ -1142,7 +1130,8 @@ function Module:RefreshPanel()
   if not self.panel then self:CreatePanel() end
 
   -- Shift temporarily expands the herb view without changing the saved scope.
-  local showRealmCounts = settings.showRealmCounts or (not craftView and IsShiftKeyDown())
+  local showRealmCounts = settings.showRealmCounts or (not craftView and not settings.collapsed and IsShiftKeyDown())
+  self.showingRealm = not not showRealmCounts
   self.panel:SetScale(settings.panelScale or 1)
   if craftView then
     self.title:SetText(list and list.name or "Crafts")
@@ -1191,7 +1180,7 @@ function Module:RefreshPanel()
   for index, itemID in ipairs(itemIDs) do
     local row = self.rows[index] or self:CreateRow(index)
     ConfigureRow(self, row, index, craftView)
-    local name, icon = self:UpdateItemInfo(itemID)
+    local name, icon = ItemInfo(self, itemID)
     row.icon:SetTexture(icon)
     local economics = craftView and self.craftEconomics and self.craftEconomics[itemID] or nil
     SetRowEconomics(row, economics)
@@ -1225,16 +1214,11 @@ function Module:RefreshPanel()
 end
 
 function Module:OnModifierStateChanged(_, key)
-  if self.viewMode ~= "crafts" and (key == "LSHIFT" or key == "RSHIFT") then
-    self:RefreshPanel()
-  end
-end
-
-function Module:OnItemInfoReceived(_, itemID, success)
-  if self.pendingItemInfo[itemID] then
-    self.pendingItemInfo[itemID] = nil
-    if success ~= false then self:ScheduleRefresh() end
-  end
+  if key ~= "LSHIFT" and key ~= "RSHIFT" then return end
+  if self.viewMode == "crafts" or not self.panel or not self.panel:IsShown() then return end
+  local settings = GetSettings()
+  if settings.collapsed or settings.showRealmCounts then return end
+  if self.showingRealm ~= (not not IsShiftKeyDown()) then self:RefreshPanel() end
 end
 
 function Module:OnAddonLoaded(_, name)
@@ -1261,7 +1245,6 @@ function Module:OnProfileChanged()
 end
 
 function Module:OnEnable()
-  self.pendingItemInfo = {}
   self:LoadDraft()
   if self.panel then RestorePanelLayout(self.panel, GetSettings()) end
   if self.viewMode == "crafts" then self:RefreshCraftPrices() end
@@ -1271,7 +1254,6 @@ function Module:OnEnable()
   self:RegisterEvent("BANKFRAME_OPENED", "ScheduleRefresh")
   self:RegisterEvent("BANKFRAME_CLOSED", "ScheduleRefresh")
   self:RegisterEvent("PLAYERBANKSLOTS_CHANGED", "ScheduleRefresh")
-  self:RegisterEvent("GET_ITEM_INFO_RECEIVED", "OnItemInfoReceived")
   self:RegisterEvent("MODIFIER_STATE_CHANGED", "OnModifierStateChanged")
   self:RegisterEvent("PLAYER_ENTERING_WORLD", "ScheduleRefresh")
   Addon.db.RegisterCallback(self, "OnProfileChanged", "OnProfileChanged")
@@ -1281,6 +1263,7 @@ function Module:OnEnable()
 end
 
 function Module:OnDisable()
+  Items:Cancel(self)
   Addon:UnregisterChatCommand("fffherbs")
   self:UnregisterAllEvents()
   Addon.db.UnregisterCallback(self, "OnProfileChanged")

@@ -214,7 +214,7 @@ local function Mark(kinds, stop, profession)
 end
 
 -- Count one visit even when several casts and stacks match the filter.
-local function Collect(map, selected, herbs, minVisits, existing, adaptive, context, logSet, profession, cache)
+local function Collect(map, selected, herbs, minVisits, existing, adaptive, context, logSet, profession, cache, check)
   local zone = NewZone(map)
   local points, visits, lastVisit = {}, {}, nil
   local kinds = not cache and {}
@@ -252,6 +252,7 @@ local function Collect(map, selected, herbs, minVisits, existing, adaptive, cont
     local perf = addonTable.Perf
     if perf then perf:Count("Harvest.RouteFilterIndex") end
     for i = 1, #cache, 4 do
+      if check then check() end
       if not herbs or herbs[cache[i]] then Include(cache[i+1], cache[i+2], cache[i+3]) end
     end
     cache.visits, cache.contributions = visits, contributions
@@ -259,11 +260,12 @@ local function Collect(map, selected, herbs, minVisits, existing, adaptive, cont
   end
   local _, err = R.EachHerb(map, selected, function(e, p, log, visit)
     if (not herbs or herbs[e.id]) and not R.IsExcluded(context, p) then Include(p, log, visit, e) end
-  end, profession)
+  end, profession, check)
   if err then return nil, err end
   local stops = zone.stops
   local n = 0
   for _, index in ipairs(stops) do
+    if check then check() end
     -- Imported sites can seed a route but never count as repeat visits.
     if (visits[index] or 1) >= minVisits then
       n = n + 1
@@ -284,21 +286,22 @@ local function SameFilter(a, b)
   return true
 end
 
-function R.CountStops(map, selected, herbs, minVisits, context, logSet, profession, cache)
+function R.CountStops(map, selected, herbs, minVisits, context, logSet, profession, cache, check)
   if not cache then
-    local zone, err = Collect(map, selected, herbs, minVisits, nil, false, context, logSet, R.Profession(context, profession))
+    local zone, err = Collect(map, selected, herbs, minVisits, nil, false, context, logSet, R.Profession(context, profession), nil, check)
     if not zone then return nil, err end
     return #zone.stops
   end
   -- Changing the minimum only filters the existing groups. A different set of
   -- yields can move the first point in each group, so rebuild those groups.
   if not cache.visits or not SameFilter(cache.herbs, herbs) then
-    Collect(map, selected, herbs, minVisits, nil, false, context, logSet, profession, cache)
+    Collect(map, selected, herbs, minVisits, nil, false, context, logSet, profession, cache, check)
     cache.herbs = herbs and {}
     if herbs then for id in pairs(herbs) do cache.herbs[id] = true end end
   end
   local count = 0
   for stop, logs in ipairs(cache.contributions) do
+    if check then check() end
     if (cache.visits[stop] or 1) >= minVisits then
       count = count + 1
       for log in pairs(logs) do logSet[log] = true end

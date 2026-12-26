@@ -32,6 +32,12 @@ function Module:GetRecentLoot()
   return char.bisRecentLoot
 end
 
+local function RefreshRecentLoot()
+  local window = Module.journal
+  window.lootRefreshPending = nil
+  if window.mode == "recent" then Module:RefreshJournal() end
+end
+
 function Module:RecordLoot(link, status, source)
   if (issecretvalue and issecretvalue(link)) or not link then return end
   local id = tonumber(link:match("|Hitem:(%d+)[:|]"))
@@ -39,8 +45,12 @@ function Module:RecordLoot(link, status, source)
   local records = self:GetRecentLoot()
   table.insert(records, 1, {link = link, status = status, time = time(), source = source, id = id})
   records[HISTORY_LIMIT + 1] = nil
+  self:RefreshQuickLoot()
   local window = self.journal
-  if window and window.mode == "recent" then self:RefreshJournal() end
+  if window and window.mode == "recent" and window:IsShown() and not window.lootRefreshPending then
+    window.lootRefreshPending = true
+    C_Timer.After(0, RefreshRecentLoot)
+  end
 end
 
 local function GuideLabel(guide)

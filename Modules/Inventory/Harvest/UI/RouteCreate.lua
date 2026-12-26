@@ -2,6 +2,7 @@
 local _, addonTable = ...
 local H = addonTable.Harvest
 local R, M = H.Routes, H.module
+local Work = addonTable.Work
 local PAGE = 6
 local nextProfession = {both = "herbs", herbs = "mining", mining = "both"}
 local sorts = {"Name", "Value", "Frequency", "Locations"}
@@ -14,7 +15,7 @@ local function ByName(a, b)
 end
 
 -- Include maps without pickups: a player can still save the recorded path.
-local function Zones(route)
+local function Zones(route, check)
   local zones, maps = {}, {}
   local function Include(log, map)
     local zone = maps[map]
@@ -25,21 +26,21 @@ local function Zones(route)
     local sessions = zone.sessions
     if sessions[#sessions] ~= log then sessions[#sessions + 1] = log end
   end
-  local sources, err = R.Sources(route and route.map)
+  local sources, err = R.Sources(route and route.map, nil, check)
+  local function Gathered(_, point, log) Include(log, point.map) end
   for i = #sources, 1, -1 do
     local log = sources[i]
-    if not route and log.route then
+    if not route and H.Storage.Has(log, "route") then
       local last
-      for _, point in ipairs(log.route) do
+      for _, point in ipairs(H.Storage.Rows(log, "route", check)) do
         if point.map ~= last then Include(log, point.map); last = point.map end
+        check()
       end
     end
-    for _, entry in ipairs(log.pickups) do
-      local point = H.Origin(entry, log) and (entry.location or (log.route and log.route[entry.point]))
-      if point and (not route or route.map == point.map) then Include(log, point.map) end
-    end
+    R.WalkGathered(log, route and route.map, Gathered, nil, check)
+    check()
   end
-  table.sort(zones, ByName)
+  Work:Sort(zones, ByName, check)
   return zones, err
 end
 
@@ -69,7 +70,8 @@ local function DrawList(list)
       local name = item.name
       if list.sessions then
         if item.knowledge then name = name or "Saved discoveries"
-        elseif item.pickups[1] or (item.runs and item.runs[1] and item.runs[1].from == 0) then
+        elseif rawget(item, "pickups") and item.pickups[1] or item.firstZone
+            or (item.runs and item.runs[1] and item.runs[1].from == 0) then
           name = H.FarmName(item)
         end
         row.detail:SetText(date("%Y-%m-%d  %H:%M:%S", item.start) .. (item.knowledge and "  ·  Saved" or ""))
@@ -139,7 +141,7 @@ local function SetRule(b, rule)
   b.loading = false
 end
 
-local function Summary(b)
+local function Summary(b, check)
   local zone, list = b.zone, b.herbs
   if not zone or b.recorded then b.summary:SetText(""); return end
   if b.sourceError then b.summary:SetText(b.sourceError); DrawList(list); return end
@@ -153,7 +155,7 @@ local function Summary(b)
   if err then b.summary:SetText(err); return end
   local herbs, logs = 0, {}
   for _, row in ipairs(list.stats) do if not matches or matches[row.id] then herbs = herbs + 1 end end
-  local spots = R.CountStops(zone.id, selected, matches, visits, b.editing, logs, b.profession, b.observations)
+  local spots = R.CountStops(zone.id, selected, matches, visits, b.editing, logs, b.profession, b.observations, check)
   if not zone.total then
     b.summary:SetText(("Locations: %d   ·   Matching sessions: %d   ·   Zone total unavailable"):format(spots, Size(logs)))
     return
@@ -169,18 +171,32 @@ local function CancelSummary(b)
   end
 end
 
-local function Changed(b, sourcesChanged)
-  if b.loading or not b.zones then return end
+local function Changed(b, sourcesChanged, check)
+  if b.loading or not b.zones or not check and R.RefreshBuilder() then return end
   CancelSummary(b)
   b.draft = nil
   local log = M.log
   local pickups = log and #log.pickups
-  if b.live ~= log or b.pickups ~= pickups or b.knowledgeRevision ~= R.knowledgeRevision then
-    b.live, b.pickups, b.knowledgeRevision = log, pickups, R.knowledgeRevision
+  if b.live ~= log or b.pickups ~= pickups then
+    b.live, b.pickups = log, pickups
     for _, zone in ipairs(b.zones) do zone.total = nil end
     sourcesChanged = true
   end
   if b.sessions.count ~= 1 then b.recorded = false end
+  if sourcesChanged then
+    DrawList(b.sessions)
+    local zone = b.zone
+    b.observations, b.sourceError, b.herbs.matches = {}, b.selectionError, nil
+    local rows
+    if zone and not b.sourceError then
+      rows, b.sourceError = R.HerbStats(zone.id, b.sessions.selected, b.editing, b.profession, b.observations, check)
+      if rows and not zone.total then zone.total = R.CountStops(zone.id, nil, nil, 1, nil, nil, nil, nil, check) end
+    end
+    b.herbs.stats = rows or {}
+    -- Summary draws the rows after it resolves the automatic matches.
+    ShowHerbs(b, b.zone and not b.recorded)
+  end
+  Summary(b, check)
   b.mode:SetText(b.recorded and "Use resource sites" or "Use recorded path")
   b.professionButton:SetShown(not b.recorded)
   b.professionButton:SetText(R.ProfessionName(b.profession))
@@ -192,20 +208,6 @@ local function Changed(b, sourcesChanged)
   b.explanation:SetShown(b.recorded)
   b.adaptive:SetShown(not b.recorded and b.zone ~= nil)
   b.planning:SetShown(not b.recorded and b.zone ~= nil)
-  if sourcesChanged then
-    DrawList(b.sessions)
-    local zone = b.zone
-    b.observations, b.sourceError, b.herbs.matches = {}, b.selectionError, nil
-    local rows
-    if zone and not b.sourceError then
-      rows, b.sourceError = R.HerbStats(zone.id, b.sessions.selected, b.editing, b.profession, b.observations)
-      if rows and not zone.total then zone.total = R.CountStops(zone.id, nil, nil, 1) end
-    end
-    b.herbs.stats = rows or {}
-    -- Summary draws the rows after it resolves the automatic matches.
-    ShowHerbs(b, b.zone and not b.recorded)
-  end
-  Summary(b)
   if b.sourceError or not b.zone and b.zoneError then
     b.status:SetText(b.sourceError or b.zoneError)
   elseif b.editing and not b.zone then
@@ -233,21 +235,42 @@ local function FilterEdited(b)
   end, 0.2)
 end
 
-local function ChooseZone(b, delta)
+local function ChooseZone(b, delta, check, refresh)
   if #b.zones > 0 then b.index = (b.index - 1 + delta) % #b.zones + 1 end
   local zone = b.zones[b.index]
   if delta ~= 0 and zone == b.zone then return end
-  b.zone, b.recorded = zone, false
+  b.zone, b.recorded = zone, refresh and b.recorded or false
   b.zoneLabel:SetText(zone and (zone.name .. "  ·  " .. b.index .. " / " .. #b.zones) or "No zones")
-  if not b.defaultName or b.name:GetText() == b.defaultName then
+  if not b.editing and (not b.defaultName or b.name:GetText() == b.defaultName) then
     b.defaultName = zone and zone.name or ""
     b.name:SetText(b.defaultName)
   end
   local route, sessions, herbs = b.editing, b.sessions, b.herbs
   sessions.items, sessions.page = zone and zone.sessions or {}, 1
   sessions.locked = route and route.parentID ~= nil
+  if refresh then
+    -- Keep explicit choices, including an empty set. Never widen a selection
+    -- to all sources when an old session becomes a saved discovery.
+    if sessions.locked then
+      sessions.selected, b.selectionError = R.SourceSet(route, check)
+      sessions.count = Size(sessions.selected)
+    elseif sessions.selected then
+      local ids, selected = {}, {}
+      for log in pairs(sessions.selected) do
+        if log.routeSourceID then ids[log.routeSourceID] = true end
+        check()
+      end
+      for _, log in ipairs(sessions.items) do
+        if sessions.selected[log] or ids[log.routeSourceID] then selected[log] = true end
+        check()
+      end
+      sessions.selected, sessions.count, b.selectionError = selected, Size(selected), nil
+      if b.recorded and (sessions.count ~= 1 or not H.Storage.Has(next(selected), "route")) then b.recorded = false end
+    end
+    return Changed(b, true, check)
+  end
   sessions.selected, b.selectionError = nil, nil
-  if route then sessions.selected, b.selectionError = R.SourceSet(route) end
+  if route then sessions.selected, b.selectionError = R.SourceSet(route, check) end
   sessions.count = Size(sessions.selected)
   b.selections = {}
   herbs.selected = nil
@@ -259,7 +282,7 @@ local function ChooseZone(b, delta)
   b.loading = true
   b.search:SetText("")
   b.loading = false
-  Changed(b, true)
+  Changed(b, true, check)
 end
 
 local function ClearFocus(b)
@@ -273,6 +296,8 @@ end
 function R.CloseBuilder()
   local b = R.builder
   if not b then return end
+  Work:Cancel(R, "builder")
+  b.scanning, b.ready = nil, nil
   CancelSummary(b)
   b.observations, b.live = nil, nil
   ClearFocus(b)
@@ -303,7 +328,8 @@ local function Compare(b)
 end
 
 local function Build(b, preview)
-  if b.summaryTimer then Changed(b) end
+  if R.RefreshBuilder() then return end
+  if b.summaryTimer or b.live ~= M.log or b.pickups ~= (M.log and #M.log.pickups) then Changed(b) end
   if not b.zone then return end
   if b.sourceError and not b.recorded then b.status:SetText(b.sourceError); return end
   if b.sessions.selected and b.sessions.count == 0 then b.status:SetText("Choose source sessions first."); return end
@@ -314,7 +340,7 @@ local function Build(b, preview)
     b.status:SetText("Minimum visits must be a whole number of at least 1.")
     return
   end
-  -- Save the previewed points even if the current session keeps recording.
+  -- A filter or source change invalidates the preview before saving.
   if not b.draft then
     local herbs = not b.recorded and b.herbs.selected or nil
     local rule, err
@@ -503,7 +529,7 @@ local function CreateBuilder()
   end, -78)
   b.mode = H.UI.Button(b, "", -16, 171, function()
     if not b.zone then return end
-    if b.sessions.count ~= 1 or not next(b.sessions.selected).route then
+    if b.sessions.count ~= 1 or not H.Storage.Has(next(b.sessions.selected), "route") then
       b.status:SetText("Select one session with a recorded path."); return
     end
     b.recorded = not b.recorded
@@ -532,26 +558,10 @@ local function CreateBuilder()
   return b
 end
 
-function R.CreateWindow(route, style)
-  if not R.builder then R.builder = CreateBuilder() end
-  local b = R.builder
-  b.editing, b.style = route, style
-  b.profession = R.Profession(route)
-  b.zones, b.zoneError = Zones(route)
-  b.index, b.defaultName = 1, nil
-  b.title:SetText(route and "Edit route filters" or "Create a farming route")
-  b.save:SetText(route and "Save filters" or "Save route")
-  b.previousZone:SetShown(not route)
-  b.nextZone:SetShown(not route)
-  b.weighted = route and route.adaptive or false
-  b.adaptive:SetText(b.weighted and "Adaptive: on" or "Adaptive: off")
-  b.loading, b.sortIndex = true, 1
-  b.visits:SetText(tostring(route and route.minVisits or 1))
-  SetRule(b, route and route.rule)
-  ChooseZone(b, 0)
+local function FinishWindow(b)
+  local route = b.editing
   if route then
     b.zoneLabel:SetText(R.ZoneName(route.map))
-    b.name:SetText(style.box:GetText())
     if b.zone and not b.sourceError then
       local master = R.Master(route)
       local missing = b.herbs.count
@@ -569,5 +579,68 @@ function R.CreateWindow(route, style)
   end
   if route and route.mode then b.planning:Set(route.mode, route.radius)
   elseif b.zone then b.planning:Set(R.DefaultPlan(b.zone.id)) end
+end
+
+local function Scan(b)
+  local route, refresh = b.editing, b.ready
+  local map = refresh and b.zone and b.zone.id
+  CancelSummary(b)
+  b.draft, b.scanning, b.knowledgeRevision = nil, true, R.knowledgeRevision
+  b.summary:SetText("")
+  b.status:SetText("Reading recorded paths and resource sites…")
+  for _, control in ipairs(b.scanControls) do control:Hide() end
+  Work:Run(R, "builder", function(check)
+    b.zones, b.zoneError = Zones(route, check)
+    b.index = 1
+    if map then
+      for i, zone in ipairs(b.zones) do
+        if zone.id == map then b.index = i; break end
+        check()
+      end
+    end
+    ChooseZone(b, 0, check, refresh and b.zones[b.index] and b.zones[b.index].id == map)
+  end, function()
+    if b.knowledgeRevision ~= R.knowledgeRevision then return Scan(b) end
+    if not refresh then FinishWindow(b) end
+    b.scanning, b.ready = nil, true
+    b.previousZone:SetShown(not route)
+    b.nextZone:SetShown(not route)
+    b.sessions:Show()
+    b.save:Show()
+    b.preview:Show()
+    b.name:Show()
+  end, function(message)
+    b.scanning, b.zones, b.zone = nil, nil, nil
+    b.status:SetText("Cannot load recorded routes: " .. tostring(message))
+  end)
+end
+
+function R.RefreshBuilder()
+  local b = R.builder
+  if not b or not b:IsShown() then return end
+  if b.knowledgeRevision ~= R.knowledgeRevision then Scan(b) end
+  return b.scanning
+end
+
+function R.CreateWindow(route, style)
+  if not R.builder then
+    local b = CreateBuilder()
+    b.scanControls = {b.previousZone, b.nextZone, b.sessions, b.save, b.preview, b.name, b.mode,
+      b.professionButton, b.herbs, b.rules, b.minimum, b.visits, b.explanation, b.adaptive, b.planning}
+    R.builder = b
+  end
+  local b = R.builder
+  b.editing, b.style, b.ready = route, style, nil
+  b.profession, b.defaultName = R.Profession(route), nil
+  b.title:SetText(route and "Edit route filters" or "Create a farming route")
+  b.save:SetText(route and "Save filters" or "Save route")
+  b.zoneLabel:SetText(route and R.ZoneName(route.map) or "Loading zones…")
+  if route then b.name:SetText(style.box:GetText()) end
+  b.weighted = route and route.adaptive or false
+  b.adaptive:SetText(b.weighted and "Adaptive: on" or "Adaptive: off")
+  b.loading, b.sortIndex = true, 1
+  b.visits:SetText(tostring(route and route.minVisits or 1))
+  SetRule(b, route and route.rule)
+  Scan(b)
   b:Show()
 end

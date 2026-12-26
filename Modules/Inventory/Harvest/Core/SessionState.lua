@@ -100,7 +100,7 @@ local function SyncPause(reason)
   local paused = M.inCity ~= false or log.paused or reason ~= nil
   if paused == M.paused then return end
   if paused then
-    H.ClearGather()
+    H.ClearGather(true)
     M.pausedAt, M.paused = GetTime(), true
     H.Routes.PauseTracking()
     H.SaveLog()
@@ -113,7 +113,7 @@ local function SyncPause(reason)
 end
 
 function M:OnWorld()
-  H.ClearGather()
+  H.ClearGather(true)
   H.Insights.Stop()
   H.StopRoute(true)
   H.DismissStart()
@@ -172,7 +172,7 @@ function H.CloseSession()
   H.Routes.EndRunTracking()
   H.DismissStart()
   H.DismissCityPrompt()
-  H.Insights.Stop()
+  H.Insights.Stop(true)
   H.StopRoute()
   H.SaveLog()
   M.log, M.session, M.pausedAt, M.zone = nil, nil, nil, nil
@@ -182,9 +182,8 @@ end
 
 function H.LoadLog()
   local char = addonTable.Addon.db.char
-  char.herbSessions = char.herbSessions or {}
-  M.sessions = char.herbSessions
-  H.Storage.Load()
+  local ok, problem = H.Storage.Load()
+  if not ok then return nil, problem end
   M.inCity = InCity()
   M.paused = false
   if char.herbSessionActive then
@@ -212,4 +211,5 @@ function H.LoadLog()
       H.ZoneStats(M.log, M.zone)
     end
   end
+  return true
 end

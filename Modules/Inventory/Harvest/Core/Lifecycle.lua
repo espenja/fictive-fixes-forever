@@ -15,7 +15,7 @@ end
 
 local function LeaveWorld()
   H.MapPaint.BreakStroke()
-  H.ClearGather()
+  H.ClearGather(true)
   H.DismissStart()
   H.Insights.Stop()
   H.StopRoute(true)
@@ -76,9 +76,14 @@ local function RegisterEvents(self)
 end
 
 function Module:OnEnable()
+  local ok, problem = H.LoadLog()
+  self.loadProblem = problem
+  if not ok then
+    Addon:Print("Harvest paused to protect your history: " .. problem .. ". Use /fffdata to check your data.")
+    return
+  end
   self.mode = H.Mode()
   self.allLoot = self.mode == "all"
-  H.LoadLog()
   H.Routes.Load()
   if not self.panel then self:CreatePanel() end
   self.patterns, self.notices = H.LootPatterns(), self.notices or {}
@@ -99,6 +104,7 @@ function Module:OnEnable()
 end
 
 function Module:OnDisable()
+  if self.loadProblem then return end
   H.MapReminders.Disable()
   H.ShowHerbRange(false)
   if self.scanBus then

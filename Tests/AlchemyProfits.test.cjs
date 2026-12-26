@@ -13,6 +13,7 @@ const script = `
   local module = {}
   local merchantPrices = {[13512] = 100, [7068] = 100}
   local addonTable = {Addon = {db = {char = {merchantPrices = merchantPrices}}, NewModule = function() return module end}}
+  ${loadModule("Items", "../Core")}
   ${loadModule("Pricing", "Economy")}
   ${loadModule("AlchemyCatalog")}
   ${loadModule("AlchemyProfits")}
@@ -43,6 +44,12 @@ const script = `
   }
   local function ignore() end
   local widget = {}
+  local itemFrame
+  function widget:RegisterEvent(event)
+    assert(event == "GET_ITEM_INFO_RECEIVED")
+    itemFrame = self
+  end
+  function widget:UnregisterEvent() itemFrame = nil end
   for name in ("EnableMouse RegisterForDrag SetAllPoints SetJustifyH SetJustifyV SetWordWrap SetTextColor " ..
     "SetAutoFocus SetFontObject SetTextInsets SetColorTexture SetVertexColor SetAlpha SetAtlas SetFrameLevel " ..
     "SetClampedToScreen SetFrameStrata SetMovable SetResizable SetResizeBounds SetBackdrop SetBackdropColor " ..
@@ -130,7 +137,7 @@ const script = `
   for _, row in ipairs(rows) do
     assert(requested[row.itemID], "Request missing icons")
     loaded[row.itemID] = true
-    module:OnItemInfoReceived(nil, row.itemID, true)
+    itemFrame:Fire("OnEvent", "GET_ITEM_INFO_RECEIVED", row.itemID, true)
   end
   assert(#timers == 1, "Coalesce item events into one update")
   local beforeReads = reads
@@ -149,7 +156,7 @@ const script = `
   assert(rows[#rows].height - rows[#rows].points.TOPLEFT[3] == narrowHeight, "Reach the last craft")
   local delayed = rows[#rows].itemID
   loaded[delayed] = true
-  module:OnItemInfoReceived(nil, delayed, true)
+  itemFrame:Fire("OnEvent", "GET_ITEM_INFO_RECEIVED", delayed, true)
   module.searchBox:SetText("noSuchCraftOrMaterial")
   module.searchBox:Fire("OnTextChanged")
   assert(scroll.scroll == 0 and scroll:GetVerticalScrollRange() == 0, "Clear the scroll range for no matches")

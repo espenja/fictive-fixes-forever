@@ -8,7 +8,7 @@ local function ByName(a, b)
   return a.name < b.name
 end
 
-function R.HerbStats(map, selected, route, profession, observations)
+function R.HerbStats(map, selected, route, profession, observations, check)
   local rows, groups = {}, {}
   local _, err = R.EachHerb(map, selected, function(entry, point, log, visit)
     if R.IsExcluded(route, point) then return end
@@ -37,9 +37,9 @@ function R.HerbStats(map, selected, route, profession, observations)
     local index = row.locations + 1
     group.points[index] = point
     if R.AddStop(group.zone, group.points, index) then row.locations = index end
-  end, R.Profession(route, profession))
+  end, R.Profession(route, profession), check)
   if err then return nil, err end
-  table.sort(rows, ByName)
+  addonTable.Work:Sort(rows, ByName, check)
   return rows
 end
 

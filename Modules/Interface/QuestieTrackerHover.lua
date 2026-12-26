@@ -35,7 +35,6 @@ end
 
 function Module:StartWatching()
   self:UpdateVisibility()
-  self.hoverTimer = self:ScheduleRepeatingTimer("UpdateVisibility", 0.05)
 end
 
 function Module:RestoreTrackerAlpha()
@@ -50,7 +49,14 @@ function Module:UpdateVisibility()
   if self.tracker and tracker ~= self.tracker then
     self:RestoreTrackerAlpha()
   end
-  if not tracker or not tracker:IsVisible() then return end
+  local visible = tracker and tracker:IsVisible()
+  local interval = visible and 0.05 or 0.25
+  if self.interval ~= interval then
+    if self.hoverTimer then self:CancelTimer(self.hoverTimer) end
+    self.interval = interval
+    self.hoverTimer = self:ScheduleRepeatingTimer("UpdateVisibility", interval)
+  end
+  if not visible then return end
   if IsCursorOver(tracker) then
     if self.tracker then self:RestoreTrackerAlpha() end
     return
@@ -69,7 +75,7 @@ function Module:OnDisable()
   self:UnregisterAllEvents()
   if self.hoverTimer then
     self:CancelTimer(self.hoverTimer)
-    self.hoverTimer = nil
+    self.hoverTimer, self.interval = nil, nil
   end
   self:RestoreTrackerAlpha()
 end

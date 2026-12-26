@@ -8,8 +8,9 @@ local floor, min, max = math.floor, math.min, math.max
 local bucket, timer, lastSample, lastNode, lastAlert, nextPrices, lastPrune
 local sampleInterval, dryAfter, alertInterval, quoteInterval = 2, 90, 300, 1800
 local windowStart, cells, origins = nil, {}, {}
-local playerWatch, pendingAttempt, failedCast
-local lastVisit, location
+local playerWatch, pendingAttempt, attemptedAction, failedCast
+local lastVisit, location, originLog, originCount
+local sampling = 0
 
 function I.Enabled(key)
   local flags = H.settings().insights
@@ -34,11 +35,17 @@ function I.Server()
   return t
 end
 
-function I.Each(fn)
+function I.Each(fn, check, skip)
   for _, log in ipairs(M.sessions) do
-    local observations = log.observations
-    if observations then
-      for _, b in ipairs(observations) do fn(b, log) end
+    if check then check() end
+    if log ~= skip then
+      local observations = H.Storage.Rows(log, "observations", check)
+      if observations then
+        for _, b in ipairs(observations) do
+          if check then check() end
+          fn(b, log)
+        end
+      end
     end
   end
 end
@@ -239,35 +246,69 @@ local function RecordYield(b, e)
   if b.herbValues[e.id] ~= false then Add(b.herbValues, e.id, value) end
 end
 
-function I.Pickup(e)
-  if not timer or not e.gathered then return end
+local function Capture(target, profession, visit, node)
   local x, y, map, tracking, t = Sample()
-  local b = bucket
-  if not b then return end
-  e.serverAt, e.serverDay, e.serverHour, e.subzone = t, b.day, b.hour, b.sub
-  local profession = H.Origin(e, M.log)
-  e.tracking, e.skill, e.routeTag = tracking == profession or tracking == "both", Skill(profession), b.route
-  if e.node then
-    lastVisit, location = e.visit, x and {x = x, y = y, map = map}
-    e.location = location
-  elseif e.visit and e.visit == lastVisit then
-    e.location = location
+  if not t then return end
+  target.serverAt = t
+  target.tracking, target.skill = tracking == profession or tracking == "both", Skill(profession)
+  if node then
+    target.location = x and {x = x, y = y, map = map}
+  elseif visit and visit == lastVisit then
+    target.location = location
   end
-  Remember(e.id, profession)
+  return bucket, I.Nearby()
+end
+
+-- Until item data confirms a material, keep the sample off the saved pickup.
+function I.CapturePending(row)
+  if not timer then return end
+  local a = row.action
+  row.bucket, row.nearby = Capture(row, a.profession, a.visit, not a.visit)
+  if not row.bucket then return end
+  row.observations, row.sampling = M.log.observations, sampling
+  row.watch = playerWatch
+  -- Bind the cast attempt now so the next cast cannot claim it while we wait.
+  if pendingAttempt == a.profession then attemptedAction, pendingAttempt = a.order, nil end
+  row.attempt = I.Enabled("activity") and attemptedAction ~= a.order
+  I.CaptureVisit(row)
+end
+
+function I.Pickup(e, row)
+  if not e.gathered then return end
+  local profession = H.Origin(e, M.log)
+  if originLog == M.log then Remember(e.id, profession) end
+  local b, nearby, watch, attempt
+  if row then
+    -- A clear can remove the original observations while item data loads.
+    if not row.bucket or H.Storage.clearing or row.observations ~= M.log.observations then return end
+    b, nearby, watch, attempt = row.bucket, row.nearby, row.watch, row.attempt
+    e.serverAt, e.tracking, e.skill, e.location = row.serverAt, row.tracking, row.skill, row.location
+  else
+    if not timer then return end
+    b, nearby = Capture(e, profession, e.visit, e.node)
+    if not b then return end
+    watch = playerWatch
+    if e.firstAction or e.node then
+      attempt = I.Enabled("activity") and pendingAttempt ~= profession and (not e.action or attemptedAction ~= e.action)
+      pendingAttempt, attemptedAction = nil, nil
+    end
+  end
+  e.serverDay, e.serverHour, e.subzone, e.routeTag = b.day, b.hour, b.sub, b.route
   if e.firstAction or e.node then
     I.AddMetric(b, profession, "actions")
-    if I.Enabled("activity") and pendingAttempt ~= profession then I.AddMetric(b, profession, "attempts") end
-    pendingAttempt = nil
+    if attempt then I.AddMetric(b, profession, "attempts") end
   end
-  local nearby = I.Nearby()
   if e.node then
-    lastNode = GetTime()
+    if not row or row.sampling == sampling and row.action.at >= lastNode then
+      lastVisit, location = e.visit, e.location
+      lastNode = row and row.action.at or GetTime()
+    end
     I.AddMetric(b, profession, "nodes")
-    if playerWatch and nearby == 0 then I.AddMetric(b, profession, "quietNodes") end
+    if watch and nearby == 0 then I.AddMetric(b, profession, "quietNodes") end
   end
   RecordYield(b, e)
   RecordYield(Group(b, profession), e)
-  I.VisitPickup(b, e, nearby)
+  I.VisitPickup(b, e, nearby, row)
 end
 
 function I.Cast(event, unit, cast, spell)
@@ -289,41 +330,51 @@ function I.Death()
   if bucket and I.Enabled("activity") then Add(bucket, "deaths", 1) end
 end
 
-function I.Stop()
+function I.Stop(closing)
+  I.CancelAlert()
+  if closing then
+    originLog, originCount = nil, nil
+    wipe(origins)
+  end
   if not timer then return end
+  sampling = sampling + 1
   Accrue(GetTime())
   if playerWatch then I.StopEncounters() end
   I.EndVisits(true)
   M:CancelTimer(timer)
-  timer, bucket, pendingAttempt, failedCast, playerWatch, windowStart = nil, nil, nil, nil, nil, nil
+  timer, bucket, playerWatch, windowStart = nil, nil, nil, nil
+  pendingAttempt, attemptedAction, failedCast = nil, nil, nil
   wipe(cells)
   lastVisit, location = nil, nil
-  wipe(origins)
 end
 
 function I.Start()
-  if timer or not M.log or M.paused or not I.Enabled("record") or not select(2, I.Server()) then return end
+  if timer or not M.log or M.paused or H.Storage.clearing or not I.Enabled("record") or not select(2, I.Server()) then return end
   if IsInInstance and IsInInstance() then return end
   lastSample = GetTime()
   lastNode, lastAlert, nextPrices = lastSample, lastSample, lastSample + quoteInterval
   playerWatch = I.Enabled("players")
+  if originLog ~= M.log then
+    wipe(origins)
+    originLog, originCount = M.log, 0
+  end
   if I.Enabled("prices") then
-    for _, e in ipairs(M.log.pickups) do
+    -- Pickups only append during a session. Promotions update origins in Pickup.
+    local pickups = M.log.pickups
+    for i = originCount + 1, #pickups do
+      local e = pickups[i]
       local profession = H.Origin(e, M.log)
       if profession then Remember(e.id, profession) end
     end
+    originCount = #pickups
   end
   Sample()
   if playerWatch then I.StartEncounters() end
   timer = M:ScheduleRepeatingTimer(Sample, sampleInterval)
 end
 
-function I.Prune(clear)
+function I.Prune()
   I.Stop()
-  if clear then
-    H.Storage.ClearObservations()
-    I.LoadEncounterTotals(nil)
-  end
   for _, log in ipairs(M.sessions) do
     if not log.insightImported and I.Enabled("positions") and I.Enabled("record") and log.route then
       for _, e in ipairs(log.pickups) do
@@ -338,7 +389,7 @@ function I.Prune(clear)
 end
 
 function I.Load()
-  I.Prune(false)
+  I.Prune()
   I.LoadEncounterTotals(M.log)
   I.Start()
 end

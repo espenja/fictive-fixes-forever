@@ -16,24 +16,27 @@ local descriptions = {
 }
 local rowsPerPage = 8
 local window
+local Work = addonTable.Work
+local dynamic = {zone = true, sub = true, route = true, herb = true}
+local emptyText = "No matching observations yet. Check your filters and Data & Privacy settings."
 
-
-local function Draw(w, refresh)
-  if refresh then w.results = I.Report(w.tab, w.filter, w.names) end
-  local pages = math.max(1, math.ceil(#w.results / rowsPerPage))
+local function Draw(w)
+  local pages = math.max(1, math.ceil((w.results and #w.results or 0) / rowsPerPage))
   w.page = math.max(1,math.min(w.page,pages))
   w.pageText:SetText(w.page .. " / " .. pages)
   w.description:SetText(descriptions[w.tab])
   w.optimize:SetShown(w.tab == "Data")
   w.storageOptions:SetShown(w.tab == "Data")
   w.optimize:SetText(S.busy and "Optimizing..." or "Optimize storage")
-  w.optimize:EnableMouse(not S.busy)
+  w.optimize:EnableMouse(not S.busy and not S.clearing)
   w.clear:SetShown(w.tab == "Data")
+  w.clear:EnableMouse(not S.clearing)
   w.clear:SetText(w.confirm and "Confirm clear" or "Clear observations")
   if w.confirm then w.description:SetText("Clear all Insights data? Pickups, routes and movement recordings will remain. Click again to confirm.") end
-  w.empty:SetShown(#w.results == 0)
+  w.empty:SetShown(not w.results or #w.results == 0)
+  w.empty:SetText(w.status or emptyText)
   for i, row in ipairs(w.rows) do
-    local result = w.results[(w.page - 1) * rowsPerPage + i]
+    local result = w.results and w.results[(w.page - 1) * rowsPerPage + i]
     row:SetShown(result ~= nil)
     if result then
       row.left:SetText(result.left)
@@ -43,7 +46,7 @@ local function Draw(w, refresh)
   end
   for key, control in pairs(w.filters) do
     local v = w.filter[key]
-    local text = v and (control.labels[v] or tostring(v)) or "All"
+    local text = v and (control.labels and control.labels[v] or tostring(v)) or "All"
     control.button:SetText(control.title .. ": " .. text)
     local groupAllowed = key ~= "group" or w.tab == "Schedule" or w.tab == "Competition"
     local herbAllowed = key ~= "herb" or w.tab ~= "Activity"
@@ -52,42 +55,67 @@ local function Draw(w, refresh)
   w.reset:SetShown(w.tab ~= "Data")
 end
 
-function S.StatsVisible()
-  return window and window.tab == "Data" and window:IsShown()
+local function ReleaseChoices(w)
+  w.names = nil
+  for key in pairs(dynamic) do
+    local control = w.filters[key]
+    control.values, control.labels = nil, nil
+  end
 end
 
-function S.RefreshStats(results)
-  if not S.StatsVisible() then return end
-  if results then window.results = results end
-  Draw(window, not results)
-end
-
-local function CollectChoices(w)
+local function CollectChoices(w, check)
   local sets = {zone = {}, sub = {}, route = {}, herb = {}}
-  w.names = {}
+  local names = {}
   S.EachChoice(function(bucket)
     for key, values in pairs(sets) do
       if bucket[key] then values[bucket[key]] = true end
     end
-  end)
+  end, check)
   for _, log in ipairs(M.sessions) do
-    for id, name in pairs(S.HerbNames(log, w.filter.mode)) do
-      w.names[id], sets.herb[id] = name, true
+    if check then check() end
+    for id, name in pairs(S.HerbNames(log, w.filter.mode, check)) do
+      names[id], sets.herb[id] = name, true
+      if check then check() end
     end
   end
-  if w.filter.herb and not w.names[w.filter.herb] then w.filter.herb = nil end
   for key, set in pairs(sets) do
-    local control = w.filters[key]
     local values = {}
-    for value in pairs(set) do values[#values + 1] = value end
-    if key == "herb" then control.labels = w.names end
-    table.sort(values, function(a, b)
-      return (control.labels[a] or a) < (control.labels[b] or b)
-    end)
+    for value in pairs(set) do
+      values[#values + 1] = value
+      if check then check() end
+    end
+    Work:Sort(values, key == "herb" and function(a, b) return names[a] < names[b] end or nil, check)
     -- False represents "All" without leaving a hole in the array.
     table.insert(values, 1, false)
-    control.values = values
+    if w.filter[key] and not set[w.filter[key]] then w.filter[key] = nil end
+    sets[key] = values
   end
+  for key, values in pairs(sets) do w.filters[key].values = values end
+  w.names, w.filters.herb.labels = names, names
+end
+
+local function Publish(w, results, status)
+  w.results, w.status = results, status
+  Draw(w)
+end
+
+local function Prepare(w, renew)
+  Work:Cancel(w, "report")
+  if renew or w.tab == "Data" then ReleaseChoices(w) end
+  if S.clearing then return Publish(w, nil, "Clearing observations...") end
+  local function Build(check)
+    if w.tab ~= "Data" and not w.names then CollectChoices(w, check) end
+    return I.Report(w.tab, w.filter, w.names, check)
+  end
+  if w.tab ~= "Data" and I.SmallHistory() then return Publish(w, Build()) end
+  Publish(w, nil, w.tab == "Data" and "Estimating storage and counting sites..." or "Preparing " .. w.tab .. "...")
+  Work:Run(w, "report", Build, function(rows) Publish(w, rows) end, function(problem)
+    Publish(w, nil, "Cannot prepare report: " .. tostring(problem))
+  end)
+end
+
+function S.RefreshStats()
+  if window and window.tab == "Data" and window:IsShown() then Prepare(window) end
 end
 
 local function Filter(w, key, title, x, y, values, labels)
@@ -96,15 +124,15 @@ local function Filter(w, key, title, x, y, values, labels)
   local function Next(step)
     local selected = w.filter[key] or false
     local choices = control.values
+    if not choices then return end
     for i, value in ipairs(choices) do
       if value == selected then
         w.filter[key] = choices[(i - 1 + step) % #choices + 1] or nil
         break
       end
     end
-    if key == "mode" then CollectChoices(w) end
     w.page = 1
-    Draw(w, true)
+    Prepare(w, key == "mode")
   end
   control.button = UI.Button(w, "", x, 183, function() Next(1) end, y)
   control.button:EnableMouseWheel(true)
@@ -121,8 +149,7 @@ end
 
 local function Refresh(w)
   w.confirm = false
-  if w.tab ~= "Data" then CollectChoices(w) end
-  Draw(w,true)
+  Prepare(w, true)
 end
 
 local function Reset(w)
@@ -142,7 +169,12 @@ end
 
 local function Create()
   local w = H.UI.Dialog(784, 596)
-  w:SetScript("OnHide", S.Release)
+  w:SetScript("OnHide", function()
+    Work:Cancel(w, "report")
+    w.results, w.filter, w.status = nil, nil, nil
+    ReleaseChoices(w)
+    S.Release()
+  end)
   w.title = H.Label(w, "GameFontNormalLarge", "TOPLEFT", 16, -14, "Farming insights")
   UI.Window(w)
   UI.Section(w, -75, 63)
@@ -150,29 +182,41 @@ local function Create()
   w.reset = UI.Button(w, "Reset filters", -211, 108, function() Reset(w) end, -10)
   w.refresh = UI.Button(w, "Refresh", -87, 110, function() Refresh(w) end, -10)
   w.optimize = UI.Button(w, "Optimize storage", -585, 183, function()
-    if S.busy then return end
+    if S.busy or S.clearing then return end
     w.confirm = false
-    S.Optimize()
-    Draw(w, false)
+    if S.Optimize() then
+      Work:Cancel(w, "report")
+      Publish(w, nil, "Optimizing storage...")
+    end
   end, -95)
   w.storageOptions = UI.Button(w, "Harvest options", -395, 183, function() w:Hide(); Settings.OpenToCategory(M.settingsCategoryID) end, -95)
   w.clear = UI.Button(w, "Clear observations", -15, 183, function()
+    if S.clearing then return end
     if not w.confirm then
       w.confirm = true
-      Draw(w, false)
+      Draw(w)
       return
     end
-    I.Prune(true)
-    I.Start()
-    Reset(w)
+    w.confirm = false
+    Work:Cancel(w, "report")
+    I.Stop()
+    S.ClearObservations(function(ok, problem)
+      if ok then
+        I.LoadEncounterTotals(nil)
+        I.ResetSites()
+      end
+      if M:IsEnabled() then I.Start() end
+      if not ok then print("Harvest: Could not clear observations: " .. tostring(problem)) end
+      if w:IsShown() then Reset(w) end
+    end)
+    if S.clearing then Publish(w, nil, "Clearing observations...") end
   end, -95, "danger")
   w.rows, w.filters, w.tabs = {}, {}, {}
   for i, tab in ipairs(tabs) do
     local button = UI.Button(w, tab, -680+(i-1)*95, 92, function()
-      if w.tab == "Data" and tab ~= "Data" then CollectChoices(w) end
       w.tab, w.page, w.confirm = tab, 1, false
       w.title:SetText("Farming insights   ·   " .. tab)
-      Draw(w, true)
+      Prepare(w)
     end, -44)
     w.tabs[tab] = button
   end
@@ -191,7 +235,7 @@ local function Create()
   Filter(w, "route", "Route", -205, -109)
   Filter(w, "herb", "Yield", -15, -109)
   w.description = Line(w, "TOPLEFT", 16, -149, 752, "GameFontHighlightSmall")
-  w.empty = H.Label(w, "GameFontNormal", "CENTER", 0, -30, "No matching observations yet. Check your filters and Data & Privacy settings.")
+  w.empty = H.Label(w, "GameFontNormal", "CENTER", 0, -30, emptyText)
   for i = 1, rowsPerPage do
     local row = CreateFrame("Frame", nil, w)
     row:SetPoint("TOPLEFT", 14, -173-(i-1)*46)
@@ -206,7 +250,7 @@ local function Create()
   end
   local function Page(delta)
     w.page = w.page + delta
-    Draw(w, false)
+    Draw(w)
   end
   w:EnableMouseWheel(true)
   w:SetScript("OnMouseWheel", function(_, delta) Page(-delta) end)

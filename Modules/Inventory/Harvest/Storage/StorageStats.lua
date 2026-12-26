@@ -39,6 +39,8 @@ local function Size(value, tick)
   return bytes
 end
 
+S.Size = Size
+
 local function Feature(stats, key, value, packed)
   local bytes = KeyBytes(key) + Size(value, stats.tick)
   local feature = stats.features[key]

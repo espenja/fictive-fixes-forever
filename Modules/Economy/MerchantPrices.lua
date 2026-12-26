@@ -76,6 +76,7 @@ function P.InitializeMerchants(addon)
   addon:RegisterEvent("MERCHANT_CLOSED", function()
     addon:UnregisterEvent("GET_ITEM_INFO_RECEIVED")
     addon:UnregisterEvent("MERCHANT_UPDATE")
+    wipe(offers)
     wipe(pending)
   end)
 end

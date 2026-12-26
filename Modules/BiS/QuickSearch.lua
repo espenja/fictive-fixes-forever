@@ -198,13 +198,13 @@ local function ShowGuides(window, item)
   W.UpdateScroll(window.guideScroll, (count - ROWS) * HEIGHT)
 end
 
-local function SelectItem(window, index)
+local function SelectItem(window, index, redraw)
   local items = window.items
   index = math.max(1, math.min(#items, index))
-  if index == window.selected then return end
+  if not redraw and index == window.selected then return end
   HideTooltip()
   local offset = math.max(index - ROWS, math.min(index - 1, window.offset or 0))
-  local refresh = offset ~= window.offset
+  local refresh = redraw or offset ~= window.offset
   window.offset = offset
   window.selected = items[index] and index or nil
   window.position:SetText(items[index] and (index .. " / " .. #items) or "")
@@ -226,6 +226,14 @@ local function SelectItem(window, index)
     end
   end
   ShowGuides(window, items[index])
+end
+
+function M:RefreshQuickLoot()
+  local window = self.quickSearch
+  if not (window and window.recent and window:IsShown()) then return end
+  -- New loot goes at the front. Keep the selected record unless it fell off the list.
+  window.empty:Hide()
+  SelectItem(window, (window.selected or 0) + 1, true)
 end
 
 local function Search(window, text)

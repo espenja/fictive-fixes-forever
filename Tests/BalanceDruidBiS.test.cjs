@@ -1216,8 +1216,9 @@ try {
         slot:SetItemDetails(info)
         local frame = {regionType = "ItemButton", region = slot}
         frames[#frames + 1] = frame
+        local original = slot.SetItemDetails
         if listen then listen(frame) end
-        return slot
+        return slot, original
       end
       BaganatorSlot = AddMockBaganatorSlot(bagItems[0], 0)
       Baganator = {API = {Skins = {
@@ -1854,8 +1855,20 @@ try {
     expectDefaultLabels("BIS")
     local catalogs = addonTable.BiS.Catalog
     local originalLogChoice = questTitleData[9001].choices[2]
-    Module:TrackGuide("druid-restoration", catalogs.GetCatalog("druid-restoration"))
-    RunQuestTimers()
+    do
+      local cloth = MakeLink(4338, "Mageweave Cloth")
+      local previous = Module:GetRecentLoot()[1]
+      events.CHAT_MSG_LOOT(Module, "CHAT_MSG_LOOT", LOOT_ITEM_SELF:format(MakeLink(124, "Earlier drop")))
+      events.CHAT_MSG_LOOT(Module, "CHAT_MSG_LOOT", LOOT_ITEM_SELF:format(cloth))
+      Module:TrackGuide("druid-restoration", catalogs.GetCatalog("druid-restoration"))
+      events.QUEST_LOOT_RECEIVED(Module, "QUEST_LOOT_RECEIVED", 9001, cloth)
+      events.CHAT_MSG_LOOT(Module, "CHAT_MSG_LOOT", LOOT_ITEM_SELF:format(MakeLink(123, "Other")))
+      RunQuestTimers()
+      local records = Module:GetRecentLoot()
+      assert(records[1].id == 123 and records[2].source == "Quest reward" and records[2].id == 4338
+        and records[3].id == 124 and records[4] == previous,
+        "Switching guides must preserve the batch and pair chat with quest loot")
+    end
     local paladinCatalog = catalogs.GetCatalog("paladin-holy")
     local paladinID, paladinName
     for _, slot in ipairs(paladinCatalog.slots) do
@@ -2742,7 +2755,14 @@ try {
     assert(not window:IsShown() and not details:IsShown() and not chats.fffbis)
     button.scripts.OnClick(button, "RightButton")
     assert(not window:IsShown() and Hover(GameTooltip, 226773, "Feralheart Cowl") == "")
-    Module:OnEnable()
+    do
+      local slot, original = AddMockBaganatorSlot(bagItems[0])
+      assert(slot.SetItemDetails == original, "Disabled BiS must not hook new Baganator buttons")
+      Module:OnEnable()
+      assert(bagLabel(slot) == "BIS")
+      slot:SetItemDetails({})
+      assert(not bagLabel(slot), "Re-enabling must track buttons added while disabled")
+    end
     expectDefaultLabels("BIS")
     assert(bagLabel(combinedSlot) == "BIS")
     assert(bagLabel(choice) == "BIS" and bagTag(choice) == rewardTag, "Re-enabling must refresh an open quest without adding an overlay")
@@ -2858,6 +2878,7 @@ try {
     assert(has(Hover(GameTooltip, 226773, "Feralheart Cowl"), "Balance Druid:"))
     RunQuestTimers()
     assert(#screenNotices == notices, "Do not show queued loot notices from a previous tracked spec")
+    assert(Module:GetRecentLoot()[1].id == 226773, "Keep the previous spec's loot in history")
     setBagItem(0, 12587, "Eye of Rend")
     expectDefaultLabels("BIS")
     expectClicksOnSlots("guard")
@@ -3330,6 +3351,14 @@ try {
       assert(alert.priority == 4 and has(alert.ranks[1].Text, "Balance") and has(alert.ranks[1].Text, "T1 #1"))
       local roll = Module.rollBadges[GroupLootFrame1]
       assert(roll:IsShown() and has(roll.label.Text, "Balance"))
+      Module:ToggleExcluded(entry)
+      assert(not roll:IsShown(), "Excluding a drop must hide its active roll badge")
+      Module:ToggleExcluded(entry)
+      assert(roll:IsShown(), "Restoring a drop must restore its active roll badge")
+      Module:ToggleExcluded(entry)
+      Module:ToggleWanted(entry)
+      assert(roll:IsShown(), "Wishlisting an excluded drop must restore its active roll badge")
+      Module:ToggleWanted(entry)
       events.CANCEL_LOOT_ROLL(Module, "CANCEL_LOOT_ROLL", 7)
       assert(not roll:IsShown())
       events.LOOT_CLOSED(Module)
@@ -3406,6 +3435,19 @@ try {
       assert(journal.count == 1 and journal.rows[1].entry == entry)
       journal.filters.Received:Fire("OnClick")
       assert(journal.count == 0)
+      do
+        local refresh, renders = Module.RefreshJournal, 0
+        function Module:RefreshJournal()
+          renders = renders + 1
+          refresh(self)
+        end
+        Module:RecordLoot(circlet, "Received")
+        Module:RecordLoot(MakeLink(4338, "Mageweave Cloth"), "Received")
+        RunQuestTimers()
+        Module.RefreshJournal = refresh
+        assert(renders == 1 and journal.count == 2 and journal.rows[1].record.id == 4338,
+          "Render all new records together in the open journal")
+      end
       journal:Hide()
       options.set({"linked"}, true)
       events.CHAT_MSG_RAID(Module, "CHAT_MSG_RAID", circlet .. circlet)
@@ -3453,6 +3495,13 @@ try {
       GameTooltip:Hide()
       FictiveFixesForever_LootSearch(false)
       assert(quick.recent and quick:IsShown())
+      Module:RecordLoot(circlet, "Received")
+      assert(quick.rows[1].link == circlet and quick.selected == 2 and quick.rows[2].id == 105)
+      quick.box:Fire("OnArrowPressed", "UP")
+      assert(quick.primary == entry and quick.rows[1].selection:IsShown())
+      Module:RecordLoot(MakeLink(4338, "Mageweave Cloth"), "Received")
+      assert(quick.rows[1].id == 4338 and quick.rows[2].link == circlet and quick.selected == 2
+        and quick.primary == entry and quick.rows[2].selection:IsShown(), "Keep the selected drop and its guides together")
       quick.box:Fire("OnEscapePressed")
       assert(not quick:IsShown())
       local width, height = window:GetSize()

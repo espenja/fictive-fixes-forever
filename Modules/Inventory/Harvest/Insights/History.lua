@@ -6,7 +6,20 @@ local M, I, S = H.module, H.Insights, H.Storage
 -- Only sum measurements. Numeric map IDs, dates and coordinates are labels.
 local activityFields = {"active", "moving", "mounted", "yards", "dry", "deaths", "combat"}
 
-local function Activity(filter)
+-- Bound the decision itself. Even one archived stream may need several decode steps.
+function I.SmallHistory()
+  local remaining = 32 - #M.sessions
+  if remaining < 0 then return false end
+  for _, log in ipairs(M.sessions) do
+    if log.archive then return false end
+    remaining = remaining - S.Count(log, "observations") - S.Count(log, "pickups")
+      - S.Count(log, "sites") - S.Count(log, "quotes")
+    if remaining < 0 then return false end
+  end
+  return true
+end
+
+local function Activity(filter, check)
   local totals = {}
   I.Each(function(b)
     if not I.Match(b, filter) or not (b.active or b.attempts or b.deaths) then return end
@@ -25,9 +38,10 @@ local function Activity(filter)
     t.failed = t.failed + (g.failed or 0)
     t.nodes = t.nodes + g.nodes
     t.actions = t.actions + (g.actions or g.nodes)
-  end)
+  end, check)
   local rows = {}
   for zone, t in pairs(totals) do
+    if check then check() end
     local speed = t.yards / math.max(1, t.moving)
     rows[#rows + 1] = {
       left = zone, right = H.Clock(t.active),
@@ -43,9 +57,10 @@ local function Activity(filter)
   return rows
 end
 
-local function AddPriceRows(rows, snapshot, filter, names, current)
+local function AddPriceRows(rows, snapshot, filter, names, current, check)
   local mode = filter.mode or M.mode
   for id, value in pairs(snapshot.prices) do
+    if check then check() end
     local source = snapshot.origins and snapshot.origins[id] or "herbs"
     if (not filter.herb or id == filter.herb) and (mode == "all" or mode == "both" or source == "both" or source == mode) then
       -- Cache missing quotes too. A new report starts with an empty cache.
@@ -65,15 +80,18 @@ local function AddPriceRows(rows, snapshot, filter, names, current)
   end
 end
 
-local function Prices(filter, names)
+local function Prices(filter, names, check)
   local rows, current = {}, {}
   for i = #M.sessions, 1, -1 do
-    local quotes = M.sessions[i].quotes
+    if check then check() end
+    local log = M.sessions[i]
+    local quotes = log and S.Rows(log, "quotes", check)
     if quotes then
       for j = #quotes, 1, -1 do
+        if check then check() end
         local snapshot = quotes[j]
         if I.Match(snapshot, filter) then
-          AddPriceRows(rows, snapshot, filter, names, current)
+          AddPriceRows(rows, snapshot, filter, names, current, check)
         end
       end
     end
@@ -81,12 +99,12 @@ local function Prices(filter, names)
   return rows
 end
 
-function I.Report(tab, filter, names)
+function I.Report(tab, filter, names, check)
+  if tab == "Data" then return S.DataRows(check) end
   filter.now = I.Server()
-  if tab == "Data" then return S.DataRows() end
-  if tab == "Activity" then return Activity(filter) end
-  if tab == "Prices" then return Prices(filter, names) end
-  if tab == "Sites" then return I.SiteRows(filter) end
-  return I.IntelRows(tab, filter)
+  if tab == "Activity" then return Activity(filter, check) end
+  if tab == "Prices" then return Prices(filter, names, check) end
+  if tab == "Sites" then return I.SiteRows(filter, check) end
+  return I.IntelRows(tab, filter, check)
 end
 

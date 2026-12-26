@@ -386,7 +386,8 @@ try {
     assert(not Module.window and not namespace.Addon.commands.fffgear)
     assert(not background[1].shown and not background[2].shown, "Don't change other windows that reuse this frame")
     bus:Fire(source, "complete", {})
-    assert(Module.snapshot.listings[deal.key].buyout == 200000, "Disabled module must not capture scans")
+    assert(not Module.snapshot and not Module.scanTimer and not Module.itemMetadata and not Module.results,
+      "Disabling must release scan data and ignore subsequent scans")
     assert(not saved.char.snapshot, "Full scans must not be written to saved variables")
   `, "scan format, exact buyouts, gear filters and read-only shopping list");
   load(modulePath, '"FictiveFixesForever", namespace');
@@ -581,13 +582,14 @@ try {
     Module.enabled = false
     Module:OnDisable()
     bus:Fire(source, "full_incremental_scan_complete", {summary(1, 30, 0, 1)})
-    assert(Module.snapshot == snapshot, "Disabled module must not capture summary scans")
-  `, "default incremental scan populates the open window with labeled per-item prices");
-  execute(`
+    assert(not Module.snapshot and not Module.results, "Disabled module must not retain summary scans")
     Module.enabled = true
     Module:OnEnable()
+    bus:Fire(source, Auctionator.FullScan.Events.ScanComplete, {row(exactLink, 1, 117500)})
+  `, "default incremental scan populates the open window with labeled per-item prices");
+  execute(`
     Module:Open()
-    local template = Module.results[1]
+    local template = assert(Module.results[1])
     Module.results = {}
     for i = 1, 16 do Module.results[i] = template end
     resizeGearWindow(2000)

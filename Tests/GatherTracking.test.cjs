@@ -47,8 +47,12 @@ try {
       end,
       IsUsableItem = function(id) return not catalog[id].unusable end,
     }
-    function CreateFrame(kind, name)
-      if kind ~= "GameTooltip" then return frame end
+    local itemFrame = {}
+    function itemFrame:RegisterEvent(event) self.event = event end
+    function itemFrame:UnregisterEvent() self.event = nil end
+    function itemFrame:SetScript(script, fn) self[script] = fn end
+    function CreateFrame(kind, name, parent)
+      if kind ~= "GameTooltip" then return parent and frame or itemFrame end
       local function setLines(self, lines)
         self.lines = lines
         for index, value in ipairs(lines) do
@@ -71,10 +75,13 @@ try {
       }
     end
     local pendingTimers = {}
+    C_Timer = {After = function(_, callback) pendingTimers[#pendingTimers + 1] = callback end}
     function runTimers()
       local timers = pendingTimers
       pendingTimers = {}
-      for _, method in ipairs(timers) do Module[method](Module) end
+      for _, method in ipairs(timers) do
+        if type(method) == "function" then method() else Module[method](Module) end
+      end
     end
     local Addon = {db = {char = {gatherTracking = "mining", remindWellRested = true, remindXPFood = true}}}
     function Addon:NewModule(key)
@@ -89,6 +96,7 @@ try {
     end
     namespace = {Addon = Addon}
     function emit(event, ...)
+      if event == itemFrame.event then itemFrame:OnEvent(event, ...) end
       local method = Module.events[event]
       if method then Module[method](Module, event, ...) end
     end
@@ -119,6 +127,8 @@ try {
       GetTrackingInfo = function() return mining end,
     }
   `);
+  const itemsSource = fs.readFileSync(path.join(__dirname, "..", "Core", "Items.lua"), "utf8");
+  run(`(function(...)\n${itemsSource}\nend)("FictiveFixesForever", namespace)`);
   const moduleSource = fs.readFileSync(path.join(__dirname, "..", "Modules", "Leveling", "GatherTracking.lua"), "utf8");
   run(`(function(...)\n${moduleSource}\nend)("FictiveFixesForever", namespace)`);
   run(`
@@ -214,14 +224,24 @@ try {
     assert(not shown(), "No warning for uncached, ordinary, unusable, or non-food items")
 
     emit("GET_ITEM_INFO_RECEIVED", 2680, false)
+    runTimers()
     assert(not shown(), "A failed lookup must not suggest food")
     emit("BAG_UPDATE_DELAYED")
     local beforeCache = tooltipReads
     catalog[2680].loading = false
     emit("GET_ITEM_INFO_RECEIVED", 2680, true)
-    assert(shown() == wolf and tooltipReads == beforeCache + 3, "Cached food is scanned once per item ID")
+    runTimers()
+    assert(shown() == wolf and tooltipReads == beforeCache + 1, "Read only the newly loaded food")
     emit("GET_ITEM_INFO_RECEIVED", 2680, true)
-    assert(tooltipReads == beforeCache + 3, "Duplicate item notifications do not rescan bags")
+    runTimers()
+    emit("BAG_UPDATE_DELAYED")
+    assert(tooltipReads == beforeCache + 1, "Reuse both positive and negative tooltip results")
+    catalog[2680].unusable = true
+    emit("BAG_UPDATE_DELAYED")
+    assert(not shown(), "Recheck usability even for known food")
+    catalog[2680].unusable = false
+    emit("BAG_UPDATE_DELAYED")
+    assert(shown() == wolf and tooltipReads == beforeCache + 1)
 
     local reads = tooltipReads
     xpBuff = true
@@ -266,6 +286,7 @@ try {
     bagItems = {2680}
     emit("BAG_UPDATE_DELAYED")
     assert(shown() == wolf, "Acquiring XP food does not require opening the bags")
+    assert(tooltipReads == reads + 1, "Removing the last stack invalidates its parsed tooltip")
 
     catalog[6] = {name = "Longer-lasting Food", level = 0, lines = {
       "Become well fed and gain 1 Agility for 30 minutes. Experience gained from kills is increased by 5%.",
@@ -279,6 +300,16 @@ try {
     assert(not shown())
     options.xpFood.set(nil, true)
     assert(shown() == wolf)
+    catalog[7] = {name = "Delayed", level = 0, loading = true, lines = catalog[2680].lines}
+    bagItems = {7}
+    emit("BAG_UPDATE_DELAYED")
+    bagItems = {}
+    emit("BAG_UPDATE_DELAYED")
+    options.xpFood.set(nil, false)
+    catalog[7].loading = false
+    bagItems = {7}
+    options.xpFood.set(nil, true)
+    assert(shown() == "Eat Delayed (+5% kill XP, 15 min)", "A previous scan must not block a new lookup after disabling food reminders")
     bagItems, level, buff = {2680, sleepingBag}, 60, false
     options.wellRested.set(nil, true)
     reads = tooltipReads

@@ -10,7 +10,11 @@ Libs\embeds.xml
 
 Core\Initialize.lua
 Core\Performance.lua
+Core\Work.lua
+Core\Items.lua
 Core\Options.lua
 
 Modules\Modules.xml
+Core\Database.lua
+Core\DataWindow.lua
 Core\StartupReady.lua

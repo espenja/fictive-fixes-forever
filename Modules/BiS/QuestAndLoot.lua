@@ -322,8 +322,14 @@ local function QueueLootNotice(module, link, questReward)
     C_Timer.After(0.25, function()
       if module.lootNotices ~= batch then return end
       module.lootNotices = nil
-      for _, notice in ipairs(batch) do
-        module:ObserveLoot(notice.link, "Received", notice.questReward and "Quest reward" or "Loot")
+      local silentThrough = batch.silentThrough or 0
+      for index, notice in ipairs(batch) do
+        local source = notice.questReward and "Quest reward" or "Loot"
+        if index <= silentThrough then
+          module:RecordLoot(notice.link, "Received", source)
+        else
+          module:ObserveLoot(notice.link, "Received", source)
+        end
       end
     end)
   end

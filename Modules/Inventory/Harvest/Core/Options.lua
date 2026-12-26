@@ -35,7 +35,8 @@ args.forgetResources = {
   disabled = function() return not addonTable.Addon.db.char.harvestResources end,
   func = H.ForgetResources,
 }
-args.inspectInsights = {type = "execute", name = "Open farming insights", order = 59, func = I.Open}
+local function Unavailable() return not S.Ready() end
+args.inspectInsights = {type = "execute", name = "Open farming insights", order = 59, disabled = Unavailable, func = I.Open}
 
 local storage = {}
 pages.storage = {type = "group", name = "Harvest storage", order = 60, args = storage}
@@ -64,13 +65,11 @@ Retention("encounterDays", "encounters", "Keep detailed encounters", 63, "Summar
 Retention("siteDays", "sites", "Keep detailed site visits", 64, "Combine older visits into statistics for each known site.")
 Retention("priceDays", "prices", "Keep detailed prices", 65, "Combine older quotes into daily averages.")
 Retention("pickupDays", "pickups", "Delay stronger pickup compression", 66, "Compress older pickups more strongly without deleting entries. Set to zero to keep standard compression.")
-storage.inspectStorage = {type = "execute", name = "View storage", order = 67, func = function() I.Open("Data") end}
+storage.inspectStorage = {type = "execute", name = "View storage", order = 67, disabled = Unavailable, func = function() I.Open("Data") end}
 storage.optimizeStorage = {
   type = "execute", name = "Optimize storage", order = 68,
-  disabled = function() return S.busy end,
+  disabled = function() return S.busy or not S.Ready() end,
   func = function()
-    if S.busy then return end
-    S.Optimize()
-    S.RefreshStats()
+    if not S.busy and S.Optimize() then S.RefreshStats() end
   end,
 }

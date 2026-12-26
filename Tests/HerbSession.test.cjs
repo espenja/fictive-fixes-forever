@@ -7,8 +7,8 @@ const modules = path.join(__dirname, '../Modules');
 const inventory = path.join(modules, 'Inventory');
 const files = fs.readFileSync(path.join(inventory, 'Harvest', 'Harvest.xml'), 'utf8');
 // HerbPanel supplies the shared crafting targets used by Harvest goals.
-const scripts = ['../Economy/Pricing.lua', '../Economy/Inventory.lua', '../Economy/Resources.lua', 'AlchemyCatalog.lua', 'HerbPanel.lua', ...Array.from(files.matchAll(/<Script file="([^"]+\.lua)"/g),
-  ([, relative]) => 'Harvest/' + relative.replaceAll('\\', '/'))];
+const scripts = ['../../Core/Work.lua', '../../Core/Items.lua', '../Economy/Pricing.lua', '../Economy/Inventory.lua', '../Economy/Resources.lua', 'AlchemyCatalog.lua', 'HerbPanel.lua', ...Array.from(files.matchAll(/<Script file="([^"]+\.lua)"/g),
+  ([, relative]) => 'Harvest/' + relative.replaceAll('\\', '/')), '../../Core/Database.lua', '../../Core/DataWindow.lua'];
 const loadHerbs = scripts.map(file => {
   const source = fs.readFileSync(path.join(inventory, file), 'utf8');
   return `assert(load(${JSON.stringify(source)}, '@${file}'))('FictiveFixesForever', ns)`;
@@ -22,7 +22,7 @@ function fixture(name, prelude = '') {
   return `assert(load(${JSON.stringify(prelude + source)}, '@${file}'))`;
 }
 const insightCases = ['Encounters', 'Background', 'Intelligence', 'Availability', 'Population', 'Observations',
-  'Codec', 'Rollup', 'StorageStats', 'Storage', 'Families', 'Revisions', 'Filters', 'Performance', 'Sharing', 'Maps'].map(name =>
+  'Codec', 'Rollup', 'StorageStats', 'Storage', 'Families', 'Revisions', 'Filters', 'Performance', 'Sharing', 'Maps', 'Transfer'].map(name =>
   `${fixture(name, 'local H,I,R,m,addon,options=...\n')}(H,H.Insights,H.Routes,m,addon,options,function(step) profileStep = step end)`
 ).join('\n');
 const status = lauxlib.luaL_dostring(state, to_luastring(`
@@ -54,6 +54,8 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   for name in ('SetDrawLayer SetAllPoints SetMovable SetClampedToScreen EnableMouse RegisterForDrag StartMoving StopMovingOrSizing SetNormalFontObject SetHighlightFontObject SetHeight SetTexture SetTexCoord SetJustifyH SetWordWrap SetFrameStrata ClearAllPoints'):gmatch('%S+') do methods[name] = noop end
   function methods:EnableMouseWheel(enabled) self.mouseWheel=enabled end
   methods.RegisterForClicks = noop
+  methods.SetJustifyV = noop
+  function geterrorhandler() return function(message) error(message) end end
   methods.SetFont,methods.SetTextInsets,methods.SetAutoFocus=noop,noop,noop
   methods.SetFocus,methods.ClearFocus,methods.HighlightText=noop,noop,noop
   methods.SetMultiLine,methods.SetFontObject,methods.SetScrollChild,methods.SetCursorPosition=noop,noop,noop,noop
@@ -131,6 +133,27 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
   LOOT_ITEM_PUSHED_SELF_MULTIPLE='%2$d herbs: %1$s.'
   ${loadHerbs}
   local H=ns.Harvest
+  function drainWork(owner,key)
+    local steps=0
+    while ns.Work:Busy(owner,key) do
+      ns.Work:Tick()
+      steps=steps+1
+      assert(steps<20000,'Worker did not finish: '..tostring(key))
+    end
+  end
+  function runWork() drainWork() end
+  function stepDiscovery()
+    ns.Work:Tick()
+    return ns.Work:Busy(H.Routes,'discovery')
+  end
+  do
+    local create=H.Routes.CreateWindow
+    function H.Routes.CreateWindow(a,b,manual)
+      local result=create(a,b)
+      if not manual then drainWork(H.Routes,'builder') end
+      return result
+    end
+  end
   assert(xpcall(${fixture('BagSlots')}, debug.traceback, H))
   local pages=m.options.args
   local options={fairy=pages.fairy, goals=pages.goals}
@@ -1577,6 +1600,7 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
     assert(xpcall(function()
       ${insightCases}
     end, debug.traceback))
+    assert(xpcall(${fixture('Database')}, debug.traceback, ns))
   end
 `));
 if (status !== lua.LUA_OK) throw new Error(to_jsstring(lua.lua_tostring(state, -1)));

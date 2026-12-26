@@ -430,7 +430,7 @@ local function UpdateRollBadge(frame)
   badge:Show()
 end
 
-local function RefreshRollBadges()
+function Module:RefreshRollBadges()
   -- Blizzard may create or assign the roll frames later in the same event.
   local i = 1
   while _G["GroupLootFrame" .. i] do
@@ -455,7 +455,7 @@ function Module:OnLootRoll(_, rollID, duration)
   C_Timer.After(0, function()
     if rolls[rollID] ~= roll then return end
     ResolveRoll(self, rollID, roll)
-    RefreshRollBadges()
+    self:RefreshRollBadges()
   end)
   if duration and duration > 0 then
     roll.timer = C_Timer.NewTimer(duration / 1000 + 1, function()
@@ -490,7 +490,7 @@ function Module:RefreshAlertItemInfo(id)
       if roll.link then resolved = true end
     end
   end
-  if resolved then RefreshRollBadges() end
+  if resolved then self:RefreshRollBadges() end
 end
 
 local CHAT_EVENTS = {"SAY", "YELL", "PARTY", "PARTY_LEADER", "RAID", "RAID_LEADER", "RAID_WARNING", "GUILD", "OFFICER",
@@ -533,14 +533,16 @@ function Module:EnableAlerts()
 end
 
 function Module:ClearLootNotices()
-  self.lootNotices = nil
+  -- Keep pending acquisitions for history, but don't announce them under a new guide.
+  if self.lootNotices then self.lootNotices.silentThrough = #self.lootNotices end
   if self.alertStack then self.alertStack:StopMovingOrSizing() end
   while #cards > 0 do ReleaseCard(cards[#cards]) end
   LayoutCards()
-  RefreshRollBadges()
+  self:RefreshRollBadges()
 end
 
 function Module:DisableAlerts()
+  self.lootNotices = nil
   for event in pairs(self.alertEvents) do self:UnregisterEvent(event) end
   self:OnLootClosed()
   self:OnLootRollEnded()
@@ -563,7 +565,7 @@ local function SetOption(info, value)
   elseif key == "scale" then LayoutCards()
   elseif key == "duration" then for _, card in ipairs(cards) do SetLifetime(card) end
   elseif key == "quests" and not value then wipe(Module.pendingQuestNotices)
-  elseif key == "rollBadges" or key == "scope" or key == "minimum" then RefreshRollBadges() end
+  elseif key == "rollBadges" or key == "scope" or key == "minimum" then Module:RefreshRollBadges() end
 end
 
 Module.options.args.alerts = {
@@ -586,7 +588,7 @@ Module.options.args.alerts = {
         local options = Settings()
         options.specs = options.specs or {}
         options.specs[key] = value or nil
-        if Module.active then RefreshRollBadges() end
+        if Module.active then Module:RefreshRollBadges() end
       end},
     minimum = {type = "select", name = "Show alerts for", order = 9, values = PRIORITIES},
     sound = {type = "select", name = "Play a sound for", order = 10,

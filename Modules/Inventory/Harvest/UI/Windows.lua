@@ -140,5 +140,5 @@ end
 function H.module:OnInitialize()
   Surface(self.settingsPanel, "window")
   -- Recover a pending CVar restore if the last logout happened in combat.
-  H.Insights.Background(false)
+  if not addonTable.databaseProblem then H.Insights.Background(false) end
 end

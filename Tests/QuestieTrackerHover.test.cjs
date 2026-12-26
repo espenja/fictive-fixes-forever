@@ -30,7 +30,8 @@ try {
       function Module:RegisterEvent(event, method) self.events[event] = method end
       function Module:UnregisterEvent(event) self.events[event] = nil end
       function Module:UnregisterAllEvents() self.events = {} end
-      function Module:ScheduleRepeatingTimer(method)
+      function Module:ScheduleRepeatingTimer(method, delay)
+        interval = delay
         assert(not tick)
         tick = function() self[method](self) end
         return "timer"
@@ -82,9 +83,11 @@ try {
     x, f.shown = 90, false
     tick()
     assert(f.alpha == 0 and not f.shown, "Hover must not show a tracker Questie hid")
+    local hiddenInterval = interval
     f.shown, f.unresolved = true, true
     tick()
     assert(f.alpha == 0, "Unresolved bounds are not a hover")
+    assert(interval < hiddenInterval, "Resume responsive polling when the tracker returns")
     f.unresolved = false
     tick()
     assert(f.alpha == 0.8)

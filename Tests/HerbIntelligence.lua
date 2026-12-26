@@ -99,15 +99,24 @@ do
   local messages, enabled = {}, true
   I.Enabled = function(key) return key == 'alerts' and enabled end
   print = function(message) messages[#messages + 1] = message end
+  local each, scans = I.Each, 0
+  I.Each = function(...)
+    scans = scans + 1
+    return each(...)
+  end
   I.CheckAlert()
-  assert(#messages == 0, 'No warning before twenty observed minutes')
+  assert(#messages == 0 and scans == 0, 'No history scan or warning before twenty observed minutes')
   live.seconds, live.watched = 1200, 1200
   rows = I.IntelRows('Live', {})
   assert(Has(Find(rows, 'Outlook').detail, 'higher than usual') and Find(rows, 'Consider Peak'))
   live.watched, live.encounters = nil, nil
   assert(Has(Find(I.IntelRows('Live', {}), 'Outlook').detail, 'Not enough player observations'))
   live.watched, live.encounters, live.nodes, live.herbs[dream] = 1200, 15, 8, 8
+  scans = 0
   I.CheckAlert()
+  I.CheckAlert()
+  assert(scans == 1, 'Repeated alerts in the same server hour reuse earlier sessions')
+  I.Each = each
   assert(#messages == 0 and Has(Find(I.IntelRows('Live', {}), 'Outlook').detail, 'on pace'))
   quotes[dream] = 1000
   assert(Has(Find(I.IntelRows('Live', {}), 'Outlook').detail, 'prices are lower'))
@@ -119,6 +128,32 @@ do
   I.CheckAlert()
   I.CheckAlert()
   assert(#messages == 1 and Has(messages[1], 'Consider Peak'), 'Only one warning per slow session')
+
+  first.pickups, second.pickups, active.pickups = {}, {}, {}
+  for i = 1, 80 do Bucket(first, 'Hill ' .. i, 60, 1, dream) end
+  active = {pickups = {}}
+  m.log, m.sessions[3] = active, active
+  live = Bucket(active, 'Valley', 1200, 1, dream)
+  I.CheckAlert()
+  assert(#messages == 1, 'Large alert comparisons must not run in the sample callback')
+  live.zone = 'Peak'
+  drainWork(I, 'alert')
+  assert(#messages == 1, 'Do not deliver a warning for a zone the player left')
+  live.zone = 'Valley'
+  I.CheckAlert()
+  drainWork(I, 'alert')
+  assert(#messages == 2 and Has(messages[2], 'Consider Peak'), 'A stale alert must not silence the current zone')
+  local view = I.Open()
+  assert(view.empty.shown and not view.results and Has(view.empty.text, 'Preparing'))
+  view.tabs.Schedule.scripts.OnClick()
+  drainWork(view, 'report')
+  assert(Find(view.results, 'Hill 80') and view.rows[1].shown, 'Only the latest report may publish')
+  assert(view.filters.zone.values[1] == false and view.filters.zone.values[2] == 'Hill 1')
+  view.tabs.Competition.scripts.OnClick()
+  I.Close()
+  drainWork(view, 'report')
+  assert(not view.results and not view.names and not view.filter and not view.filters.zone.values
+    and not view.filters.herb.labels, 'Closing Insights releases report and filter data even during a refresh')
   m.mode = oldMode
   m.log, m.sessions, H.Price, C_Item.GetItemInfo = oldLog, oldSessions, oldPrice, oldInfo
   I.Server, I.Bucket, I.Nearby, I.Enabled, print = oldServer, oldBucket, oldNearby, oldEnabled, oldPrint

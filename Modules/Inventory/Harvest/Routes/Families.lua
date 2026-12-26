@@ -134,6 +134,7 @@ local function Relevant(route, map, kind)
 end
 
 function R.Discover(log, e)
+  if R.builder then R.RefreshBuilder() end
   local kind = H.Origin(e, log)
   if not kind then return end
   if anchor.log ~= log then anchor = {log = log} end
@@ -152,9 +153,9 @@ function R.Discover(log, e)
   R.IndexGather(log, e, p, kind, summary)
 end
 
-function R.RecordDiscovery(summary, e, p, kind, newSite, newItem)
-  if newSite then summary.new = summary.new + 1
-  elseif e.node then summary.revisited = summary.revisited + 1 end
+function R.RecordDiscovery(summary, e, p, kind, status, newItem)
+  if status == "new" then summary.new = summary.new + 1
+  elseif status == "known" and e.node then summary.revisited = summary.revisited + 1 end
   if not newItem then return end
   local affected = false
   for _, route in ipairs(R.items) do
@@ -164,7 +165,7 @@ function R.RecordDiscovery(summary, e, p, kind, newSite, newItem)
       route.pendingUpdate = true
     end
   end
-  if affected and newSite and not H.settings().calm then
+  if affected and status == "new" and not H.settings().calm then
     addonTable.Addon:Print("New " .. R.ProfessionName(kind) .. " site: " .. e.name .. " · " .. R.ZoneName(p.map) .. ". Review it in Routes.")
   end
 end

@@ -165,6 +165,7 @@ function Module:StartSession()
   local pending = self.pendingHerbs
   if pending then
     self.pendingHerbs = nil
+    H.DiscardPendingGather()
     self.startPrompt:Hide()
   else H.ClearGather() end
   H.BeginLog()
