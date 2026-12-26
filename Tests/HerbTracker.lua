@@ -12,7 +12,7 @@ picker.back.scripts.OnClick()
 local edge = 0
 for _, key in ipairs({"trackerHeading", "mode", "summary", "summaryByValue", "encounters", "stats", "goal",
     "appearanceHeading", "calm", "greyscale", "lights", "notices", "theme",
-    "mapsHeading", "minimap", "world", "facing", "paint", "clearPaint", "breakdown", "options"}) do
+    "mapsHeading", "minimap", "world", "facing", "lockGuide", "drawingTools", "paint", "clearPaint", "breakdown", "options"}) do
   local row = quick[key]
   assert(-row.y >= edge, key .. " overlaps the preceding row")
   edge = row.height - row.y

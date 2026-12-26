@@ -5,6 +5,7 @@ local M, R, P, Q = H.module, H.Routes, H.MapPaint, H.MapReminders
 local world, mini = {}, {}
 local events, listening, timer, interval
 local zone, ghost, overlay
+local showBlocks
 local worldCount, shared, visible = 0, 0, 0
 local choices = {}
 
@@ -27,6 +28,7 @@ function R.ResetQuickChoices()
 end
 
 function R.LayerEnabled(route, map, gathering)
+  if route.needsDetour then return false end
   local choice = R.QuickChoice(route.map)
   if choice then return choice == route or choice == "all" end
   local mode = route.visibility
@@ -174,6 +176,7 @@ local function Draw(x, y, map)
   if showReminders and Q.Sample(x, y, map) then return R.RefreshMaps() end
   if #world > 0 or ghost or showRange or showPaint or showReminders then DrawWorld(x, y, map) end
   if showPaint then P.DrawMini(x, y, map) end
+  if showBlocks then R.DrawMiniBlocks(x, y, map) end
   if showReminders then
     Q.DrawGuide()
     Q.DrawMini(x, y, map)
@@ -186,7 +189,7 @@ end
 local function Tick()
   if InCombatLockdown() then return R.RefreshMaps() end
   local x, y, map
-  if showPaint or showReminders or #mini > 0 or (showRange and WorldMapFrame and WorldMapFrame:IsShown()) then
+  if showBlocks or showPaint or showReminders or #mini > 0 or (showRange and WorldMapFrame and WorldMapFrame:IsShown()) then
     x, y, map = H.PlayerPosition()
     if showPaint then P.Sample(x, y, map) end
     if map and map ~= zone then return R.RefreshMaps() end
@@ -208,6 +211,7 @@ function R.StopMaps()
   end
   SetTimer(nil)
   P.BreakStroke()
+  R.HideMiniBlocks()
   ClearLayers()
   SetCount(0)
 end
@@ -239,14 +243,16 @@ end
 function R.RefreshMaps(_, event)
   local db = R.db
   for map, choice in pairs(choices) do
-    if type(choice) == "table" and choice.trashed then choices[map] = nil end
+    if type(choice) == "table" and (choice.trashed or choice.needsDetour) then choices[map] = nil end
   end
+  showBlocks = H.settings().drawingTools and Minimap ~= nil
+  if not showBlocks or event == "PLAYER_REGEN_DISABLED" or InCombatLockdown() then R.HideMiniBlocks() end
   local paint = P.Enabled()
   if showPaint and not paint then P.BreakStroke() end
   showRange, showPaint, showReminders = H.RangeVisible("showWorldHerbRange"), paint, Q.Has()
   local routesEnabled = not db.hidden and (db.world or db.mini)
   local hasRoute = routesEnabled and (#R.items > 0 or (db.world and R.ghost))
-  if not (showRange or showPaint or showReminders or hasRoute) then
+  if not (showBlocks or showRange or showPaint or showReminders or hasRoute) then
     return R.StopMaps()
   end
   Listen()
@@ -273,7 +279,7 @@ function R.RefreshMaps(_, event)
     end
   end
   ghost = routesEnabled and db.world and R.ghost
-  if #mini > 0 or showRange or showPaint or (showReminders and zone and Q.Has(zone)) then SetTimer(0.1)
+  if showBlocks or #mini > 0 or showRange or showPaint or (showReminders and zone and Q.Has(zone)) then SetTimer(0.1)
   elseif #world > 0 or ghost or showReminders then SetTimer(0.5)
   else SetTimer(nil) end
   Draw(x, y, map)

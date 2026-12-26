@@ -4,6 +4,7 @@ local H = addonTable.Harvest
 local R, M = H.Routes, H.module
 local Work = addonTable.Work
 local PAGE = 6
+local baseSource = {base = true, profession = "both"}
 local nextProfession = {both = "herbs", herbs = "mining", mining = "both"}
 local sorts = {"Name", "Value", "Frequency", "Locations"}
 local sortFields = {nil, "price", "visits", "locations"}
@@ -24,7 +25,7 @@ local function Zones(route, check)
       zones[#zones + 1], maps[map] = zone, zone
     end
     local sessions = zone.sessions
-    if sessions[#sessions] ~= log then sessions[#sessions + 1] = log end
+    if log and sessions[#sessions] ~= log then sessions[#sessions + 1] = log end
   end
   local sources, err = R.Sources(route and route.map, nil, check)
   local function Gathered(_, point, log) Include(log, point.map) end
@@ -39,6 +40,15 @@ local function Zones(route, check)
     end
     R.WalkGathered(log, route and route.map, Gathered, nil, check)
     check()
+  end
+  if not route or route.base then
+    for _, saved in ipairs(R.items) do
+      if not saved.trashed and (not route or route.map == saved.map)
+          and H.Storage.Count(saved, saved.recorded and "trailSites" or "spawns") > 0 then
+        Include(nil, saved.map)
+      end
+      check()
+    end
   end
   Work:Sort(zones, ByName, check)
   return zones, err
@@ -155,7 +165,7 @@ local function Summary(b, check)
   if err then b.summary:SetText(err); return end
   local herbs, logs = 0, {}
   for _, row in ipairs(list.stats) do if not matches or matches[row.id] then herbs = herbs + 1 end end
-  local spots = R.CountStops(zone.id, selected, matches, visits, b.editing, logs, b.profession, b.observations, check)
+  local spots = R.CountStops(zone.id, selected, matches, visits, b.source, logs, b.profession, b.observations, check)
   if not zone.total then
     b.summary:SetText(("Locations: %d   ·   Matching sessions: %d   ·   Zone total unavailable"):format(spots, Size(logs)))
     return
@@ -190,7 +200,10 @@ local function Changed(b, sourcesChanged, check)
     local rows
     if zone and not b.sourceError then
       rows, b.sourceError = R.HerbStats(zone.id, b.sessions.selected, b.editing, b.profession, b.observations, check)
-      if rows and not zone.total then zone.total = R.CountStops(zone.id, nil, nil, 1, nil, nil, nil, nil, check) end
+      if rows and not zone.total then
+        local all = b.source and b.source.base and baseSource or nil
+        zone.total = R.CountStops(zone.id, nil, nil, 1, all, nil, "both", nil, check)
+      end
     end
     b.herbs.stats = rows or {}
     -- Summary draws the rows after it resolves the automatic matches.
@@ -200,7 +213,9 @@ local function Changed(b, sourcesChanged, check)
   b.mode:SetText(b.recorded and "Use resource sites" or "Use recorded path")
   b.professionButton:SetShown(not b.recorded)
   b.professionButton:SetText(R.ProfessionName(b.profession))
-  b.mode:SetShown(not b.editing)
+  b.mode:SetShown(not b.source)
+  b.base:SetShown(not b.editing and b.zone ~= nil)
+  b.base:SetText(b.source and b.source.base and "Base route: on" or "Base route: off")
   b.herbs:SetShown(not b.recorded)
   b.rules:SetShown(not b.recorded)
   b.minimum:SetShown(not b.recorded)
@@ -214,6 +229,10 @@ local function Changed(b, sourcesChanged, check)
     b.status:SetText("No mapped resources remain in this zone. The saved route is unchanged.")
   elseif b.editing and b.sessions.count == 0 and b.sessions.selected then
     b.status:SetText(b.sessions.locked and "No sources remain. Edit the master route first." or "Choose replacement sessions or click Use all.")
+  elseif b.zone and b.source and b.source.base then
+    b.status:SetText("Base route: all sessions and saved sites. Selecting sessions or yields limits the route to matching discoveries.")
+  elseif b.zone and #b.zone.sessions == 0 then
+    b.status:SetText("Only saved route sites remain. Turn on Base route to use them.")
   elseif b.editing then
     b.status:SetText("Preview before saving. Rebuilding replaces manual waypoints. Observed yields are not guaranteed.")
   elseif not b.zone then
@@ -242,7 +261,7 @@ local function ChooseZone(b, delta, check, refresh)
   b.zone, b.recorded = zone, refresh and b.recorded or false
   b.zoneLabel:SetText(zone and (zone.name .. "  ·  " .. b.index .. " / " .. #b.zones) or "No zones")
   if not b.editing and (not b.defaultName or b.name:GetText() == b.defaultName) then
-    b.defaultName = zone and zone.name or ""
+    b.defaultName = zone and (zone.name .. (b.source and " - Base" or "")) or ""
     b.name:SetText(b.defaultName)
   end
   local route, sessions, herbs = b.editing, b.sessions, b.herbs
@@ -296,6 +315,7 @@ end
 function R.CloseBuilder()
   local b = R.builder
   if not b then return end
+  R.CloseBlocks()
   Work:Cancel(R, "builder")
   b.scanning, b.ready = nil, nil
   CancelSummary(b)
@@ -303,7 +323,9 @@ function R.CloseBuilder()
   ClearFocus(b)
   b:Hide()
   b.zones, b.zone, b.draft = nil, nil, nil
-  b.editing, b.style, b.selections = nil, nil, nil
+  local route = b.editing
+  b.editing, b.source, b.style, b.selections = nil, nil, nil, nil
+  if route then R.ResumeBase(route) end
   b.sessions.items, b.sessions.selected = nil, nil
   b.herbs.items, b.herbs.selected, b.herbs.stats, b.herbs.matches = nil, nil, nil, nil
 end
@@ -350,7 +372,7 @@ local function Build(b, preview)
     local mode, radius = b.planning:Get()
     if not b.recorded and not radius then b.status:SetText("Enter a detection range in yards."); return end
     local draft, reason = R.Generate(b.zone.id, b.sessions.selected, herbs, visits, b.recorded, mode, radius,
-      b.weighted, b.editing, rule, b.profession)
+      b.weighted, b.source, rule, b.profession)
     if not draft then b.status:SetText(reason); return end
     b.draft = draft
     if b.editing then preview = true end
@@ -370,7 +392,8 @@ local function Build(b, preview)
       local saved, err = R.ApplyFilters(b.editing, b.draft, b.style)
       if not saved then b.status:SetText(err); return end
     else
-      R.Save(b.draft)
+      local saved, err = R.Save(b.draft)
+      if not saved then b.status:SetText(err); return end
     end
     Back()
   end
@@ -511,7 +534,10 @@ local function CreateBuilder()
   b.close = H.UI.Button(b, "x", -10, 24, Back, -9)
   H.Label(b, "GameFontNormal", "TOPLEFT", 16, -49, "Zone")
   b.previousZone = H.UI.Button(b, "<", -649, 30, function() ChooseZone(b, -1) end, -43)
-  b.zoneLabel = Line(b, 105, -49, 400)
+  b.zoneLabel = Line(b, 105, -49, 282)
+  b.blocks = H.UI.Button(b, "Zone blocks", -247, 110, function()
+    if b.zone then R.EditBlocks(b.zone.id, nil, false, function() b.draft = nil end) end
+  end, -43)
   b.nextZone = H.UI.Button(b, ">", -210, 30, function() ChooseZone(b, 1) end, -43)
   b.minimum = H.Label(b, "GameFontNormal", "TOPLEFT", 561, -49, "Minimum visits")
   b.visits = H.UI.Input(b, 681, -43, 51)
@@ -553,6 +579,19 @@ local function CreateBuilder()
     b.status:SetText("The location count is before adaptive routing. Preview to see the new plan.")
   end, -543)
   b.cancel = H.UI.Button(b, "Cancel", -650, 82, Back, -582)
+  b.base = H.UI.Button(b, "Base route: off", -483, 156, function()
+    b.source = not b.source and baseSource or nil
+    for _, zone in ipairs(b.zones) do zone.total = nil end
+    if b.source then
+      b.profession, b.weighted = "both", false
+      b.adaptive:SetText("Adaptive: off")
+      b.loading = true
+      b.visits:SetText("1")
+      SetRule(b)
+      b.planning:Set("Exact", 0)
+    end
+    ChooseZone(b, 0)
+  end, -582)
   b.preview = H.UI.Button(b, "Preview", -116, 90, function() Build(b, true) end, -582)
   b.save = H.UI.Button(b, "Save route", -16, 94, function() Build(b, false) end, -582, "primary")
   return b
@@ -625,12 +664,12 @@ end
 function R.CreateWindow(route, style)
   if not R.builder then
     local b = CreateBuilder()
-    b.scanControls = {b.previousZone, b.nextZone, b.sessions, b.save, b.preview, b.name, b.mode,
+    b.scanControls = {b.previousZone, b.nextZone, b.sessions, b.save, b.preview, b.name, b.mode, b.base,
       b.professionButton, b.herbs, b.rules, b.minimum, b.visits, b.explanation, b.adaptive, b.planning}
     R.builder = b
   end
   local b = R.builder
-  b.editing, b.style, b.ready = route, style, nil
+  b.editing, b.source, b.style, b.ready = route, route, style, nil
   b.profession, b.defaultName = R.Profession(route), nil
   b.title:SetText(route and "Edit route filters" or "Create a farming route")
   b.save:SetText(route and "Save filters" or "Save route")

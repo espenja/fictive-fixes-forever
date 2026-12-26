@@ -54,6 +54,15 @@ do
   local s = R.db.performance[b.id][1]
   assert(s.runs==1 and s.seconds==104 and s.nodes==1 and s.value==30000 and s.dry==10)
   assert(s.laps==1 and s.lapSeconds==4 and not R.ActiveRun())
+  a.base,a.profession,a.spawns=true,'both',a.points
+  assert(R.StartRunTracking(a))
+  R.QueueBaseSite(a,{map=17,x=0.6,y=0.6},'herbs','new')
+  drainWork(a,'baseSites')
+  assert(R.ActiveRun().route==a and #a.spawns==4)
+  R.EndRunTracking(a)
+  drainWork(a,'baseSites')
+  assert(#a.spawns==5 and a.revision==2,'Apply discoveries after the run finishes')
+  R.SetQuickChoice(17,'all')
   b.revision = 2
   assert(R.StartRunTracking(b))
   R.TrackPosition(0.2,0.2,17,2)

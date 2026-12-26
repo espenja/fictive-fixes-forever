@@ -59,6 +59,7 @@ function R.Touch(route)
   R.EndRunTracking(route)
   route.updated, route.tag = time(), nil
   route.revision = (route.revision or 1) + 1
+  R.ResumeBase(route)
   if not route.parentID then
     for _, child in ipairs(R.items) do
       if child.parentID == route.id then child.pendingUpdate = true end
@@ -160,7 +161,7 @@ function R.RecordDiscovery(summary, e, p, kind, status, newItem)
   local affected = false
   for _, route in ipairs(R.items) do
     if Relevant(route, p.map, kind) and (not route.herbs or route.rule or route.herbs[e.id])
-        and not R.IsExcluded(route, p) then
+        and not R.IsExcluded(route, p) and not (status and R.QueueBaseSite(route, p, kind, status)) then
       affected, summary.affected[route] = true, true
       route.pendingUpdate = true
     end

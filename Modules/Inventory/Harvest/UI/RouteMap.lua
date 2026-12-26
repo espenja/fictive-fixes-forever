@@ -48,7 +48,7 @@ local function Navigation(frame, parent)
   frame.controls:SetPoint("TOPRIGHT", -18, -440)
   frame.percent = H.Label(frame.controls, "GameFontHighlightSmall", "TOPLEFT", 46, -6)
   local function Zoom(level, x, y)
-    if frame.mapID and not frame.dragPoint and SetZoom(frame, level, x, y) then parent.redraw() end
+    if frame.mapID and not frame.dragPoint and not frame.painting and SetZoom(frame, level, x, y) then parent.redraw() end
   end
   H.UI.Button(frame.controls, "-", -146, 30, function() Zoom(frame.level - 1, WIDTH / 2, HEIGHT / 2) end, 0)
   H.UI.Button(frame.controls, "+", -62, 30, function() Zoom(frame.level + 1, WIDTH / 2, HEIGHT / 2) end, 0)
@@ -61,7 +61,7 @@ local function Navigation(frame, parent)
     Pan(frame, frame.dragX - x, frame.dragY - y)
   end
   local function Start()
-    if frame.level == 1 or frame.dragPoint then return end
+    if frame.level == 1 or frame.dragPoint or frame.painting then return end
     local x, y = Cursor(view)
     frame.dragX, frame.dragY = frame.panX + x, frame.panY + y
     view:SetScript("OnUpdate", Drag)

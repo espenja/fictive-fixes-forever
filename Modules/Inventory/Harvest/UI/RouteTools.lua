@@ -41,7 +41,13 @@ local function ShowProposal(delta)
   frame.name:SetText(("%d / %d   ·   %s   ·   %s"):format(frame.index, #list, R.ProfessionName(item.route.profession), item.route.name))
   frame.before:SetText("Saved:  " .. Describe(item.route))
   frame.after:SetText(item.draft and "Proposed:  " .. Describe(item.draft) or "Skipped: " .. item.error)
-  frame.preview:SetShown(item.draft ~= nil)
+  frame.preview:SetText(item.zoneMask and not item.draft and "Edit zone blocks" or "Preview")
+  frame.preview:SetShown(item.draft ~= nil or item.zoneMask ~= nil)
+  if item.zoneMask then
+    frame.apply:SetShown(item.draft ~= nil)
+    frame.note:SetText(item.draft and "Blocked routes stay hidden until you apply a clear detour."
+      or "No safe detour exists yet. Edit zone blocks, then recalculate.")
+  end
   frame.next:SetShown(#list > 1)
   frame.previous:SetShown(#list > 1)
 end
@@ -59,9 +65,23 @@ function R.ShowReview(list)
     frame.previous = UI.Button(frame, "Previous", -508, 98, function() ShowProposal(-1) end, -193)
     frame.next = UI.Button(frame, "Next", -410, 88, function() ShowProposal(1) end, -193)
     frame.preview = UI.Button(frame, "Preview", -274, 115, function()
-      R.Preview(frame.proposals[frame.index].draft, false, nil, true)
+      local item = frame.proposals[frame.index]
+      if item.zoneMask and not item.draft then
+        frame:Hide()
+        R.EditBlocks(item.route.map, nil, false, function() end)
+      elseif item.draft then
+        R.Preview(item.draft, false, nil, true)
+      end
     end, -193)
     frame.apply = UI.Button(frame, "Apply all proposed updates", -16, 244, function()
+      local entry = frame.proposals[frame.index]
+      if entry.zoneMask then
+        local ok, err = R.ApplyDetour(entry)
+        if not ok then frame.note:SetText(err); return end
+        table.remove(frame.proposals, frame.index)
+        if #frame.proposals == 0 then frame:Hide() else ShowProposal(0) end
+        return
+      end
       local n, skipped = R.ApplyProposals(frame.proposals)
       frame:Hide()
       addonTable.Addon:Print(("Routes updated: %d. Skipped: %d."):format(n, skipped))
@@ -70,9 +90,12 @@ function R.ShowReview(list)
   end
   local valid = 0
   for _, entry in ipairs(list) do if entry.draft then valid = valid + 1 end end
+  if review:IsShown() then review:Hide() end
+  review.title:SetText(list[1].zoneMask and "Review routes crossing zone blocks" or "Review updates")
+  review.apply:SetText(list[1].zoneMask and "Recalculate this route" or "Apply all proposed updates")
   review.proposals, review.index = list, 1
   review.apply:SetShown(valid > 0)
-  review.note:SetText(("%d ready. Rebuilding replaces manual points. Skipped routes stay unchanged."):format(valid))
+  review.note:SetText(("%d ready. Manual waypoints stay in place during updates. Skipped routes stay unchanged."):format(valid))
   ShowProposal(0)
   review:Show()
   return review
@@ -179,6 +202,7 @@ local function CreateTools()
   w.note:SetHeight(32)
   UI.Section(w, -263, 148)
   w.link = Button(w, "Create linked copy", -418, -276, function(route)
+    if route.needsDetour then R.ShowReview({R.BlockReview(route)}); return end
     local child = R.LinkedCopy(route)
     R.ShowTools(child)
   end)

@@ -178,6 +178,58 @@ assert(not pending)
 m.ScheduleTimer, m.CancelTimer = schedule, cancel
 
 do
+  local function site(x,kind,map) return {map=map or 17,x=x,y=0.5,profession=kind or 'herbs'} end
+  local stored={site(0.9,'mining'),site(0.5)}
+  m.sessions, R.db = {first,second}, {serial=10,sourceSerial=2}
+  R.items={
+    {map=17,enabled=false,spawns={site(0.10001,'mining'),site(0.5)},points={site(0.55)}},
+    {map=17,recorded=true,trailSites={site(0.6)},points={site(0.65)}},
+    {map=17,archive={spawns={count=2,data=assert(H.Storage.Pack('spawns',stored))}}},
+    {map=17,trashed=true,spawns={site(0.45)}},
+    {map=18,spawns={site(0.2,'herbs',18),site(0.4,'herbs',18)}}}
+  R.CreateWindow()
+  if b.zone.id~=17 then b.nextZone.scripts.OnClick() end
+  b.sessions.rows[1].scripts.OnClick()
+  b.herbs.rows[1].scripts.OnClick()
+  b.base.scripts.OnClick()
+  assert(b.summary.text:find('Locations: 7/7') and b.summary.text:find('Matching sessions: 2/2'))
+  b.preview.scripts.OnClick()
+  local base=assert(b.draft)
+  assert(base.base and base.allSources and #base.spawns==7 and #base.points==7)
+  local known=R.SpawnLookup(17,base.spawns)
+  assert(known(site(0.1),'mining') and known(site(0.1),'herbs') and known(site(0.9),'mining'))
+  assert(known(site(0.6)) and not known(site(0.55)) and not known(site(0.65)) and not known(site(0.45)))
+  R.ClosePreview()
+  b.nextZone.scripts.OnClick()
+  assert(b.zone.id==18 and b.summary.text:find('Locations: 2/2'))
+  b.preview.scripts.OnClick()
+  assert(b.draft.base and #b.draft.spawns==2 and b.draft.map==18)
+  R.ClosePreview(); R.CloseBuilder()
+  R.Save(base)
+  local copy=R.Duplicate(base)
+  R.CreateWindow(copy,{box=b.name})
+  b.professionButton.scripts.OnClick(); b.professionButton.scripts.OnClick()
+  b.preview.scripts.OnClick()
+  assert(b.draft.profession=='mining' and #b.draft.spawns==2 and #base.spawns==7)
+  R.ClosePreview(); R.CloseBuilder()
+  local filtered=assert(R.Generate(17,nil,{[dream]=true},1,false,'Exact',0,false,copy))
+  assert(#filtered.spawns==2 and #base.spawns==7)
+  assert(R.CountStops(17,nil,nil,2,base)==1, 'Copies must not add visits')
+  assert(R.CountStops(17,selected,nil,1,base)==3, 'An explicit session must not include unrelated sites')
+  local anchor={map=17,x=0.2,y=0.3}
+  table.insert(base.points,2,anchor)
+  base.manualPoints=true
+  table.insert(R.items[1].spawns,site(0.25))
+  local updated=assert(R.UpdateDraft(base))
+  assert(#updated.spawns==8 and #base.spawns==7)
+  local kept=false
+  for _,p in ipairs(updated.points) do if p.x==anchor.x and p.y==anchor.y then kept=true end end
+  assert(kept and updated.manualPoints,'Keep saved manual bends in Review update')
+  assert(R.MeasureCoverage(updated.spawns,updated.points,3000,2000,0)==#updated.spawns,
+    'Cover all new stops without losing the manual bends')
+end
+
+do
   local S, unpackPage = H.Storage, H.Storage.Unpack
   local delayed = pickup(ice,0.5,1)
   delayed.gathered = nil

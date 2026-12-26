@@ -283,6 +283,102 @@ Minimap:Show()
 IsAltKeyDown, GetPlayerFacing = oldAlt, oldFacing
 H.settings().mapPriorityReminderColor = nil
 
+-- Drawing works even when all normal map layers and reminders are off.
+move(0.1,0.5,0.4,17)
+setView(false,false,100)
+quick.drawingTools.scripts.OnClick()
+local tools=R.miniBlocks
+assert(tools.shown and not tools.canvas.mouseEnabled and timers[0.1])
+ tools.canvas:SetSize(200,200)
+local function cursor(dx,dy)
+  local cx,cy=Minimap:GetCenter()
+  mouseX,mouseY=(cx+dx)*2,(cy-dy)*2
+end
+local function stroke(dx,dy,ex,ey)
+  cursor(dx,dy)
+  tools.canvas.scripts.OnMouseDown(nil,'LeftButton')
+  cursor(ex or dx,ey or dy)
+  tools.canvas.scripts.OnMouseUp(nil,'LeftButton')
+end
+local function cell(dx,dy)
+  return R.gridWidth*math.floor((0.4+dy/2000)*R.gridHeight)+math.floor((0.5+dx/3000)*R.gridWidth)+1
+end
+tools.brush.scripts.OnClick()
+assert(tools.tool=='brush' and tools.canvas.scripts.OnEnter)
+cursor(0,0)
+tools.canvas.scripts.OnEnter(tools.canvas)
+assert(tools.scripts.OnUpdate,'Hover should schedule the brush preview')
+tools.scripts.OnUpdate(tools)
+assert(tools.previewUsed>0 and tools.previewLines[1].shown,'Show the selected brush size beneath the cursor')
+local preview=tools.previewLines[1]
+tools.eraser.scripts.OnClick()
+tools.canvas.scripts.OnEnter(tools.canvas)
+tools.scripts.OnUpdate(tools)
+assert(tools.previewUsed>0 and preview.red==1 and preview.green==0.3,'Preview the eraser size too')
+tools.canvas.scripts.OnLeave(tools.canvas)
+assert(tools.previewUsed==0 and not preview.shown)
+tools.brush.scripts.OnClick()
+tools.more.scripts.OnClick()
+tools.canvas.scripts.OnEnter(tools.canvas)
+tools.scripts.OnUpdate(tools)
+assert(tools.previewUsed>0,'Preview follows brush-size changes')
+tools.canvas.scripts.OnLeave(tools.canvas)
+function tools.StartMoving(self) self.moving=true end
+function tools.StopMovingOrSizing(self) self.moving=nil end
+function tools.GetPoint() return 'TOP',Minimap,'BOTTOM',12,34 end
+tools.handle.scripts.OnDragStart()
+assert(tools.moving)
+tools.handle.scripts.OnDragStop()
+assert(not tools.moving and H.settings().miniBlocksPosition[2]=='BOTTOM'
+  and H.settings().miniBlocksPosition[3]==12 and H.settings().miniBlocksPosition[4]==34,
+  'Drag the quick-edit frame and save its minimap-relative position')
+tools.less.scripts.OnClick()
+stroke(2,0)
+assert(R.ZoneBlocks(17)[cell(2,0)] and not R.ZoneBlocks(17)[cell(10,0)],
+  'Separate sites eight yards apart on this minimap')
+stroke(10,0)
+tools.eraser.scripts.OnClick(); stroke(2,0)
+assert(not R.ZoneBlocks(17)[cell(2,0)] and R.ZoneBlocks(17)[cell(10,0)])
+stroke(10,0)
+local auto={id=701,revision=1,map=17,name='Automatic',profession='both',mode='Exact',radius=0,
+  points={{map=17,x=0.35,y=0.4},{map=17,x=0.65,y=0.4}},color={1,1,1},opacity=1,thickness=2}
+auto.spawns=auto.points
+table.insert(R.items,auto)
+tools.brush.scripts.OnClick()
+assert(tools.canvas.mouseEnabled)
+stroke(90,90)
+assert(not R.ZoneBlocks(17),'Ignore the corners of a round minimap')
+stroke(-70,0,70,0)
+local cells=R.ZoneBlocks(17)
+assert(cells[cell(-70,0)] and cells[cell(0,0)] and cells[cell(70,0)] and tools.used>0)
+assert(#auto.points>2 and not auto.needsDetour and auto.revision==2 and not R.BlockReview(auto))
+tools.eraser.scripts.OnClick()
+stroke(-70,0,70,0)
+assert(not R.ZoneBlocks(17) and tools.used==0 and #auto.points==2 and auto.revision==3)
+table.remove(R.items)
+setView(true,true,200)
+tools.brush.scripts.OnClick()
+tools.more.scripts.OnClick()
+stroke(90,90)
+local rotated=cell(180,-180)
+assert(R.ZoneBlocks(17)[rotated] and R.ZoneBlocks(17)[rotated+1] and not R.ZoneBlocks(17)[cell(180,180)])
+tools.eraser.scripts.OnClick(); stroke(90,90)
+assert(not R.ZoneBlocks(17))
+tools.less.scripts.OnClick()
+tools.brush.scripts.OnClick()
+cursor(0,0); tools.canvas.scripts.OnMouseDown(nil,'LeftButton')
+move(0.1,0.5,0.4,18)
+tools.canvas.scripts.OnMouseUp(nil,'LeftButton')
+assert(not R.ZoneBlocks(17) and not R.ZoneBlocks(18),'Never join strokes across zones')
+setCombat(true); move(0.1,0.5,0.4,17)
+assert(not tools.shown and not tools.canvas.mouseEnabled and not timers[0.1])
+setCombat(false); R.RefreshMaps(nil,'PLAYER_REGEN_ENABLED')
+assert(tools.shown and not tools.canvas.mouseEnabled)
+tools.brush.scripts.OnClick(); tools.brush.scripts.OnClick()
+assert(not tools.canvas.mouseEnabled)
+quick.drawingTools.scripts.OnClick()
+assert(not tools.shown and not timers[0.1] and not H.settings().drawingTools)
+
 H.settings().mapReminderColor = nil
 Minimap.GetEffectiveScale = nil
 frame.GetMapID, GetCursorPosition, IsShiftKeyDown = oldMap, oldCursor, oldShift

@@ -129,6 +129,7 @@ function Module:OnDisable()
   H.Routes.CloseQuickRoutes()
   H.Routes.CloseTools()
   H.Routes.Close()
+  for _, route in ipairs(H.Routes.items) do addonTable.Work:Cancel(route, "baseSites") end
   H.Insights.Close()
   H.CloseRecap()
   if self.playback then self.playback:Hide() end

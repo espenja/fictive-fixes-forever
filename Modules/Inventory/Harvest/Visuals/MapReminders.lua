@@ -88,7 +88,7 @@ function Q.Sample(x, y, map)
   return removed and not here
 end
 
-local function ToggleAtCursor(minimap, high)
+function H.MinimapCursor(minimap)
   local x, y, map = H.PlayerPosition()
   if not x then return end
   local w, h = H.MapYards(map)
@@ -104,6 +104,12 @@ local function ToggleAtCursor(minimap, high)
   local c, s = math.cos(facing), math.sin(facing)
   local mx, my = x + (u * c + v * s) * radius / w, y + (v * c - u * s) * radius / h
   if mx < 0 or mx > 1 or my < 0 or my > 1 then return end
+  return mx, my, map, x, y, w, h
+end
+
+local function ToggleAtCursor(minimap, high)
+  local mx, my, map, x, y, w, h = H.MinimapCursor(minimap)
+  if not mx then return end
   local marks = Marks()
   if not marks then marks = {}; addonTable.Addon.db.char.harvestReturnReminders = marks end
   local nearest, best = nil, RADIUS * RADIUS

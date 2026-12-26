@@ -79,6 +79,9 @@ function R.Generate(map, selected, herbs, minVisits, recorded, mode, radius, ada
       for i = 2, #points do
         if not points[i].gap then
           local trail = Draft(map, points, true)
+          local path, problem = R.ClearPath(trail, points)
+          if not path then return nil, problem end
+          trail.points = path
           trail.trailSites = R.TrailSites(log, map)
           trail.sources = SourceIDs(selected)
           return trail
@@ -95,8 +98,20 @@ function R.Generate(map, selected, herbs, minVisits, recorded, mode, radius, ada
   if not points then return nil, "Need two distinct resource locations. Try more sessions or fewer filters." end
   local route = Draft(map, points, false, herbs, minVisits, profession)
   route.adaptive, route.rule = adaptive, rule
+  route.blocked = context and context.blocked
+  route.base = context and context.base
   route.sources = SourceIDs(selected)
   route.allSources = not selected
+  local preserve = context and R.ManualPoints and R.ManualPoints(context)
+  if preserve and R.PreserveManualPath then
+    if not mode then mode, radius = R.DefaultPlan(map) end
+    radius = radius or H.settings().detectionYards or 0
+    local path, problem = R.PreserveManualPath(context, points, mode, radius, H.Storage.Rows(context, "points"))
+    if not path then return nil, problem end
+    route.mode, route.radius, route.spawns = mode, radius, points
+    route.points, route.closed, route.manualPoints = path, #path > 2, true
+    return route
+  end
   return R.Plan(route, points, mode, radius)
 end
 
@@ -117,6 +132,10 @@ local function Insert(route)
 end
 
 function R.Save(draft)
+  local points, problem = R.ClearPath(draft, draft.points)
+  if not points then return nil, problem end
+  draft.points = points
+  if not draft.recorded then draft.closed = #points > 2 end
   Insert(draft)
   R.Changed()
   return draft
@@ -139,6 +158,9 @@ function R.Duplicate(route, linked)
   copy.mode, copy.radius, copy.adaptive = route.mode, route.radius, route.adaptive
   copy.legacy, copy.opacity, copy.thickness = route.legacy, route.opacity, route.thickness
   copy.exclusions = CopyExclusions(route.exclusions)
+  copy.blocked = CopySet(route.blocked)
+  copy.base = route.base
+  copy.manualPoints = R.ManualPoints(route)
   if not linked then copy.familyExclusions = CopyExclusions(master.familyExclusions) end
   if route.rule then
     copy.rule = {}
@@ -153,6 +175,8 @@ end
 
 -- Replace only the plan. Keep the route identity, map visibility and style of the edited copy.
 function R.ApplyFilters(route, draft, style, reason, deferRefresh)
+  local points, problem = R.ClearPath(draft, draft.points)
+  if not points then return nil, problem end
   local ok, err = R.Remember(route, reason or "Edit filters")
   if not ok then return nil, err end
   if style then
@@ -163,7 +187,10 @@ function R.ApplyFilters(route, draft, style, reason, deferRefresh)
   route.name, route.herbs, route.minVisits = draft.name, draft.herbs, draft.minVisits
   route.sources, route.allSources = draft.sources, draft.allSources
   route.adaptive, route.mode, route.radius = draft.adaptive, draft.mode, draft.radius
-  route.points, route.spawns, route.closed = draft.points, draft.spawns, draft.closed
+  route.points, route.spawns, route.closed = points, draft.spawns, #points > 2
+  route.blocked, route.needsDetour = draft.blocked, nil
+  route.base = draft.base
+  route.manualPoints = R.ManualPoints(draft)
   route.recorded, route.legacy, route.pendingUpdate = false, nil, nil
   R.Touch(route)
   if not deferRefresh then H.Storage.Optimize(); R.Changed() end
@@ -173,7 +200,7 @@ end
 function R.UpdateDraft(route)
   if route.recorded then return nil, "Recorded trails cannot be recalculated." end
   local draft, err
-  if route.parentID or route.rule then
+  if route.parentID or route.rule or route.base then
     draft, err = R.Propose(route, not route.parentID)
   else
     -- Keep untagged locations from older plans whose sessions predate saved discoveries.
@@ -182,10 +209,21 @@ function R.UpdateDraft(route)
     if not points then return nil, "No matching recorded resources in this zone." end
     draft = Draft(route.map, points, false, route.herbs, route.minVisits, R.Profession(route))
     draft.adaptive, draft.allSources = route.adaptive, true
-    draft, err = R.Plan(draft, points, route.mode, route.radius)
+    draft.blocked = route.blocked
+    if R.ManualPoints(route) and R.PreserveManualPath then
+      local path
+      path, err = R.PreserveManualPath(route, points, route.mode, route.radius, H.Storage.Rows(route, "points"))
+      if path then
+        draft.mode, draft.radius, draft.spawns = route.mode, route.radius, points
+        draft.points, draft.closed, draft.manualPoints = path, #path > 2, true
+      else return nil, err end
+    else
+      draft, err = R.Plan(draft, points, route.mode, route.radius)
+    end
   end
   if not draft then return nil, err end
   draft.name = route.name
+  if R.ManualPoints(route) then draft.manualPoints = true end
   return draft
 end
 
@@ -197,8 +235,13 @@ function R.Trash(route)
 end
 
 function R.Restore(route)
-  route.trashed = nil
+  local points, problem = R.ClearPath(route, route.points)
+  if not points then return nil, problem end
+  route.points, route.closed = points, not route.recorded and #points > 2
+  route.trashed, route.needsDetour = nil, nil
+  R.ResumeBase(route)
   R.Changed()
+  return true
 end
 
 function R.Delete(route)
@@ -233,7 +276,7 @@ end
 
 function R.LoopDrafts(log, loops, legacy, mode)
   local profession = legacy and "herbs" or R.Profession(nil, mode)
-  local drafts = {}
+  local drafts, errors = {}, {}
   for map, indexes in pairs(loops) do
     local points = {}
     for i, index in ipairs(indexes) do
@@ -244,14 +287,20 @@ function R.LoopDrafts(log, loops, legacy, mode)
     route.name = H.FarmName(log)
     route.sources = SourceIDs({[log] = true})
     route.visibility = "always"
-    drafts[map] = R.Plan(route, points, legacy and "Exact" or nil)
+    drafts[map], errors[map] = R.Plan(route, points, legacy and "Exact" or nil)
   end
-  return drafts
+  return drafts, errors
 end
 
 function R.SaveLoops(drafts)
+  for _, route in pairs(drafts) do
+    local points, err = R.ClearPath(route, route.points)
+    if not points then return nil, err end
+    route.points, route.closed = points, #points > 2
+  end
   for _, route in pairs(drafts) do Insert(route) end
   R.Changed()
+  return true
 end
 
 function R.Load()
@@ -260,6 +309,7 @@ function R.Load()
     char.herbRoutes = {serial = 0, items = {}, world = true, mini = true}
   end
   R.db, R.items = char.herbRoutes, char.herbRoutes.items
+  R.UpgradeBlockGrid(R.db)
   R.ResetDiscoveryIndex()
   -- Older plans kept only the last set of waypoints. They are the only surviving baseline.
   for _, route in ipairs(R.items) do
@@ -267,6 +317,7 @@ function R.Load()
       route.spawns = CopyPoints(route.points)
       route.mode, route.radius, route.legacy = "Exact", 0, true
     end
+    R.ResumeBase(route)
   end
   -- Migrate each previously saved plan once, before recording retention runs.
   for _, log in ipairs(M.sessions) do

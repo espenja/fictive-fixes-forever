@@ -59,7 +59,7 @@ local function DrawQuick(w, message)
   local items = w.items
   wipe(items)
   for _, route in ipairs(R.items) do
-    if route.map == map and not route.trashed then items[#items + 1] = route end
+    if route.map == map and not route.trashed and not route.needsDetour then items[#items + 1] = route end
   end
   local offset = Page(w, #items)
   for i, row in ipairs(w.rows) do

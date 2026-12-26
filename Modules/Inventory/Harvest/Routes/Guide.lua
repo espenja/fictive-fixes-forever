@@ -35,7 +35,8 @@ end
 
 function H.CreateGuideButtons(w)
   w.analysis.useLoop = H.UI.Button(w, "Save to Routes", -495, 145, function()
-    R.SaveLoops(w.analysis.drafts)
+    local ok, err = R.SaveLoops(w.analysis.drafts)
+    if not ok then w.analysis.second:SetText(err); return end
     R.Open()
   end, -474, "primary")
   w.pace = H.UI.Button(w, "Pace only", -206, 73, function()

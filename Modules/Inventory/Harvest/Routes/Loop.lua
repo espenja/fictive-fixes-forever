@@ -213,6 +213,30 @@ local function Mark(kinds, stop, profession)
   kinds[stop] = previous and previous ~= profession and "both" or profession
 end
 
+-- A saved site proves a location and profession, not another visit or a specific yield.
+local function AddRouteSites(map, context, profession, zone, points, kinds, contributions, check)
+  for _, route in ipairs(R.items) do
+    if check then check() end
+    if route.map == map and not route.trashed then
+      local sites = H.Storage.Rows(route, route.recorded and "trailSites" or "spawns", check)
+      if sites then
+        for _, p in ipairs(sites) do
+          if check then check() end
+          local kind = p.profession or route.profession or "herbs"
+          if (profession == "both" or kind == "both" or profession == kind) and not R.IsExcluded(context, p) then
+            local index = #points + 1
+            points[index] = p
+            local added, stop = AddStop(zone, points, index)
+            if not added then points[index] = nil end
+            if kinds then Mark(kinds, stop, profession == "both" and kind or profession) end
+            if contributions and added then contributions[stop] = {} end
+          end
+        end
+      end
+    end
+  end
+end
+
 -- Count one visit even when several casts and stacks match the filter.
 local function Collect(map, selected, herbs, minVisits, existing, adaptive, context, logSet, profession, cache, check)
   local zone = NewZone(map)
@@ -255,13 +279,19 @@ local function Collect(map, selected, herbs, minVisits, existing, adaptive, cont
       if check then check() end
       if not herbs or herbs[cache[i]] then Include(cache[i+1], cache[i+2], cache[i+3]) end
     end
+  else
+    local _, err = R.EachHerb(map, selected, function(e, p, log, visit)
+      if (not herbs or herbs[e.id]) and not R.IsExcluded(context, p) then Include(p, log, visit, e) end
+    end, profession, check)
+    if err then return nil, err end
+  end
+  if context and context.base and not selected and not herbs then
+    AddRouteSites(map, context, profession, zone, points, kinds, contributions, check)
+  end
+  if cache then
     cache.visits, cache.contributions = visits, contributions
     return zone
   end
-  local _, err = R.EachHerb(map, selected, function(e, p, log, visit)
-    if (not herbs or herbs[e.id]) and not R.IsExcluded(context, p) then Include(p, log, visit, e) end
-  end, profession, check)
-  if err then return nil, err end
   local stops = zone.stops
   local n = 0
   for _, index in ipairs(stops) do

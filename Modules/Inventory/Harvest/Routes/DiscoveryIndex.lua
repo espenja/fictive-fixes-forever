@@ -172,8 +172,15 @@ function R.SiteZone(map, start)
 end
 
 function R.IndexImportedSites(rows)
-  if not zones then return end
-  for _, e in ipairs(rows) do Include(e.location, e.id, e.profession) end
+  for _, e in ipairs(rows) do
+    local p = e.location
+    if zones then Include(p, e.id, e.profession) end
+    if e.node then
+      for _, route in ipairs(R.items) do
+        if route.base and route.map == p.map and not route.trashed then R.QueueBaseSite(route, p, e.profession) end
+      end
+    end
+  end
 end
 
 function R.IndexGather(log, e, p, kind, summary)
@@ -198,7 +205,7 @@ function R.ClearSiteIndex()
   if pending then
     for i = first, #pending do
       local entry = pending[i]
-      if entry.summary then R.RecordDiscovery(entry.summary, entry.event, entry.point, entry.kind, nil, true) end
+      if entry.summary then R.RecordDiscovery(entry.summary, entry.event, entry.point, entry.kind, "queued", true) end
     end
   end
   Work:Cancel(R, "discovery")

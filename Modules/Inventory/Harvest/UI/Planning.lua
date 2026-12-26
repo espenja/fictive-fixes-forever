@@ -33,12 +33,52 @@ local function Calculate(spawns, mode, radius)
   return R.OptimizeCoverage(spawns, width, height, mode == "Exact" and 0 or radius * fraction[mode])
 end
 
+-- Keep saved/manual bends and insert only stops the edited path no longer covers.
+function R.PreserveManualPath(route, spawns, mode, radius, source)
+  if not spawns or #spawns == 0 then return nil, "No known locations to cover." end
+  if not mode then mode, radius = R.DefaultPlan(route.map) end
+  radius = radius or H.settings().detectionYards or 0
+  local width, height = H.MapYards(route.map)
+  if not width then return nil, "Map scale unavailable. Manual points were kept." end
+  local points = {}
+  source = source or H.Storage.Rows(route, "points") or route.points
+  for i, p in ipairs(source) do
+    points[i] = {map = p.map, x = p.x, y = p.y, gap = p.gap}
+  end
+  if #points < 2 then return nil, "Keep at least two manual points before recalculating." end
+  local reach = mode == "Exact" and 0 or radius * fraction[mode]
+  local function Distance(p, q)
+    local dx, dy = (p.x - q.x) * width, (p.y - q.y) * height
+    return math.sqrt(dx * dx + dy * dy)
+  end
+  local flags, maxInsertions = {}, #spawns * 2
+  for _ = 1, maxInsertions do
+    local count = R.MeasureCoverage(spawns, points, width, height, reach, flags)
+    if count == #spawns then return R.ClearPath(route, points) end
+    local site
+    for i, covered in ipairs(flags) do if not covered then site = spawns[i]; break end end
+    if not site then break end
+
+    local closed = route.closed and #points > 2
+    local legs = closed and #points or #points - 1
+    local best, added = 1, math.huge
+    for i = 1, legs do
+      local a, b = points[i], points[i % #points + 1]
+      local extra = Distance(a, site) + Distance(site, b) - Distance(a, b)
+      if extra < added then best, added = i, extra end
+    end
+    table.insert(points, best + 1, {map = route.map, x = site.x, y = site.y})
+  end
+  return nil, "Cannot preserve these manual points and cover every known location. Adjust the points or filters."
+end
+
 function R.Plan(route, spawns, mode, radius)
   if not mode then mode, radius = R.DefaultPlan(route.map) end
   radius = radius or DefaultRadius()
   local err = Validate(route.map, mode, radius)
   if err then return nil, err end
-  local points = Calculate(spawns, mode, radius)
+  local points, problem = R.ClearPath(route, Calculate(spawns, mode, radius))
+  if not points then return nil, problem end
   route.mode, route.radius, route.spawns = mode, radius, spawns
   route.points, route.closed = points, #points > 2
   return route
@@ -235,9 +275,18 @@ function R.CreatePlanning(frame, beginEdit)
   p.rebuild = H.UI.Button(p, "Recalculate", -18, 154, function()
     local mode, radius = p.settings:Get()
     if Validate(frame.route.map, mode, radius) then return end
+    local preserve = R.ManualPoints(frame.route) or R.HasManualPreview(frame)
+    local points, problem
+    if preserve then
+      points, problem = R.PreserveManualPath(frame.route, frame.route.spawns, mode, radius, frame.points)
+    else
+      points, problem = R.ClearPath(frame.route, Calculate(frame.route.spawns, mode, radius))
+    end
+    if not points then p.note:SetText(problem); return end
     if not frame.undoStack then beginEdit() end
-    table.insert(frame.undoStack, {points = frame.points, mode = frame.mode, radius = frame.radius})
-    frame.points = Calculate(frame.route.spawns, mode, radius)
+    table.insert(frame.undoStack, {points = frame.points, mode = frame.mode, radius = frame.radius,
+      manualPoints = preserve and true or R.HasManualPreview(frame)})
+    frame.points = points
     frame.mode, frame.radius = mode, radius
     frame.redraw()
   end, -56, "primary")

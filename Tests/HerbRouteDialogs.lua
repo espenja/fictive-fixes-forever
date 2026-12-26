@@ -24,3 +24,10 @@ for i=1,3 do
   assert(tools:GetFrameLevel()==highest,'Dragging an older dialog must raise it without growing the stack')
 end
 tools:Hide(); perf:Hide()
+local blocked = R.ShowReview({{route=row.route, revision=row.route.revision,
+  error="No clear path. Erase part of the blocked area.", zoneMask={}}})
+assert(blocked.preview.shown and blocked.preview.text=="Edit zone blocks" and not blocked.apply.shown,
+  "Keep an action visible when no safe detour can be previewed")
+blocked.preview.scripts.OnClick()
+assert(not blocked:IsShown() and R.BlockEditorOpen(), "Open the zone editor from a blocked-route review")
+R.CloseBlocks()

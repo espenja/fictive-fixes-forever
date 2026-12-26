@@ -99,6 +99,7 @@ function R.EndRunTracking(route)
   if not run or (route and run.route ~= route) then return end
   local finished = run
   run = nil
+  R.ResumeBase(finished.route)
   if finished.seconds <= 0 then return end
   -- Keep totals separate from the route: copies, revisions and exports must not inherit them.
   local db, id, revision = R.db, finished.route.id, finished.revision
@@ -174,6 +175,7 @@ function R.TrackPickup(entry)
 end
 
 function R.StartRunTracking(route)
+  if route.needsDetour then return nil, "Review zone blocks in Routes first." end
   if not M.log or M.paused then return nil, "Start or resume a Harvest session first." end
   if M.log.routeDeleted or H.settings().recordRoute == false then return nil, "Enable route recording for this session first." end
   local x, y, map = H.PlayerPosition()

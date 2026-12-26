@@ -3,8 +3,8 @@ local _, addonTable = ...
 local H = addonTable.Harvest
 local R, S = H.Routes, H.Storage
 local LIMIT, BYTES = 5, 256 * 1024
-local fields = {"name", "profession", "herbs", "minVisits", "sources", "allSources", "rule", "exclusions",
-  "adaptive", "mode", "radius", "closed", "recorded", "legacy", "color", "opacity", "thickness"}
+local fields = {"name", "profession", "herbs", "minVisits", "sources", "allSources", "base", "rule", "exclusions",
+  "adaptive", "mode", "radius", "closed", "recorded", "legacy", "color", "opacity", "thickness", "manualPoints"}
 
 -- The storage worker already compressed most saved geometry. Reuse its immutable
 -- strings without keeping the archive table or loading the points into memory.
@@ -23,6 +23,7 @@ end
 function R.Remember(route, reason)
   local settings = {map = route.map, pointsCount = S.Count(route, "points"), spawnsCount = S.Count(route, "spawns")}
   for _, key in ipairs(fields) do settings[key] = route[key] end
+  settings.manualPoints = R.ManualPoints(route)
   settings.trailSiteCount = S.Count(route, "trailSites")
   local version = {revision = route.revision or 1, at = time(), reason = reason, profession = route.profession,
     settings = S.Pack("catalog", {settings}), points = PackGeometry(route, "points"),
@@ -43,6 +44,7 @@ function R.Remember(route, reason)
   for i = #versions, keep + 1, -1 do versions[i] = nil end
   table.insert(versions, 1, version)
   route.versions = versions
+  route.manualPoints = settings.manualPoints
   return true
 end
 
@@ -78,10 +80,14 @@ end
 function R.RestoreRevision(route, version)
   local draft, err = R.ReadRevision(version)
   if not draft then return nil, err end
+  draft.blocked = route.blocked
+  local points, failure = R.ClearPath(draft, draft.points)
+  if not points then return nil, failure end
   local saved, problem = R.Remember(route, "Restore version " .. version.revision)
   if not saved then return nil, problem end
   for _, key in ipairs(fields) do route[key] = draft[key] end
-  route.points, route.spawns, route.trailSites = draft.points, draft.spawns, draft.trailSites
+  route.points, route.spawns, route.trailSites = points, draft.spawns, draft.trailSites
+  route.closed, route.needsDetour = not route.recorded and #points > 2, nil
   R.Touch(route)
   S.Optimize()
   R.Changed()

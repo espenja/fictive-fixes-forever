@@ -162,6 +162,7 @@ local function Undo(frame)
   local i = change.index
   if change.points or change.settingsOnly then
     frame.points, frame.mode, frame.radius = change.points or frame.points, change.mode, change.radius
+    if change.manualPoints ~= nil then frame.manualPoints = change.manualPoints end
     frame.planning.settings:Set(change.mode, change.radius)
   elseif change.inserted then table.remove(frame.points, i)
   elseif change.removed then
@@ -171,15 +172,33 @@ local function Undo(frame)
   Draw(frame)
 end
 
+local function Manual(frame)
+  if not frame.undoStack then return frame.manualPoints end
+  for i = #frame.undoStack, 1, -1 do
+    local change = frame.undoStack[i]
+    if change.points then return change.manualPoints == true end
+    if change.index then return true end
+  end
+  return frame.manualPoints
+end
+
+function R.HasManualPreview(frame)
+  return Manual(frame)
+end
+
 local function Edit(frame, editing)
   frame.points, frame.undoStack = frame.route.points, nil
+  frame.manualPoints = R.ManualPoints(frame.route)
   frame.mode, frame.radius = frame.route.mode, frame.route.radius
   if editing then
     -- The array is private. Only moved points need copies.
     frame.points, frame.undoStack = {}, {}
     for i, p in ipairs(frame.route.points) do frame.points[i] = p end
   end
-  if not editing then R.ResetPlanning(frame) end
+  if not editing then
+    R.ResetPlanning(frame)
+    R.ResumeBase(frame.route)
+  end
   frame.edit:SetShown(not editing)
   frame.save:SetShown(editing)
   frame.cancel:SetShown(editing)
@@ -193,7 +212,22 @@ local function CreatePreview()
   local frame = H.UI.Dialog(546, 478)
   frame.title = H.Label(frame, "GameFontNormalLarge", "TOPLEFT", 18, -15)
   H.UI.Window(frame)
-  frame.title:SetWidth(444)
+  frame.title:SetWidth(242)
+  local function Blocks(localOnly)
+    local route = frame.route
+    return R.EditBlocks(route.map, route, localOnly, function()
+      if frame.undoStack and #frame.undoStack > 0 then
+        local points, err = R.ClearPath(route, frame.points)
+        if not points then frame.summary:SetText(err); return end
+        frame.points, frame.manualPoints = points, Manual(frame)
+        frame.undoStack = {}
+        Draw(frame)
+      else Edit(frame, frame.undoStack ~= nil) end
+      if frame.onSave then frame.onSave(route) end
+    end)
+  end
+  frame.routeBlocks = H.UI.Button(frame, "Route blocks", -184, 98, function() return Blocks(true) end, -11)
+  frame.zoneBlocks = H.UI.Button(frame, "Zone blocks", -82, 98, function() return Blocks(false) end, -11)
   frame.title:SetJustifyH("LEFT")
   frame.title:SetWordWrap(false)
   frame.summary = H.Label(frame, "GameFontNormal", "TOPLEFT", 18, -399)
@@ -221,12 +255,15 @@ local function CreatePreview()
         return
       end
     end
+    local points, problem = R.ClearPath(route, frame.points)
+    if not points then frame.summary:SetText(problem); return end
     if route.id then
       local ok, err = R.Remember(route, "Edit waypoints")
       if not ok then frame.summary:SetText(err); return end
     end
     if route.spawns then route.mode, route.radius = frame.mode, frame.radius end
-    route.points = frame.points
+    route.manualPoints = Manual(frame)
+    route.points, route.needsDetour = points, nil
     route.closed = not route.recorded and #route.points > 2
     Edit(frame, false)
     if route.id then
@@ -238,7 +275,10 @@ local function CreatePreview()
   end, -440, "primary")
   frame:SetScript("OnHide", function()
     frame:SetScript("OnUpdate", nil)
+    R.CloseBlocks()
+    local route = frame.route
     frame.route, frame.points, frame.undoStack, frame.original, frame.map.dragPoint = nil, nil, nil, nil, nil
+    if route then R.ResumeBase(route) end
     frame.onSave = nil
     frame.planning.settings.radius:ClearFocus()
     H.HideCorridor(frame.map)
@@ -253,6 +293,8 @@ function R.Preview(route, editing, onSave, readOnly)
   preview.title:SetText(route.name)
   preview.route, preview.onSave = route, onSave
   preview.readOnly = readOnly
+  preview.routeBlocks:SetShown(not readOnly)
+  preview.zoneBlocks:SetShown(not readOnly)
   preview.summary:SetTextColor(unpack(H.Theme().accent))
   if editing then R.ResetPlanning(preview) end
   preview:Show()
@@ -264,6 +306,20 @@ function R.Preview(route, editing, onSave, readOnly)
     preview.hint:SetText("Preview only. Close to return without changing the saved route.")
   end
   return preview
+end
+
+function R.EditingPoints(route)
+  return preview and preview.route == route and preview.undoStack ~= nil
+end
+
+function R.UnsavedPoints(route)
+  return R.EditingPoints(route) and (#preview.undoStack > 0 or preview.map.dragPoint or preview.manualPoints)
+end
+
+function R.RefreshRoutePreview(route)
+  if preview and preview.route == route and not preview.readOnly and (not preview.undoStack or #preview.undoStack == 0) then
+    Edit(preview, preview.undoStack ~= nil)
+  end
 end
 
 function R.ClosePreview()

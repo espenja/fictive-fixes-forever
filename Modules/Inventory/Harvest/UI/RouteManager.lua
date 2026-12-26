@@ -190,11 +190,13 @@ local function CreateRow(w, i)
   row.view = H.UI.Button(actions, "View", -157, 64, function() R.Preview(row.route) end, -2)
   row.edit = H.UI.Button(actions, "Edit", -89, 64, function() BeginEdit(w, row.route) end, -2)
   row.duplicate = H.UI.Button(actions, "Duplicate", -4, 81, function()
-    local copy = R.Duplicate(row.route)
+    local copy, err = R.Duplicate(row.route)
+    if not copy then Status(w, err); return end
     Status(w, "Created a copy: " .. copy.name)
   end, -2)
   row.update = H.UI.Button(actions, "Review update", -89, 132, function()
     local route = row.route
+    if route.needsDetour then R.ShowReview({R.BlockReview(route)}); return end
     local draft, err = R.UpdateDraft(route)
     if not draft then Status(w, err); return end
     R.ShowReview({R.ReviewEntry(route, R.Master(route), draft)})
@@ -207,7 +209,8 @@ local function CreateRow(w, i)
   end, -27, "danger")
   row.restore = H.UI.Button(row, "Restore", -164, 90, function()
     local route = row.route
-    R.Restore(route)
+    local ok, err = R.Restore(route)
+    if not ok then Status(w, err); return end
     Status(w, "Restored: " .. route.name)
   end, -14, "primary")
   row.delete = H.UI.Button(row, "Delete permanently", -4, 150, function()
@@ -227,7 +230,7 @@ local function DrawRow(row, route, trashed)
   if not route then return end
   row.color:SetColorTexture(unpack(route.color))
   row.name:SetText(route.name)
-  local prefix = route.pendingUpdate and "Update · " or route.parentID and "Linked · " or ""
+  local prefix = route.needsDetour and "Blocked · " or route.pendingUpdate and "Update · " or route.parentID and "Linked · " or ""
   row.zone:SetText(R.ZoneName(route.map))
   row.profession:SetText(prefix .. R.ProfessionName(route.profession))
   row.points:SetText(tostring(H.Storage.Count(route, "points")))
@@ -242,8 +245,8 @@ local function DrawRow(row, route, trashed)
   row.visibility:SetPoint("TOPRIGHT", -232, manual and -2 or -14)
   row.manual:SetShown(manual)
   row.manual:SetText(Toggle(route.enabled))
-  row.update:SetShown(not route.recorded)
-  row.recorded:SetShown(route.recorded)
+  row.update:SetShown(not route.recorded or route.needsDetour == true)
+  row.recorded:SetShown(route.recorded and not route.needsDetour)
 end
 
 function R.UpdateCount()

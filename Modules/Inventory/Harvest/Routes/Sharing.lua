@@ -248,6 +248,7 @@ function R.ImportRoute(draft, rows, merge)
     if added then R.Changed(); return duplicate, "Added new resource discoveries. Route already saved." end
     return nil, duplicate.trashed and "This route is in Trash. Restore it instead." or "Route already saved. No new sites added."
   end
-  R.Save(draft)
+  local saved, problem = R.Save(draft)
+  if not saved then return nil, problem end
   return draft, added and "Saved inactive. Added new resource discoveries." or "Saved inactive. No new sites added."
 end

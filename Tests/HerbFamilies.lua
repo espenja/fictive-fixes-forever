@@ -52,6 +52,56 @@ assert(not R.SourceSet(child) and #child.points==4 and #master.points==5)
 R.Trash(master); R.Delete(master)
 assert(not child.parentID and #child.points==4 and not child.trashed)
 
+do
+  local savedItems, savedDB, savedSessions, settings = R.items, R.db, m.sessions, H.settings
+  local live = {start=2000,pickups={herb(0.1),herb(0.3)}}
+  R.ResetDiscoveryIndex()
+  R.items, m.sessions = {}, {live}
+  R.db = {items=R.items,serial=0}
+  H.settings = function() return {calm=true} end
+  local base=R.Save(assert(R.Generate(17,nil,nil,1,false,'Exact',0,false,{base=true,profession='both'})))
+  local filtered=R.Duplicate(base)
+  filtered.herbs={[13463]=true}
+  local bend={map=17,x=0.2,y=0.3}
+  table.insert(base.points,2,bend)
+  base.closed=true
+  local function gather(x,map,kind)
+    local row=herb(x)
+    row.location.map=map or 17
+    row.profession=kind
+    live.pickups[#live.pickups+1]=row
+    R.Discover(live,row)
+  end
+  local function finish()
+    drainWork(R,'discovery')
+    drainWork(base,'baseSites')
+  end
+  gather(0.5); gather(0.50001); gather(0.7,18)
+  assert(#base.spawns==2,'Do not plan on the loot event')
+  finish()
+  assert(#base.spawns==3 and #base.points==4 and not base.pendingUpdate and base.revision==2)
+  assert(filtered.pendingUpdate and #filtered.spawns==2 and filtered.revision==1)
+  assert(R.SpawnLookup(17,base.points)(bend) and R.SpawnLookup(17,base.points)(herb(0.5).location))
+  gather(0.5); finish()
+  assert(base.revision==2,'Revisits must not create revisions')
+  R.Preview(base,true)
+  gather(0.6); finish()
+  assert(#base.spawns==3,'Keep point edits stable')
+  R.ClosePreview(); finish()
+  assert(#base.spawns==4)
+  assert(R.MergeKnowledge(17,{{site=1,id=10620,profession='mining',x=0.1,y=0.4}}))
+  finish()
+  assert(#base.spawns==4 and R.SpawnLookup(17,base.spawns)(herb(0.1).location,'mining'))
+  local wall={}
+  for y=0,R.gridHeight-1 do wall[y*R.gridWidth+math.floor(R.gridWidth*0.73)]=true end
+  R.SaveBlocks(17,nil,false,wall)
+  local original=base.points
+  gather(0.9); finish()
+  assert(base.points==original and base.pendingUpdate and #base.spawns==4,'Never cross an impassable zone')
+  R.ResetDiscoveryIndex()
+  R.items, R.db, m.sessions, H.settings = savedItems, savedDB, savedSessions, settings
+end
+
 -- One evening, two professions, one co-located herb and vein. The old route
 -- has no item pins; it must not acquire the mineral sites during a rebuild.
 local mixed = {name='Mixed farm', start=4000, filtered=true, allLoot=true, pickups={herb(0.1),herb(0.3)}}

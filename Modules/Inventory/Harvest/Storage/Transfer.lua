@@ -318,8 +318,8 @@ local function ValidatePlan(draft, check)
 end
 local planFields = "map name points color opacity thickness"
 local draft = Record({map=Map, name=Text, profession=Mode, herbs=set, minVisits=ID, sources=set,
-  allSources=Bool, rule=rule, exclusions=exclusions, adaptive=Bool, mode=modes, radius=Integer,
-  closed=Bool, recorded=Bool, legacy=Bool, color=Array(Unit), opacity=Unit, thickness=Number,
+  allSources=Bool, base=Bool, rule=rule, exclusions=exclusions, adaptive=Bool, mode=modes, radius=Integer,
+  closed=Bool, recorded=Bool, legacy=Bool, manualPoints=Bool, color=Array(Unit), opacity=Unit, thickness=Number,
   points=Array(point), spawns=Array(point), trailSites=Array(point)}, planFields, ValidatePlan)
 local revision = Record({revision=ID, at=Stamp, reason=Text, draft=draft}, "revision at reason draft")
 local route = Record(Extend(draft, {id=ID, parentID=ID, revision=ID, updated=Stamp, world=Bool,
@@ -762,6 +762,11 @@ local function MergeRoutes(state, data, sources, check)
           serial = serial+1
           assert(ID(serial), invalid)
           ids[old], item.id = serial, serial
+          if R.ZoneBlocks(item.map) then
+            local points, err = R.ClearPath(item, item.points)
+            assert(points, err)
+            item.points, item.closed = points, not item.recorded and #points > 2
+          end
           if item.versions then PackVersions(item, check) end
           state.addRoutes[#state.addRoutes+1] = item
           state.addStats[serial] = history

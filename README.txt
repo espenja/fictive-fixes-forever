@@ -364,6 +364,15 @@ circles appears just below the paint controls when you have pending reminders.
 It removes them from every zone. Choose All settings for the full Harvest
 options. Right-click again to close.
 
+Under Quick settings > Maps, turn on Quick drawing tools. Select Brush or
+Eraser below the minimap and left-drag on the minimap. Use - and + to change
+the brush size. Red marks are Zone blocks, shared by all routes in the zone.
+Size 1 marks one cell, 1/384 of the zone width. Hover to preview the selected
+brush or eraser footprint. Drag the Quick edit title to move the panel; its
+position is saved. Release to save a stroke.
+Click the selected tool again to restore normal minimap
+clicks. The tools pause in combat and when your map position is unavailable.
+
 Choose Bag value breakdown or Shift-right-click the crest to inspect carried
 materials by ID. The report follows your profession view. All loot shows both
 professions in the inspector. Left-click the crest to refresh prices.
@@ -466,6 +475,21 @@ Saved routes
   Edit changes the name, color, opacity and thickness. Duplicate makes an
   independent copy with Manual visibility switched off.
 
+  For one map of all known sites, choose Create route, select a zone and
+  turn on Base route. Preview and save the loop. It combines all sessions,
+  saved discoveries and sites from every route outside Trash in that zone.
+  It merges sites within 15 yards and ignores travel points. Unfiltered base
+  routes add new gathering sites automatically, even in Calm mode. Harvest
+  waits for point edits, filter edits and tracked runs to finish. It keeps
+  manual bends and checks new legs against blocked areas. If no path is
+  available, the saved path stays unchanged. Use Review update after fixing
+  the blocks. Filtered, adaptive and linked routes still use manual review.
+  Duplicate the base before filtering it.
+
+  Sites known only from routes count as locations, not extra visits. You can
+  filter them by profession. Selecting specific yields or sessions requires
+  matching discoveries, so sites without that information drop out.
+
   To make a specialized loop from an evening's route, click Duplicate. On
   the copy choose Edit > Edit filters. Select the resources and sessions to use,
   then set minimum visits, adaptive routing, planning mode and detection range.
@@ -473,7 +497,11 @@ Saved routes
   Cancel leaves the route unchanged. The copy starts with Manual visibility
   off. Turn it on when you're ready to follow it.
 
-  Rebuilding replaces manual waypoints or a recorded trail with a gathering loop.
+  Rebuilding a standard route replaces its generated waypoints. Routes with
+  manually edited points keep those bends during Recalculate and Review update.
+  Harvest inserts a waypoint only when needed to cover a known location at the
+  selected detection range. If a clear path cannot cover every location, the
+  update is rejected and the existing route remains unchanged.
   It needs at least two distinct matching spots. Harvest now keeps mapped
   discoveries when you delete a session or lose a trail to retention. Saved
   discoveries retain professions, item IDs, names, locations, quantities and gathering times,
@@ -482,6 +510,19 @@ Saved routes
   New routes remember selected sessions. For older routes, select the evening's
   sessions yourself. Use all clears a selection. Update from history expands
   the session selection to all retained sessions, not just the original evening.
+
+  In Create route, choose a zone and click Zone blocks. You can also open
+  Zone blocks from a route preview or its point editor. Red marks apply to
+  every route in that zone. Route blocks adds pink marks to this route only.
+  Left-drag to paint, right-drag to erase, and use - or + to resize the brush.
+  Scroll to zoom and Shift-drag to pan. Saving zone blocks here or on the
+  minimap automatically reroutes crossing paths without hand-edited points.
+  For hand-edited paths, preview each detour and click Recalculate this route
+  to accept it. Close to decide later in Routes > Review update.
+  Blocked routes stay off both maps until you accept a clear path or erase
+  the obstruction. If no detour is possible, edit the blocks or waypoints.
+  Saving route-only blocks reroutes that path immediately. Recalculate after
+  erasing to rebuild a loop from its original sites. Session recordings stay unchanged.
 
   Choose View > Edit points to change the path. Drag a waypoint to move
   it. Shift-click a line to insert a point, then drag it to make a bend.

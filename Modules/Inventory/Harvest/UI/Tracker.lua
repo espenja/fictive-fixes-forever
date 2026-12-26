@@ -260,6 +260,7 @@ local function CreateQuickSettings(panel)
   Add("world", "World map ring", rings.showWorldHerbRange)
   Add("facing", "Facing line", rings.showHerbFacing)
   Add("lockGuide", rings.lockGuide.name, rings.lockGuide)
+  Add("drawingTools", "Quick drawing tools", rings.drawingTools)
   Add("paint", "Map paint", rings.mapPaint)
   menu.clearPaint = Row(rings.clearMapPaint.name, rings.clearMapPaint.func)
   local reminders = H.MapReminders
