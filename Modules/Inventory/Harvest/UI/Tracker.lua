@@ -372,6 +372,7 @@ function H.ShowStartPrompt(name)
     H.UI.Window(prompt)
     prompt.detail = Label(prompt, "GameFontHighlightSmall", "TOP", 0, -39)
     prompt.start = H.UI.Button(prompt, "Start", -164, 140, function() Module:StartSession() end, -65, "primary")
+    prompt.onEscape = H.DeclineStart
     prompt.cancel = H.UI.Button(prompt, "Not now", -16, 140, H.DeclineStart, -65)
     prompt:SetScript("OnUpdate", function(frame)
       if GetTime() >= frame.expires then H.DismissStart() end

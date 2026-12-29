@@ -83,7 +83,7 @@ end
 
 local function Continue(f)
   -- A drag or a release outside the view can consume OnMouseUp.
-  if not IsMouseButtonDown(f.map.painting) then Stop(f); return end
+  if InCombatLockdown() or not IsMouseButtonDown(f.map.painting) then Stop(f); return end
   Stroke(f)
 end
 
@@ -130,7 +130,7 @@ local function Create(preview)
   f.brushIndex = 6
   local map = f.map
   function f.Start(_, button)
-    if map.painting or IsShiftKeyDown() or button ~= "LeftButton" and button ~= "RightButton" then return end
+    if InCombatLockdown() or map.painting or IsShiftKeyDown() or button ~= "LeftButton" and button ~= "RightButton" then return end
     map.painting = button
     f.x, f.y = nil, nil
     f.ink = button == "LeftButton" or nil
@@ -139,7 +139,7 @@ local function Create(preview)
   end
   function f.Finish(_, button)
     if not map.painting or button and button ~= map.painting then return end
-    Stroke(f)
+    if not InCombatLockdown() then Stroke(f) end
     Stop(f)
   end
   map.stopStroke = f.Finish
@@ -159,6 +159,7 @@ local function Create(preview)
   f.larger = H.UI.Button(f, "+", left + 192, 30, function() Size(1) end, y)
   f.cancel = H.UI.Button(f, "Cancel", left + 309, 94, function() f:Hide() end, y)
   f.save = H.UI.Button(f, "Save blocks", left + 460, 140, function()
+    if InCombatLockdown() then f.note:SetText("Leave combat before saving blocks."); return end
     local ok, err, reviews = R.SaveBlocks(f.id, f.route, f.localOnly, f.cells)
     if not ok then f.note:SetText(err); return end
     local done = f.done

@@ -23,7 +23,25 @@ for i=1,3 do
   tools.scripts.OnDragStart(tools)
   assert(tools:GetFrameLevel()==highest,'Dragging an older dialog must raise it without growing the stack')
 end
-tools:Hide(); perf:Hide()
+local function escape()
+  for _, name in ipairs(UISpecialFrames) do
+    local frame = _G[name]
+    if frame and frame:IsShown() then frame:Hide() end
+  end
+end
+escape()
+assert(not tools.shown and perf.shown and manager.shown,'Escape must dismiss only the raised dialog')
+escape()
+assert(not perf.shown and manager.shown)
+manager.discoveries.scripts.OnClick()
+escape()
+assert(not R.discoveries.shown and manager.shown,'Escape from discoveries returns to Routes')
+manager.create.scripts.OnClick()
+escape()
+assert(not R.builder.shown and manager.shown,'Escape cancels the builder and returns to Routes')
+manager.search:SetText('sample'); escape()
+assert(not manager.shown and manager.search:GetText()=='','Escape runs normal route cleanup')
+R.Open()
 local blocked = R.ShowReview({{route=row.route, revision=row.route.revision,
   error="No clear path. Erase part of the blocked area.", zoneMask={}}})
 assert(blocked.preview.shown and blocked.preview.text=="Edit zone blocks" and not blocked.apply.shown,

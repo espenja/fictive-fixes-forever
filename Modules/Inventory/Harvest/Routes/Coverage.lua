@@ -33,56 +33,68 @@ local function Tolerance(w, h, radius)
   return radius + max(w, h) * 1e-12
 end
 
-function R.MeasureCoverage(spawns, points, w, h, radius, flags, closed)
-  local count, length = 0, 0
-  radius = Tolerance(w, h, radius)
-  local limit = radius * radius
-  -- Index unvisited spawns by map cell. A leg only searches cells inside
-  -- its padded bounds. Remove each hit so later legs cannot count it twice.
+local function SiteGrid(spawns)
   local cells, links = {}, {}
   local side = floor(sqrt(#spawns / 4))
   local stride = side + 1
   for i, p in ipairs(spawns) do
     local cell = floor(p.y * side) * stride + floor(p.x * side)
     links[i], cells[cell] = cells[cell], i
-    if flags then flags[i] = false end
   end
-  if flags then
-    for i = #flags, #spawns + 1, -1 do flags[i] = nil end
-  end
-  local rx, ry = radius / w, radius / h
-  for i = 1, LegCount(#points, closed) do
-    local a, b = points[i], points[i + 1] or points[1]
-    length = length + Distance(a, b, w, h)
-    if count < #spawns then
-      local ax, ay, bx, by = a.x * w, a.y * h, b.x * w, b.y * h
-      local left = max(0, floor((min(a.x, b.x) - rx) * side))
-      local right = min(side, floor((max(a.x, b.x) + rx) * side))
-      local top = max(0, floor((min(a.y, b.y) - ry) * side))
-      local bottom = min(side, floor((max(a.y, b.y) + ry) * side))
-      for row = top, bottom do
-        for cell = row * stride + left, row * stride + right do
-          local previous, j = nil, cells[cell]
-          while j do
-            local p = spawns[j]
-            local dx, dy = Offset(p.x * w, p.y * h, ax, ay, bx, by)
-            if dx * dx + dy * dy <= limit then
-              -- Only a miss advances previous. Consecutive hits share the same predecessor.
-              if previous then
-                links[previous] = links[j]
-              else
-                cells[cell] = links[j]
-              end
-              if flags then flags[j] = true end
-              count = count + 1
+  return cells, links, side, stride
+end
+
+-- Query the padded bounds of a leg. For a coverage check, unlink each hit
+-- after the first sighting. For optimization, keep all overlapping sightings.
+local function LegHits(spawns, w, h, radius)
+  local cells, links, side, stride = SiteGrid(spawns)
+  local rx, ry, limit = radius / w, radius / h, radius * radius
+  return function(a, b, hits, flags)
+    local ax, ay, bx, by = a.x * w, a.y * h, b.x * w, b.y * h
+    local left = max(0, floor((min(a.x, b.x) - rx) * side))
+    local right = min(side, floor((max(a.x, b.x) + rx) * side))
+    local top = max(0, floor((min(a.y, b.y) - ry) * side))
+    local bottom = min(side, floor((max(a.y, b.y) + ry) * side))
+    local count = 0
+    for row = top, bottom do
+      for cell = row * stride + left, row * stride + right do
+        local previous, j = nil, cells[cell]
+        while j do
+          local p = spawns[j]
+          local dx, dy = Offset(p.x * w, p.y * h, ax, ay, bx, by)
+          if dx * dx + dy * dy <= limit then
+            count = count + 1
+            if hits then
+              hits[count] = j
             else
-              previous = j
+              if previous then links[previous] = links[j] else cells[cell] = links[j] end
+              if flags then flags[j] = true end
             end
-            j = links[j]
+          else
+            previous = j
           end
+          j = links[j]
         end
       end
     end
+    if hits then
+      for i = #hits, count + 1, -1 do hits[i] = nil end
+    end
+    return count
+  end
+end
+
+function R.MeasureCoverage(spawns, points, w, h, radius, flags, closed)
+  local count, length = 0, 0
+  local hits = LegHits(spawns, w, h, Tolerance(w, h, radius))
+  if flags then
+    for i = 1, #spawns do flags[i] = false end
+    for i = #flags, #spawns + 1, -1 do flags[i] = nil end
+  end
+  for i = 1, LegCount(#points, closed) do
+    local a, b = points[i], points[i + 1] or points[1]
+    length = length + Distance(a, b, w, h)
+    if count < #spawns then count = count + hits(a, b, nil, flags) end
   end
   return count, length
 end
@@ -392,6 +404,121 @@ function R.CoverageLocations(route, override)
   if not spawns then return nil end
   local ignored = override == nil and route.ignoredSpawns or override
   return Targets(spawns, route, ignored)
+end
+
+-- Refine an already walkable loop. Only sites losing their last covering
+-- leg constrain a replacement. Keep the closing leg in the same ring.
+function R.RefineLoop(sites, path, w, h, radius, barriers, originalLength)
+  local n = #path
+  local hits = LegHits(sites, w, h, Tolerance(w, h, radius))
+  local legs, counts, missing = {}, {}, #sites
+  local function Adjust(list, delta)
+    for _, id in ipairs(list) do
+      local before = counts[id] or 0
+      counts[id] = before + delta
+      if before == 0 then missing = missing - 1
+      elseif before + delta == 0 then missing = missing + 1 end
+    end
+  end
+  for i, p in ipairs(path) do
+    local leg = {start = p, next = i % n + 1}
+    hits(p, path[leg.next], leg)
+    legs[i] = leg
+    Adjust(leg, 1)
+  end
+
+  local function Clear(a, b)
+    return not barriers or R.ClearSegment(barriers, a, b)
+  end
+  local first, second = {}, {}
+  local function Fits(a, b, c)
+    if not Clear(a, b) or c and not Clear(b, c) then return false end
+    hits(a, b, first)
+    Adjust(first, 1)
+    if c then
+      hits(b, c, second)
+      Adjust(second, 1)
+    end
+    if missing == 0 then return true end
+    Adjust(first, -1)
+    if c then Adjust(second, -1) end
+    return false
+  end
+
+  -- Both old legs are discounted. Find a shorter bend toward the chord
+  -- without moving a turn that another site needs at the range boundary.
+  local trial = {}
+  local function Straighten(a, turn, b)
+    local dx, dy = Offset(turn.x*w, turn.y*h, a.x*w, a.y*h, b.x*w, b.y*h)
+    if dx*dx + dy*dy < 0.25 then return end
+    local low, high = 0, 1
+    for step = 1, 8 do
+      local t = (low + high) / 2
+      trial.x, trial.y = turn.x - t * dx / w, turn.y - t * dy / h
+      if Fits(a, trial, b) then
+        Adjust(first, -1)
+        Adjust(second, -1)
+        low = t
+      else
+        high = t
+      end
+    end
+    if low > 0 then
+      local p = {x = turn.x - low * dx / w, y = turn.y - low * dy / h, map = turn.map}
+      if Fits(a, p, b) then return p end
+    end
+  end
+
+  local chain, changed = {}, false
+  for pass = 1, 3 do
+    local improved = false
+    for i = 1, #path do
+      local leg = legs[i]
+      if leg then
+        local last, span = i, min(7, max(2, n - 2))
+        for k = 1, span do
+          chain[k] = last
+          Adjust(legs[last], -1)
+          last = legs[last].next
+        end
+        for k = span, 2, -1 do
+          local a, b = leg.start, legs[last].start
+          if n > 3 and Fits(a, b) then
+            for j = 2, k do legs[chain[j]] = nil end
+            first.start, first.next = a, last
+            legs[i], first = first, leg
+            n, improved = n - k + 1, true
+            break
+          end
+          if k == 2 then
+            local other = legs[chain[2]]
+            local turn = Straighten(a, other.start, b)
+            if turn then
+              first.start, first.next = a, chain[2]
+              second.start, second.next = turn, last
+              legs[i], legs[chain[2]], first, second = first, second, leg, other
+              improved = true
+              break
+            end
+            Adjust(leg, 1)
+          end
+          last = chain[k]
+          Adjust(legs[last], 1)
+        end
+      end
+    end
+    if not improved then break end
+    changed = true
+  end
+  if not changed then return path end
+  local result = {}
+  for i = 1, #path do
+    if legs[i] then result[#result + 1] = legs[i].start end
+  end
+  R.UncrossLoop(result, barriers)
+  local count, length = R.MeasureCoverage(sites, result, w, h, radius)
+  if count == #sites and length > 0 and length < originalLength then return result end
+  return path
 end
 
 function R.OptimizeCoverage(spawns, w, h, radius, route, ignore)

@@ -201,6 +201,20 @@ assert(brush.cells[row+math.floor(W*0.3)+1] and not brush.cells[row+math.floor(W
   'Never extend the stroke to the cursor after release')
 release('RightButton')
 assert(not next(brush.cells))
+do
+  local previous=InCombatLockdown
+  pressed='LeftButton'
+  down(0.2,0.8,pressed)
+  InCombatLockdown=function() return true end
+  position(0.6,0.8)
+  brush.scripts.OnUpdate(brush)
+  assert(not brush.map.painting and not brush.cells[row+math.floor(W*0.6)+1])
+  down(0.6,0.8,pressed)
+  assert(not brush.map.painting,'Combat must not start another stroke')
+  InCombatLockdown=previous
+  pressed=nil
+  stroke(0.2,0.8,0.8,'RightButton')
+end
 local radius=brush.radius
 brush.larger.scripts.OnClick()
 assert(brush.radius==radius+1,'Increase the brush radius one cell at a time')

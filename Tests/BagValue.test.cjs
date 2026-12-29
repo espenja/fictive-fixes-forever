@@ -91,6 +91,7 @@ const mocks = `
     GetAllFrames = function() return bagFrames end,
     RegisterListener = function(listener) skinListeners[#skinListeners + 1] = listener end,
   }}}
+  UISpecialFrames = {}
   function CreateFrame(kind, name, parent)
     local frame = {parent = parent, shown = true, hooks = {}, scripts = {}}
     function frame:SetSize(width, height)

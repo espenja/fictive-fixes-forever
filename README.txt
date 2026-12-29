@@ -239,6 +239,9 @@ doesn't establish unlimited supply and won't cap inventory valuations.
 
 Harvest
 -------
+Press Escape to close the front Harvest dialog. In a text field, Escape may
+first cancel the edit or release focus. The tracker stays visible.
+
 Open /fffharvest and click Start to record a session. Drag the tracker to move
 it. Close it with x to keep tracking in the background. Stop ends the session
 and keeps it in History. Deleting the active session ends it without saving it.
@@ -804,7 +807,7 @@ Gathering detection and coverage
   Off hides the ring. Visible when farming shows it only during a running
   session, not while paused or in a city. Always visible works even when
   stopped. The world map ring follows you on the current zone map
-  when your position and the zone scale are available outside combat.
+  when your position and the zone scale are available, including in combat.
   Both rings default to 185 yards and use your theme's accent. Set Ring radius
   from 1 to 300 yards. Uncheck Use theme color to pick a custom Ring color.
   Set Minimap ring transparency and World map ring transparency separately,
@@ -912,8 +915,11 @@ Gathering detection and coverage
   previous path. Reset points discards manual bends and builds a fresh route
   from saved resource locations. Use measured range uses your calibration.
   Set default range affects future routes only. Outside Exact mode the planner
-  can move waypoints away from resource locations and shorten a loop as long
-  as the path passes within range. Zone-wide and route-only
+  checks the entire loop, including the return leg. A resource only needs to
+  come within range once, even halfway between waypoints. The planner removes
+  redundant bends and straightens turns when that shortens the loop without
+  losing coverage or crossing blocks. Manual points stay in place until you
+  reset them. Zone-wide and route-only
   blocked areas constrain new stops and detours. Coverage is checked after
   detours; if blocks prevent full coverage, recalculation keeps the old route.
   Older saved routes use their last waypoints as a starting point.
@@ -932,7 +938,8 @@ Map visibility
   Hide all routes temporarily hides the overlays. Settings lets you switch
   either map off for all routes without changing individual choices.
   The minimap shows nearby sections only. It needs your position and the zone's
-  size in yards. Both maps hide trails during combat.
+  size in yards. Routes and optional site letters stay visible during combat.
+  Drawing and saving blocks pause until you leave combat.
   Route site letters are off by default on the minimap and world map. In
   Options > Map rings, turn on "Show route site letters on maps" to see H for
   herbs, M for minerals, and + for both. Route lines and route previews stay

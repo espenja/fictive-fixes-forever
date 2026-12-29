@@ -34,6 +34,48 @@ do
     previous=length
   end
 end
+-- Fold the middle of the southern leg back toward the north. The northern
+-- segment already detects the interior site; neither of its endpoints does.
+do
+  local ring={point(300,400),point(2400,400),point(2400,1500),point(950,560),point(1750,560),point(300,1500)}
+  local field={ring[1],ring[2],ring[3],ring[6],point(1350,520),point(1250,1500)}
+  -- Add a short southern leg to keep the starting path fully covered.
+  table.insert(ring,4,point(1300,1500))
+  local function refine(path,resources,radius,mask)
+    local before,d=R.MeasureCoverage(resources,path,3000,2000,radius)
+    assert(before==#resources)
+    local result=R.RefineLoop(resources,path,3000,2000,radius,mask,d)
+    local after,length=R.MeasureCoverage(resources,result,3000,2000,radius)
+    assert(after==before and length<=d,'No turn change may lose a target or increase distance')
+    return result,d-length
+  end
+  for _,radius in ipairs({127.5,170}) do
+    for start=1,#ring do
+      local path={}
+      for i=1,#ring do path[i]=ring[(start+i-2)%#ring+1] end
+      local result,saved=refine(path,field,radius)
+      assert(#result==4 and saved>1200,'Remove the entire fold, including across the closing edge')
+    end
+  end
+  local safe=assert(R.CoverAllPath({map=17,closed=true,manualPoints=true},field,'Custom',170,ring))
+  for i,p in ipairs(ring) do assert(safe[i].x==p.x and safe[i].y==p.y,'Keep manually placed bends') end
+  local left,right=point(400,600),point(2300,600)
+  local bottom=point(1300,1700)
+  local curved={left,right,bottom}
+  local refined,saved=refine(curved,curved,170)
+  assert(saved>100 and #refined==3 and bottom.y==0.85,'Shorten turns without moving the resource locations')
+  local area={map=17,blocked={}}
+  local around={point(400,600),point(1300,300),point(2300,600),point(2200,1700),point(400,1700)}
+  local center=point(1300,600)
+  area.blocked[math.floor(center.y*R.gridHeight)*R.gridWidth+math.floor(center.x*R.gridWidth)+1]=true
+  assert(not R.ClearSegment(area,around[1],around[3]))
+  local clear=refine(around,{around[1],around[3],around[4],around[5]},170,area)
+  for i,p in ipairs(clear) do assert(R.ClearSegment(area,p,clear[i%#clear+1]),'Keep detours around painted cells') end
+  for mode,radius in pairs({Custom=170,Balanced=127.5,Aggressive=161.5}) do
+    local planned=assert(R.Plan({map=17},field,mode,170))
+    assert(R.MeasureCoverage(field,planned.points,3000,2000,radius)==#field,mode)
+  end
+end
 local zigzag={point(200,800),point(550,765),point(900,835),point(1200,765),point(1700,800),point(1000,835)}
 local draft={map=17,color={1,1,1},name='Corridor',thickness=2,opacity=1}
 local _,exact=R.MeasureCoverage(zigzag,zigzag,3000,2000,0)

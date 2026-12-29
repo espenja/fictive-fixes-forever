@@ -64,7 +64,30 @@ end
 -- and nested controls occupy several levels above their window. Reuse levels
 -- when reopening a dialog so repeated visits never push the stack higher.
 local dialogs = {}
+
+-- WoW hides every visible UISpecialFrames entry on one Escape. Register a
+-- single frame so a child dialog can close without closing the one below it.
+local escape
+local function TopDialog()
+  for i = #dialogs, 1, -1 do
+    if dialogs[i]:IsShown() then return dialogs[i] end
+  end
+end
+
+local function SyncEscape()
+  escape:SetShown(TopDialog() ~= nil)
+end
+
+local function CloseTop(self)
+  if self:IsShown() then return end -- UIParent was hidden, not Escape.
+  local top = TopDialog()
+  if not top then return end
+  if top.onEscape then top.onEscape(top) else top:Hide() end
+  SyncEscape()
+end
+
 local function BringForward(frame)
+  escape:Show()
   local last = #dialogs
   if dialogs[last] == frame then return end
   for i = frame.harvestSlot, last - 1 do
@@ -77,11 +100,19 @@ local function BringForward(frame)
 end
 
 function UI.StackWindow(frame)
+  if not escape then
+    local name = "FictiveFixesForeverHarvestEscapeFrame"
+    escape = CreateFrame("Frame", name, UIParent)
+    escape:SetScript("OnHide", CloseTop)
+    table.insert(UISpecialFrames, name)
+  end
   frame.harvestSlot = #dialogs + 1
   dialogs[frame.harvestSlot] = frame
   frame:SetFrameStrata("FULLSCREEN_DIALOG")
   frame:SetFrameLevel(frame.harvestSlot * 16)
   frame:SetScript("OnShow", BringForward)
+  frame:HookScript("OnHide", SyncEscape)
+  SyncEscape()
   frame:SetScript("OnDragStart", function(self)
     BringForward(self)
     self:StartMoving()

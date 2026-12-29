@@ -73,11 +73,13 @@ const luaSource = `
   function methods:GetCenter() return 161,250 end
   local sounds=0
   function PlaySound() sounds=sounds+1 end
-  function CreateFrame(kind,_,parent)
+  function CreateFrame(kind,name,parent)
     local frame=setmetatable({shown=true, scripts={},parent=parent}, {__index=methods})
+    if type(name)=='string' then _G[name]=frame end
     if kind=='EditBox' then function frame:SetText(value) self.text=value end end
     return frame
   end
+  UISpecialFrames = {}
   UIParent = CreateFrame()
   UIParent.height,UIParent.width = 1080,1920
   methods.SetBlendMode = noop
@@ -98,11 +100,17 @@ const luaSource = `
     if select('#',...)>=2 then self.x,self.y=select(-2,...) end
   end
   function methods:SetScript(key,fn) self.scripts[key]=fn end
+  function methods:HookScript(key,fn)
+    self.hooks=self.hooks or {}
+    self.hooks[key]=fn
+  end
   function methods:SetShown(show)
     if self.shown == show then return end
     self.shown=show
     local fn=self.scripts[show and 'OnShow' or 'OnHide']
     if fn then fn(self) end
+    local hook=self.hooks and self.hooks[show and 'OnShow' or 'OnHide']
+    if hook then hook(self) end
   end
   function methods:Show() self:SetShown(true) end
   function methods:Hide() self:SetShown(false) end
@@ -1243,8 +1251,18 @@ const luaSource = `
     assert(not line.shown)
     x,y=0.5,0.4
     combat=true
-    timers[0.1]()
-    assert(not ghost.shown and not line.shown and not timers[0.1])
+    R.RefreshMaps(nil,'PLAYER_REGEN_DISABLED')
+    assert(ghost.shown and ghost.lines[1].shown and line.shown and R.VisibleCount()>0)
+    y=0.45; timers[0.1]()
+    assert(math.abs(line.sy+50)<0.01,'Minimap route must follow the player during combat')
+    WorldMapFrame:Hide(); timers[0.1](); assert(not ghost.shown and line.shown)
+    WorldMapFrame:Show(); timers[0.1](); assert(ghost.shown and ghost.lines[1].shown)
+    x=nil; timers[0.1](); assert(not line.shown and ghost.shown,'Do not display stale player coordinates')
+    x,y=0.4,0.4
+    options.showRouteSiteLetters.set(nil,true)
+    assert(line.shown and mini.sites[1].shown and ghost.sites[1].shown,'Keep resource letters during combat')
+    options.showRouteSiteLetters.set(nil,false)
+    x=0.5
     combat=false
     R.RefreshMaps(nil,'PLAYER_REGEN_ENABLED')
     local worldZone=18
@@ -1262,8 +1280,10 @@ const luaSource = `
       assert(circle.width==370*canvas.width/yardsWide and circle.height==370*canvas.height/yardsHigh)
       assert(circle.x==x*canvas.width and circle.y==-y*canvas.height)
       local originalWidth,originalHeight=canvas.width,canvas.height
+      combat=true; R.RefreshMaps(nil,'PLAYER_REGEN_DISABLED')
       x=0.25; canvas:SetSize(originalWidth*2,originalHeight*2); timers[0.1]()
-      assert(circle.width==740*originalWidth/yardsWide and circle.x==originalWidth/2)
+      assert(circle.shown and circle.width==740*originalWidth/yardsWide and circle.x==originalWidth/2)
+      combat=false; R.RefreshMaps(nil,'PLAYER_REGEN_ENABLED')
       options.herbRangeRadius.set(nil,100); options.herbRangeTransparency.set(nil,50)
       local worldTransparency = options.worldHerbRangeTransparency
       assert(circle.lines[1].opacity==0.85 and worldTransparency.get()==15)

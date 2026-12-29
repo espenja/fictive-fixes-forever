@@ -330,6 +330,7 @@ local function CreateManager()
   local w = H.UI.Dialog(WIDTH, HEIGHT)
   w.title = H.Label(w, "GameFontNormalLarge", "TOPLEFT", 16, -13, "Farming routes")
   H.UI.Window(w)
+  w.onEscape = R.Close
   H.UI.Button(w, "x", -9, 24, R.Close, -9)
   local list = CreateFrame("Frame", nil, w)
   list:SetAllPoints()

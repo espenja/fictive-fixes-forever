@@ -187,7 +187,7 @@ local function Draw(x, y, map)
 end
 
 local function Tick()
-  if InCombatLockdown() then return R.RefreshMaps() end
+  if (showBlocks or showPaint or showReminders) and InCombatLockdown() then return R.RefreshMaps() end
   local x, y, map
   if showBlocks or showPaint or showReminders or #mini > 0 or (showRange and WorldMapFrame and WorldMapFrame:IsShown()) then
     x, y, map = H.PlayerPosition()
@@ -245,23 +245,20 @@ function R.RefreshMaps(_, event)
   for map, choice in pairs(choices) do
     if type(choice) == "table" and (choice.trashed or choice.needsDetour) then choices[map] = nil end
   end
-  showBlocks = H.settings().drawingTools and Minimap ~= nil
-  if not showBlocks or event == "PLAYER_REGEN_DISABLED" or InCombatLockdown() then R.HideMiniBlocks() end
-  local paint = P.Enabled()
-  if showPaint and not paint then P.BreakStroke() end
-  showRange, showPaint, showReminders = H.RangeVisible("showWorldHerbRange"), paint, Q.Has()
+  local combat = event == "PLAYER_REGEN_DISABLED" or InCombatLockdown()
+  local tools, paint, reminders = H.settings().drawingTools and Minimap ~= nil, P.Enabled(), Q.Has()
+  -- Keep listening for combat end even when only paused layers are enabled.
+  showBlocks, showReminders = not combat and tools, not combat and reminders
+  if not showBlocks then R.HideMiniBlocks() end
+  if showPaint and (combat or not paint) then P.BreakStroke() end
+  showRange, showPaint = H.RangeVisible("showWorldHerbRange"), not combat and paint
   local routesEnabled = not db.hidden and (db.world or db.mini)
   local hasRoute = routesEnabled and (#R.items > 0 or (db.world and R.ghost))
-  if not (showBlocks or showRange or showPaint or showReminders or hasRoute) then
+  if not (tools or showRange or paint or reminders or hasRoute) then
     return R.StopMaps()
   end
   Listen()
   ClearLayers()
-  if event == "PLAYER_REGEN_DISABLED" or InCombatLockdown() then
-    P.BreakStroke()
-    SetTimer(nil)
-    return SetCount(0)
-  end
   local x, y, map = H.PlayerPosition()
   zone = map or R.PlayerMapID()
   if R.quick and R.quick.map ~= zone then R.quick:Hide() end

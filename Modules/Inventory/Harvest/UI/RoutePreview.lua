@@ -281,6 +281,9 @@ local function CreatePreview()
   end
   frame.routeBlocks = H.UI.Button(frame, "Edit route blocks", -222, 130, function() return Blocks(true) end, -11)
   frame.zoneBlocks = H.UI.Button(frame, "Edit zone blocks", -84, 130, function() return Blocks(false) end, -11)
+  frame.onEscape = function()
+    if frame.brush and frame.brush:IsShown() then frame.brush:Hide() else frame:Hide() end
+  end
   H.UI.Button(frame, "Close", -18, 58, function() frame:Hide() end, -11)
   local toolbar = CreateFrame("Frame", nil, frame)
   frame.toolbar = toolbar

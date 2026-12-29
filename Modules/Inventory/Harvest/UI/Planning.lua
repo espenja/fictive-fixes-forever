@@ -114,9 +114,14 @@ function R.CoverAllPath(route, spawns, mode, radius, source, ignore, selection, 
     points = safe
     local closed = R.PathClosed(route, points)
     if automatic and closed and #points > #source then R.UncrossLoop(points, route) end
-    local count = R.MeasureCoverage(active, points, width, height, reach, flags, closed)
+    local count, length = R.MeasureCoverage(active, points, width, height, reach, flags, closed)
     if count == #active then
-      points = SimplifyClearCoverage(route, active, points, width, height, reach, anchors)
+      if automatic and closed and reach > 0 and #points > 2 and not route.recorded then
+        local mask = (route.blocked or R.ZoneBlocks(route.map)) and route
+        points = R.RefineLoop(active, points, width, height, reach, mask, length)
+      else
+        points = SimplifyClearCoverage(route, active, points, width, height, reach, anchors)
+      end
       return points, nil, selection.ignored
     end
     local site, siteIndex
