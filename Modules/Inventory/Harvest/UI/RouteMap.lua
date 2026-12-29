@@ -13,12 +13,13 @@ end
 
 function H.RouteCursor(map)
   local x, y = Cursor(map.view)
-  return map.panX + math.max(0, math.min(WIDTH, x)), map.panY + math.max(0, math.min(HEIGHT, y))
+  return map.panX + math.max(0, math.min(map.view:GetWidth(), x)),
+    map.panY + math.max(0, math.min(map.view:GetHeight(), y))
 end
 
 local function Pan(frame, x, y)
-  frame.panX = math.max(0, math.min(x, frame:GetWidth() - WIDTH))
-  frame.panY = math.max(0, math.min(y, frame:GetHeight() - HEIGHT))
+  frame.panX = math.max(0, math.min(x, frame:GetWidth() - frame.view:GetWidth()))
+  frame.panY = math.max(0, math.min(y, frame:GetHeight() - frame.view:GetHeight()))
   frame:SetPoint("TOPLEFT", frame.view, "TOPLEFT", -frame.panX, frame.panY)
 end
 
@@ -33,7 +34,7 @@ local function SetZoom(frame, level, x, y)
   local zoom = levels[level]
   local ratio = zoom / (levels[frame.level] or 1)
   frame.level = level
-  frame:SetSize(WIDTH * zoom, HEIGHT * zoom)
+  frame:SetSize(frame.view:GetWidth() * zoom, frame.view:GetHeight() * zoom)
   Pan(frame, (frame.panX + x) * ratio - x, (frame.panY + y) * ratio - y)
   frame.percent:SetText(("%.0f%%"):format(zoom * 100))
   frame.routeCount = nil
@@ -50,8 +51,11 @@ local function Navigation(frame, parent)
   local function Zoom(level, x, y)
     if frame.mapID and not frame.dragPoint and not frame.painting and SetZoom(frame, level, x, y) then parent.redraw() end
   end
-  H.UI.Button(frame.controls, "-", -146, 30, function() Zoom(frame.level - 1, WIDTH / 2, HEIGHT / 2) end, 0)
-  H.UI.Button(frame.controls, "+", -62, 30, function() Zoom(frame.level + 1, WIDTH / 2, HEIGHT / 2) end, 0)
+  local function CenterZoom(delta)
+    Zoom(frame.level + delta, view:GetWidth() / 2, view:GetHeight() / 2)
+  end
+  H.UI.Button(frame.controls, "-", -146, 30, function() CenterZoom(-1) end, 0)
+  H.UI.Button(frame.controls, "+", -62, 30, function() CenterZoom(1) end, 0)
   frame.fit = H.UI.Button(frame.controls, "Fit", 0, 54, function() Zoom(1, 0, 0) end, 0)
   local function Wheel(_, delta)
     Zoom(frame.level + (delta > 0 and 1 or -1), Cursor(view))
@@ -69,6 +73,7 @@ local function Navigation(frame, parent)
   local function Stop()
     StopPan(frame)
     if frame.dragPoint then frame.finishDrag() end
+    if frame.painting == "LeftButton" then frame.stopStroke() end
   end
   function frame.EnablePan(surface)
     surface:EnableMouse(true)
@@ -446,9 +451,9 @@ function H.DrawRouteMap(frame, log, pickups, seconds, full, seek, hideTrail)
   end
 end
 
-function H.CreateRouteMap(parent)
+function H.CreateRouteMap(parent, width, height)
   local view = CreateFrame("Frame", nil, parent)
-  view:SetSize(WIDTH, HEIGHT)
+  view:SetSize(width or WIDTH, height or HEIGHT)
   view:SetClipsChildren(true)
   local frame = CreateFrame("Frame", nil, view)
   frame.view = view

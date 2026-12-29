@@ -71,7 +71,7 @@ local function Toggle(key, name, order, desc)
   options[key] = {type = "toggle", name = name, desc = desc, order = order,
     get = function() return H.settings()[key] or false end, set = Setter(key)}
 end
-options.help = {type = "description", order = 1, name = "Pauses stop the clock, pickups, routes and player observations. Manual pauses always require Resume. City-only pauses end when you leave."}
+options.help = {type = "description", order = 1, name = "Pauses stop session recording, but you can still discover herb and mining locations. Manual pauses always require Resume. City-only pauses end when you leave."}
 Toggle("pauseAFK", "Pause when AFK", 4.31, "Pause while WoW marks you away.")
 Toggle("pauseTaxi", "Pause on taxi flights", 4.32, "Pause on flight paths, not on your own mount.")
 Toggle("pauseInn", "Pause at inns", 4.33, "Pause in resting areas outside cities.")

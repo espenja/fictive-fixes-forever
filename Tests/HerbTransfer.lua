@@ -67,6 +67,7 @@ local saved = {start=stamp-20, rows={{id=2770, name='Copper Ore', profession='mi
 local stats = {runs=2,seconds=90,nodes=4,count=10,value=1000,missing=0,dry=0,laps=1,lapSeconds=45}
 addon.db.char = {herbSessions={log}, herbStorage={version=1}, private='private',
   herbRoutes={items={child,master},serial=2,sourceSerial=8,knowledge={[8]=saved},performance={[1]={[2]=stats}},
+    recoveredSites={[map]={{map=map,x=b.x,y=b.y,profession='mining'}}},
     excludedZones={[map]={{map=map,x=a.x,y=a.y,reason='Water'}}}}}
 local exported = T.Export()
 assert(not rawget(log,'pickups') and not rawget(log,'route'), 'Export must not expand a saved archive')
@@ -112,6 +113,7 @@ local draft = assert(R.ReadRevision(parent.versions[1]))
 assert(draft.sources[detached] and draft.sources[restored.routeSourceID] and draft.rule.minUnit==3)
 assert(T.Apply(T.Preview(exported)))
 assert(#target.herbSessions==1 and #db.items==2 and not next(db.knowledge,detached) and #db.excludedZones[map]==1)
+assert(#db.recoveredSites[map]==1 and db.recoveredSites[map][1].profession=='mining' and db.recoveredSites[map][1].x==b.x)
 parent.points[1].x = 0.1
 local conflict = T.Preview(exported)
 assert(conflict.summary:find('conflicts: 2') and T.Apply(conflict))

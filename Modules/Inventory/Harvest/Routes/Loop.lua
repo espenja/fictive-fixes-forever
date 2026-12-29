@@ -58,70 +58,137 @@ function R.SpawnLookup(map, points)
   return function(point, profession) return (FindStop(zone, points, point, profession)) end
 end
 
-local function Length(zone, route, stops)
-  local total, last = 0, route[stops[#stops]]
-  for _, index in ipairs(stops) do
-    local p = route[index]
-    total = total + sqrt(DistanceSquared(zone, last, p))
-    last = p
+local function Reverse(points, left, right)
+  while left < right do
+    points[left], points[right] = points[right], points[left]
+    left, right = left + 1, right - 1
   end
-  return total
 end
 
-local function Nearest(zone, route, window)
-  local stops = {}
-  for i, index in ipairs(zone.stops) do stops[i] = index end
-  local n = #stops
+-- Sorting around the center gives a simple loop even when the database
+-- contains interleaved trips. Keep the preferred starting location.
+local function Circular(points)
+  local n, x, y = #points, 0, 0
+  for _, p in ipairs(points) do x, y = x + p.x, y + p.y end
+  x, y = x / n, y / n
+  local ring, angle = {}, {}
+  for i, p in ipairs(points) do
+    ring[i], angle[p] = p, math.atan2(p.y - y, p.x - x)
+  end
+  table.sort(ring, function(a, b)
+    if angle[a] ~= angle[b] then return angle[a] < angle[b] end
+    return (a.x - x)^2 + (a.y - y)^2 < (b.x - x)^2 + (b.y - y)^2
+  end)
+  local first = 1
+  while ring[first] ~= points[1] do first = first + 1 end
+  if first > 1 then
+    Reverse(ring, 1, first - 1)
+    Reverse(ring, first, n)
+    Reverse(ring, 1, n)
+  end
+  return ring
+end
+
+local function Side(a, b, p)
+  return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)
+end
+
+-- Check distant edges too, including the closing leg. Sweep from left to
+-- right and skip edges changed by a reversal until the next pass.
+local function Uncross(points, barriers)
+  local n, edges, left, stale = #points, {}, {}, {}
+  local function Earlier(i, j) return left[i] < left[j] end
+  local budget = math.max(32768, n * 96)
+  for pass = 1, 12 do
+    for i, p in ipairs(points) do
+      edges[i], left[i], stale[i] = i, min(p.x, (points[i + 1] or points[1]).x), false
+    end
+    table.sort(edges, Earlier)
+    local changed = false
+    for k, i in ipairs(edges) do
+      if not stale[i] then
+        local a, b = points[i], points[i + 1] or points[1]
+        local right = math.max(a.x, b.x)
+        for l = k + 1, n do
+          local j = edges[l]
+          if left[j] >= right then break end
+          budget = budget - 1
+          if budget < 0 then return false end
+          if not stale[j] then
+            local c, d = points[j], points[j + 1] or points[1]
+            if Side(a, b, c) * Side(a, b, d) < 0 and Side(c, d, a) * Side(c, d, b) < 0
+                and (not barriers or R.ClearSegment(barriers, a, c) and R.ClearSegment(barriers, b, d)) then
+              local lo, hi = min(i, j), math.max(i, j)
+              Reverse(points, lo + 1, hi)
+              for m = lo, hi do stale[m] = true end
+              changed = true
+              break
+            end
+          end
+        end
+      end
+    end
+    if not changed then return true end
+  end
+  return false
+end
+
+-- Start with nearby stops, then shorten pairs of edges. Search a smaller
+-- neighborhood on long routes instead of building a matrix of distances.
+function R.OrderLoop(points, width, height)
+  local n = #points
+  if n < 4 then return points end
+  local ring, candidate = Circular(points), {}
+  width, height = width or 3, height or 2
+  local window = math.max(8, floor(32768 / n))
+  local function Squared(a, b)
+    local dx, dy = (a.x - b.x) * width, (a.y - b.y) * height
+    return dx * dx + dy * dy
+  end
+  local function Length(path)
+    local total, last = 0, path[n]
+    for _, p in ipairs(path) do total, last = total + sqrt(Squared(last, p)), p end
+    return total
+  end
+  for i, p in ipairs(ring) do candidate[i] = p end
   for i = 2, n - 1 do
-    local a = route[stops[i - 1]]
-    local best, distance = i, DistanceSquared(zone, a, route[stops[i]])
-    for j = i + 1, min(n, i + window) do
-      local d = DistanceSquared(zone, a, route[stops[j]])
+    local a = candidate[i - 1]
+    local best, distance = i, Squared(a, candidate[i])
+    for j = i + 1, min(n, i + window * 2) do
+      local d = Squared(a, candidate[j])
       if d < distance then best, distance = j, d end
     end
-    stops[i], stops[best] = stops[best], stops[i]
+    candidate[i], candidate[best] = candidate[best], candidate[i]
   end
-  return stops
-end
-
--- Replace edges AB and CD with AC and BD by reversing the section B..C.
--- Pick at most one reversal per starting edge, including D at the first stop.
-local function Improve(zone, route, stops, window)
-  local n = #stops
-  for pass = 1, min(3, math.ceil(window / n)) do
+  if Length(points) < Length(candidate) then
+    for i, p in ipairs(points) do candidate[i] = p end
+  end
+  for pass = 1, 4 do
     local changed = false
     for i = 1, n - 2 do
-      local a, b = route[stops[i]], route[stops[i + 1]]
-      local ab = sqrt(DistanceSquared(zone, a, b))
-      local best, saving = nil, 0
-      -- The closing edge shares a stop with the first edge, so don't pair them.
-      local last = i == 1 and n - 1 or n
-      for j = i + 2, min(i + window, last) do
-        local c, d = route[stops[j]], route[stops[j + 1] or stops[1]]
-        local gain = ab + sqrt(DistanceSquared(zone, c, d))
-          - sqrt(DistanceSquared(zone, a, c)) - sqrt(DistanceSquared(zone, b, d))
+      local a, b = candidate[i], candidate[i + 1]
+      local ab, best, saving = sqrt(Squared(a, b)), nil, 1e-10
+      for j = i + 2, min(i + window, i == 1 and n - 1 or n) do
+        local c, d = candidate[j], candidate[j + 1] or candidate[1]
+        local gain = ab + sqrt(Squared(c, d)) - sqrt(Squared(a, c)) - sqrt(Squared(b, d))
         if gain > saving then best, saving = j, gain end
       end
       if best then
-        local left, right = i + 1, best
-        while left < right do
-          stops[left], stops[right] = stops[right], stops[left]
-          left, right = left + 1, right - 1
-        end
+        Reverse(candidate, i + 1, best)
         changed = true
       end
     end
     if not changed then break end
   end
+  if Uncross(candidate) and Length(candidate) < Length(ring) then return candidate end
+  return ring
 end
 
-local function Optimize(zone, route, window)
-  local stops = zone.stops
-  if #stops < 4 then return stops end
-  local candidate = Nearest(zone, route, window * 2)
-  Improve(zone, route, candidate, window)
-  if Length(zone, route, candidate) < Length(zone, route, stops) then return candidate end
-  return stops
+-- Moving or removing bends can introduce new crossings. Only use this on
+-- draft waypoints, never on the list of known locations.
+function R.UncrossLoop(points, barriers)
+  if #points < 4 or Uncross(points, barriers) or barriers then return points end
+  return Circular(points)
 end
 
 -- Use today's quote when available. A missing price isn't a worthless yield.
@@ -214,31 +281,33 @@ local function Mark(kinds, stop, profession)
 end
 
 -- A saved site proves a location and profession, not another visit or a specific yield.
-local function AddRouteSites(map, context, profession, zone, points, kinds, contributions, check)
+local function AddRouteSites(map, context, profession, zone, points, kinds, check)
+  local function Include(sites, fallback)
+    if not sites then return end
+    for _, p in ipairs(sites) do
+      if check then check() end
+      local kind = p.profession or fallback or "herbs"
+      if (profession == "both" or kind == "both" or profession == kind) and not R.IsExcluded(context, p) then
+        local index = #points + 1
+        points[index] = p
+        local added, stop = AddStop(zone, points, index)
+        if not added then points[index] = nil end
+        if kinds then Mark(kinds, stop, profession == "both" and kind or profession) end
+      end
+    end
+  end
+  if R.db.recoveredSites then Include(R.db.recoveredSites[map]) end
+  if not context or not context.base then return end
   for _, route in ipairs(R.items) do
     if check then check() end
     if route.map == map and not route.trashed then
-      local sites = H.Storage.Rows(route, route.recorded and "trailSites" or "spawns", check)
-      if sites then
-        for _, p in ipairs(sites) do
-          if check then check() end
-          local kind = p.profession or route.profession or "herbs"
-          if (profession == "both" or kind == "both" or profession == kind) and not R.IsExcluded(context, p) then
-            local index = #points + 1
-            points[index] = p
-            local added, stop = AddStop(zone, points, index)
-            if not added then points[index] = nil end
-            if kinds then Mark(kinds, stop, profession == "both" and kind or profession) end
-            if contributions and added then contributions[stop] = {} end
-          end
-        end
-      end
+      Include(H.Storage.Rows(route, route.recorded and "trailSites" or "spawns", check), route.profession)
     end
   end
 end
 
 -- Count one visit even when several casts and stacks match the filter.
-local function Collect(map, selected, herbs, minVisits, existing, adaptive, context, logSet, profession, cache, check)
+local function Collect(map, selected, herbs, minVisits, existing, adaptive, context, profession, cache, check)
   local zone = NewZone(map)
   local points, visits, lastVisit = {}, {}, nil
   local kinds = not cache and {}
@@ -254,7 +323,7 @@ local function Collect(map, selected, herbs, minVisits, existing, adaptive, cont
       end
     end
   end
-  local contributions = logSet and {}
+
   local function Include(p, log, visit, e)
     local index = #points + 1
     points[index] = p
@@ -267,10 +336,7 @@ local function Collect(map, selected, herbs, minVisits, existing, adaptive, cont
       if newVisit then visits[stop] = (visits[stop] or 0) + 1 end
       lastVisit = visit
     end
-    if contributions then
-      contributions[stop] = contributions[stop] or {}
-      contributions[stop][log] = true
-    end
+
   end
   if cache then
     local perf = addonTable.Perf
@@ -285,11 +351,11 @@ local function Collect(map, selected, herbs, minVisits, existing, adaptive, cont
     end, profession, check)
     if err then return nil, err end
   end
-  if context and context.base and not selected and not herbs then
-    AddRouteSites(map, context, profession, zone, points, kinds, contributions, check)
+  if not selected and not herbs and (context and context.base or R.db and R.db.recoveredSites) then
+    AddRouteSites(map, context, profession, zone, points, kinds, check)
   end
   if cache then
-    cache.visits, cache.contributions = visits, contributions
+    cache.visits, cache.stops = visits, zone.stops
     return zone
   end
   local stops = zone.stops
@@ -300,9 +366,7 @@ local function Collect(map, selected, herbs, minVisits, existing, adaptive, cont
     if (visits[index] or 1) >= minVisits then
       n = n + 1
       stops[n] = index
-      if contributions then
-        for log in pairs(contributions[index]) do logSet[log] = true end
-      end
+
     end
   end
   for i = #stops, n + 1, -1 do stops[i] = nil end
@@ -316,45 +380,42 @@ local function SameFilter(a, b)
   return true
 end
 
-function R.CountStops(map, selected, herbs, minVisits, context, logSet, profession, cache, check)
+function R.CountStops(map, selected, herbs, minVisits, context, profession, cache, check)
   if not cache then
-    local zone, err = Collect(map, selected, herbs, minVisits, nil, false, context, logSet, R.Profession(context, profession), nil, check)
+    local zone, err = Collect(map, selected, herbs, minVisits, nil, false, context, R.Profession(context, profession), nil, check)
     if not zone then return nil, err end
     return #zone.stops
   end
   -- Changing the minimum only filters the existing groups. A different set of
   -- yields can move the first point in each group, so rebuild those groups.
   if not cache.visits or not SameFilter(cache.herbs, herbs) then
-    Collect(map, selected, herbs, minVisits, nil, false, context, logSet, profession, cache, check)
+    Collect(map, selected, herbs, minVisits, nil, false, context, profession, cache, check)
     cache.herbs = herbs and {}
     if herbs then for id in pairs(herbs) do cache.herbs[id] = true end end
   end
   local count = 0
-  for stop, logs in ipairs(cache.contributions) do
+  for _, stop in ipairs(cache.stops) do
     if check then check() end
-    if (cache.visits[stop] or 1) >= minVisits then
-      count = count + 1
-      for log in pairs(logs) do logSet[log] = true end
-    end
+    if (cache.visits[stop] or 1) >= minVisits then count = count + 1 end
   end
   return count
 end
 
 function H.MergeHerbStops(map, selected, herbs, minVisits, existing, adaptive, context, profession)
   profession = R.Profession(context, profession)
-  local zone, points, stats, kinds = Collect(map, selected, herbs, minVisits, existing, adaptive, context, nil, profession)
+  local zone, points, stats, kinds = Collect(map, selected, herbs, minVisits, existing, adaptive, context, profession)
   if not zone then return nil, points end
   local stops = zone.stops
   if #stops < 2 then return end
   local first = stats and Adapt(zone, points, stats, map, selected, herbs, kinds)
   local n = #stops
-  local ordered = Optimize(zone, points, math.max(3, floor(32768 / n)))
+  -- Keep database order stable. Plan the loop only after choosing reachable sites.
   local result, offset = {}, 0
   if first then
-    while ordered[offset + 1] ~= first do offset = offset + 1 end
+    while stops[offset + 1] ~= first do offset = offset + 1 end
   end
   for i = 1, n do
-    local index = ordered[(i + offset - 1) % n + 1]
+    local index = stops[(i + offset - 1) % n + 1]
     local p = points[index]
     result[i] = {map = map, x = p.x, y = p.y, profession = kinds[index]}
   end
@@ -376,42 +437,4 @@ function R.TrailSites(log, map)
     end
   end)
   if sites[1] then return sites end
-end
-
-function H.BuildHerbLoops(log, mode)
-  local loops = {}
-  if not log or not log.route or not log.pickups then return loops end
-  local route, zones, count = log.route, {}, 0
-  local last, stop, zone
-  R.WalkGathered(log, nil, function(entry, _, _, visit)
-    local p = route[entry.point]
-    if p and type(p.map) == "number" then
-      if not entry.visit or last ~= visit then
-        zone = zones[p.map]
-        if not zone then
-          zone = NewZone(p.map)
-          zone.kinds = {}
-          zones[p.map] = zone
-        end
-        local added
-        added, stop = AddStop(zone, route, entry.point)
-        if added then count = count + 1 end
-        last = visit
-      end
-      Mark(zone.kinds, stop, H.Origin(entry, log))
-    end
-  end, R.Profession(nil, mode))
-  if count < 2 then return loops end
-
-  -- Share the search budget across maps. On long routes, shorten the search
-  -- window rather than dropping stops or building a matrix of distances.
-  local window = math.max(3, floor(32768 / count))
-  for map, zone in pairs(zones) do
-    local stops = Optimize(zone, route, window)
-    if #stops >= 2 then
-      stops.professions = zone.kinds
-      loops[map] = stops
-    end
-  end
-  return loops
 end

@@ -44,7 +44,9 @@ local function Draw(frame)
   local route, map, points = frame.route, frame.map, frame.points
   H.ShowRouteArt(map, route.map)
   local editing = frame.undoStack ~= nil
-  local closed = R.PathClosed(route, points)
+  local closed = frame.closed
+  if frame.brush and frame.brush:IsShown() then frame.brush.paint()
+  else R.DrawBlocks(map, R.ZoneBlocks(route.map), route.blocked) end
   local count, dots = 0, 0
   for i, point in ipairs(points) do
     frame.incoming[i] = nil
@@ -71,7 +73,7 @@ local function Draw(frame)
   for i = count + 1, #frame.lines do frame.lines[i]:Hide() end
   for i = dots + 1, #frame.dots do frame.dots[i]:Hide() end
   local legend = (route.spawns or route.trailSites) and "  ·  H: herbs   M: minerals   +: both" or ""
-  frame.summary:SetText((editing and "Editing" or "Preview") .. "  ·  " .. #points .. " points" .. legend)
+  frame.summary:SetText((editing and "Editing" or "Preview") .. "  ·  " .. #points .. " path points" .. legend)
   frame.undo:SetShown(editing and #frame.undoStack > 0)
   R.DrawCoverage(frame)
 end
@@ -198,6 +200,8 @@ local function Undo(frame)
       frame.appliedIgnoreUnreachable = change.previousAppliedIgnoreUnreachable
     end
     if change.previousIgnoredSpawns ~= nil then frame.ignoredSpawns = change.previousIgnoredSpawns end
+    if change.closed ~= nil then frame.closed = change.closed end
+    frame.planning.baseline = nil
     frame.planning.settings:Set(change.mode, change.radius)
   elseif change.ignoreOnly then
     frame.ignoreUnreachable = change.previousIgnoreUnreachable
@@ -229,6 +233,7 @@ end
 
 local function Edit(frame, editing)
   frame.points, frame.undoStack = frame.route.points, nil
+  frame.closed = R.PathClosed(frame.route, frame.points)
   frame.manualPoints = R.ManualPoints(frame.route)
   frame.manualAnchors = R.ManualAnchors(frame.route, frame.points)
   frame.ignoreUnreachable = frame.route.ignoreUnreachable
@@ -249,51 +254,64 @@ local function Edit(frame, editing)
   frame.edit:SetShown(not editing)
   frame.save:SetShown(editing)
   frame.cancel:SetShown(editing)
-  frame.hint:SetText(editing and "Drag a point to move it. Shift-click a line to add. Right-click a point to remove."
-    or (frame.route.spawns and (frame.route.id and "Right-click a site to exclude it. Green: covered. Red (!): missed." or "Yellow: waypoints. Green: covered. Red (!): missed.")
+  frame.hint:SetText(editing and "Drag a point to move it. Shift-click a line to add a point. Right-click a point to remove it."
+    or (frame.route.spawns and (frame.route.id and "Right-click a node to exclude it. " or "") .. "Yellow squares: path points. Green: covered. Red (!): missed."
       or "Scroll to zoom. Drag the map to pan."))
   Draw(frame)
 end
 
 local function CreatePreview()
-  local frame = H.UI.Dialog(546, 478)
+  local frame = H.UI.Dialog(1180, 696)
   frame.title = H.Label(frame, "GameFontNormalLarge", "TOPLEFT", 18, -15)
   H.UI.Window(frame)
-  frame.title:SetWidth(242)
-  local function Blocks(localOnly)
-    local route = frame.route
-    return R.EditBlocks(route.map, route, localOnly, function()
-      if frame.undoStack and #frame.undoStack > 0 then
-        local points, err = R.ClearPath(route, frame.points)
-        if not points then frame.summary:SetText(err); return end
-        frame.points, frame.manualPoints = points, Manual(frame)
-        frame.undoStack = {}
-        Draw(frame)
-      else Edit(frame, frame.undoStack ~= nil) end
-      if frame.onSave then frame.onSave(route) end
-    end)
-  end
-  frame.routeBlocks = H.UI.Button(frame, "Route blocks", -184, 98, function() return Blocks(true) end, -11)
-  frame.zoneBlocks = H.UI.Button(frame, "Zone blocks", -82, 98, function() return Blocks(false) end, -11)
+  frame.title:SetWidth(470)
   frame.title:SetJustifyH("LEFT")
   frame.title:SetWordWrap(false)
-  frame.summary = H.Label(frame, "GameFontNormal", "TOPLEFT", 18, -399)
-  frame.hint = H.Label(frame, "GameFontHighlightSmall", "TOPLEFT", 18, -419)
-  frame.hint:SetTextColor(0.8, 0.84, 0.85)
+  local function Blocks(localOnly)
+    local route = frame.route
+    frame.planning.settings.radius:ClearFocus()
+    return R.EditBlocks(route.map, route, localOnly, function()
+      if not frame.undoStack or #frame.undoStack == 0 then
+        Edit(frame, frame.undoStack ~= nil)
+      else
+        frame.hint:SetText("Blocks saved. Recalculate or save points to apply them to your unsaved path.")
+      end
+      if frame.onSave then frame.onSave(route) end
+    end, frame)
+  end
+  frame.routeBlocks = H.UI.Button(frame, "Edit route blocks", -222, 130, function() return Blocks(true) end, -11)
+  frame.zoneBlocks = H.UI.Button(frame, "Edit zone blocks", -84, 130, function() return Blocks(false) end, -11)
   H.UI.Button(frame, "Close", -18, 58, function() frame:Hide() end, -11)
-  frame.map = H.CreateRouteMap(frame)
+  local toolbar = CreateFrame("Frame", nil, frame)
+  frame.toolbar = toolbar
+  toolbar:SetSize(840, 72)
+  toolbar:SetPoint("TOPLEFT", 18, -610)
+  frame.summary = H.Label(toolbar, "GameFontNormal", "TOPLEFT", 0, -7)
+  frame.summary:SetWidth(840)
+  frame.summary:SetJustifyH("LEFT")
+  frame.hint = H.Label(toolbar, "GameFontHighlightSmall", "TOPLEFT", 0, -26)
+  frame.hint:SetTextColor(0.8, 0.84, 0.85)
+  frame.map = H.CreateRouteMap(frame, 840, 560)
   frame.map.view:SetPoint("TOPLEFT", 18, -48)
+  frame.map.controls:ClearAllPoints()
+  frame.map.controls:SetPoint("TOPRIGHT", toolbar, "TOPRIGHT", 0, -44)
   frame.lines, frame.dots, frame.incoming = {}, {}, {}
   frame.sites = {used = 0}
   frame.redraw = function() Draw(frame) end
   R.CreatePlanning(frame, function() Edit(frame, true) end)
   frame.map.finishDrag = function() FinishDrag(frame) end
-  frame.map.view:SetScript("OnMouseDown", function(_, button) MouseDown(frame, button) end)
-  frame.map.view:SetScript("OnMouseUp", frame.map.finishDrag)
-  frame.edit = H.UI.Button(frame, "Edit points", -414, 114, function() Edit(frame, true) end, -440, "primary")
-  frame.undo = H.UI.Button(frame, "Undo", -452, 76, function() Undo(frame) end, -440)
-  frame.cancel = H.UI.Button(frame, "Cancel", -364, 80, function() Edit(frame, false) end, -440)
-  frame.save = H.UI.Button(frame, "Save points", -239, 117, function()
+  frame.map.view:SetScript("OnMouseDown", function(view, button)
+    if frame.brush and frame.brush:IsShown() then frame.brush.Start(view, button)
+    else MouseDown(frame, button) end
+  end)
+  frame.map.view:SetScript("OnMouseUp", function(view, button)
+    if frame.map.painting then frame.brush.Finish(view, button)
+    else FinishDrag(frame) end
+  end)
+  frame.edit = H.UI.Button(toolbar, "Edit points", -724, 116, function() Edit(frame, true) end, -44, "primary")
+  frame.undo = H.UI.Button(toolbar, "Undo", -724, 116, function() Undo(frame) end, -44)
+  frame.cancel = H.UI.Button(toolbar, "Cancel", -460, 116, function() Edit(frame, false) end, -44)
+  frame.save = H.UI.Button(toolbar, "Save points", -328, 116, function()
     local route = frame.route
     if route.spawns then
       local mode, radius = frame.planning.settings:Get()
@@ -303,7 +321,8 @@ local function CreatePreview()
         return
       end
     end
-    local points, problem = R.ClearPath(route, frame.points)
+    local path = {map = route.map, blocked = route.blocked, closed = frame.closed}
+    local points, problem = R.ClearPath(path, frame.points)
     if not points then frame.summary:SetText(problem); return end
     if route.id then
       local ok, err = R.Remember(route, "Edit waypoints")
@@ -315,7 +334,7 @@ local function CreatePreview()
     route.manualPoints = Manual(frame)
     route.manualAnchors = route.manualPoints and CopyAnchors(frame.manualAnchors) or nil
     route.points, route.needsDetour = points, nil
-    route.closed = R.PathClosed(route, route.points)
+    route.closed = frame.closed
     Edit(frame, false)
     if route.id then
       R.Touch(route)
@@ -323,10 +342,10 @@ local function CreatePreview()
       R.Changed()
     end
     if frame.onSave then frame.onSave(route) end
-  end, -440, "primary")
+  end, -44, "primary")
   frame:SetScript("OnHide", function()
     frame:SetScript("OnUpdate", nil)
-    R.CloseBlocks()
+    if frame.brush then frame.brush:Hide() end
     local route = frame.route
     frame.route, frame.points, frame.undoStack, frame.original, frame.map.dragPoint = nil, nil, nil, nil, nil
     if route then R.ResumeBase(route) end
@@ -353,7 +372,6 @@ function R.Preview(route, editing, onSave, readOnly)
   if readOnly then
     preview.edit:Hide()
     preview.planning:Hide()
-    preview:SetHeight(478)
     preview.hint:SetText("Preview only. Close to return without changing the saved route.")
   end
   return preview

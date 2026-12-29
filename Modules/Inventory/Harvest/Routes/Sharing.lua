@@ -51,14 +51,12 @@ local function CheckResource(known, id, profession)
 end
 
 local function Discoveries(route, spawns, out, profession)
-  local selected, problem = R.SourceSet(route)
-  if problem then return nil, problem end
-  local herbs, err = R.ResolveRule(route.map, selected, route.herbs, route.rule, route)
+  local herbs, err = R.ResolveRule(route.map, nil, route.herbs, route.rule, route)
   if err then return nil, err end
   local lookup = R.SpawnLookup(route.map, spawns)
   local seen, count = {}, 0
   local known = {herbs = {}, mining = {}}
-  local _, readError = R.EachHerb(route.map, selected, function(entry, point, log)
+  local _, readError = R.EachHerb(route.map, nil, function(entry, point, log)
     if herbs and not herbs[entry.id] or R.IsExcluded(route, point) then return end
     local origin = H.Origin(entry, log)
     local index = lookup(point, origin)

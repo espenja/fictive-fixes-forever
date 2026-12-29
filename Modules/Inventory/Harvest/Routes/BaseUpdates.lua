@@ -4,7 +4,7 @@ local H, Work = addonTable.Harvest, addonTable.Work
 local R = H.Routes
 
 local function Automatic(route)
-  return route.base and route.profession == "both" and not route.parentID and not route.recorded and not route.sources
+  return route.base and route.profession == "both" and not route.parentID and not route.recorded
     and not route.herbs and not route.rule and not route.adaptive and (route.minVisits or 1) == 1
 end
 
@@ -40,7 +40,7 @@ local function Extend(route, additions, check)
     R.AddStop(zone, sites, i)
     check()
   end
-  local changed = false
+  local changed, replan = false, false
   for i = 1, #additions do
     local site = additions[i]
     if not R.IsExcluded(route, site) then
@@ -48,11 +48,16 @@ local function Extend(route, additions, check)
       sites[n] = site
       local added, index = R.AddStop(zone, sites, n)
       if added then
-        if not points then
-          points = {}
-          for i, p in ipairs(H.Storage.Rows(route, "points", check)) do points[i] = p; check() end
+        local blocked = R.BlockedSite(route, site)
+        if not blocked and route.mode and route.mode ~= "Exact" then
+          replan = true
+        elseif not blocked then
+          if not points then
+            points = {}
+            for i, p in ipairs(H.Storage.Rows(route, "points", check)) do points[i] = p; check() end
+          end
+          Insert(points, site, zone, check)
         end
-        Insert(points, site, zone, check)
         changed = true
       else
         sites[n] = nil
@@ -66,8 +71,19 @@ local function Extend(route, additions, check)
     check()
   end
   if not changed then return end
+  if replan then
+    if R.ManualPoints(route) then
+      local source = H.Storage.Rows(route, "points", check)
+      local path, _, ignored = R.PreserveManualPath(route, sites, route.mode, route.radius, source,
+        route.ignoreUnreachable, R.ManualAnchors(route, source))
+      return sites, path, ignored
+    end
+    local draft = {map = route.map, blocked = route.blocked, ignoreUnreachable = route.ignoreUnreachable}
+    if R.Plan(draft, sites, route.mode, route.radius) then return sites, draft.points, draft.ignoredSpawns, draft.closed end
+    return sites
+  end
   if points then points = R.ClearPath(route, points) else points = route.points end
-  return sites, points
+  return sites, points, route.ignoredSpawns
 end
 
 function R.ResumeBase(route)
@@ -77,7 +93,7 @@ function R.ResumeBase(route)
       if route.trashed or not Automatic(route) then route.newSites = nil; return end
       local batch, revision = route.newSites, route.revision
       local count = #batch
-      local sites, points = Extend(route, batch, check)
+      local sites, points, ignored, closed = Extend(route, batch, check)
       if route.newSites == batch and #batch == count and route.revision == revision and not Busy(route) and not route.trashed then
         if not sites then route.newSites = nil; return end
         if not points or not R.Remember(route, "New gathering sites") then
@@ -87,7 +103,8 @@ function R.ResumeBase(route)
           return
         end
         route.newSites = nil
-        route.points, route.spawns, route.closed = points, sites, R.PathClosed(route, route.points)
+        route.points, route.spawns, route.ignoredSpawns = points, sites, ignored
+        if closed ~= nil then route.closed = closed end
         R.Touch(route)
         H.Storage.Optimize()
         R.Changed()

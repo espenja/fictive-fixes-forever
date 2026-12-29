@@ -148,7 +148,6 @@ end
 local function ConfirmGather(entry, row)
   H.Insights.Pickup(entry, row)
   local routes = H.Routes
-  if row then routes.knowledgeRevision = routes.knowledgeRevision + 1 end
   routes.TrackPickup(entry)
   routes.Discover(M.log, entry)
   if entry.node and not row then H.MeasureSighting(entry) end

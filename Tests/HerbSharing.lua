@@ -14,11 +14,10 @@ local plan = {name='Private name', encounters={{name='Private encounter'}}, map=
   points={point(0.11),point(0.21)}, spawns={point(0.1),point(0.2)}, sources={[11]=true}, herbs={[13463]=true}}
 local text, sites = R.ExportRoute(plan)
 assert(text, sites)
-assert(sites == 1, 'Only selected herbs and sources near a spawn count, once per site')
+assert(sites == 2, 'Match filtered resources across the zone, once per site')
 local problem = H.Storage.db and H.Storage.db.problem
 R.db.knowledge = {[13]={start=1230,data='broken'}}
-assert(R.ExportRoute(plan)==text, 'Unselected discoveries must not block export')
-plan.sources[13]=true
+
 local failed, why=R.ExportRoute(plan)
 assert(not failed and why:find('#13',1,true))
 assert(not R.Propose(plan) and not R.Generate(17,nil,nil,1,false,'Exact',0), 'Never rebuild from incomplete discoveries')
@@ -40,7 +39,7 @@ local draft, rows = R.DecodeRoute(text)
 assert(draft and draft.name=='Area 17 (imported)' and not draft.enabled and not draft.sources)
 assert(draft.mode=='Balanced' and draft.radius==80 and draft.points[2].x==0.21 and draft.spawns[2].x==0.2)
 assert(text:match('^FFFR1:') and draft.profession=='herbs' and draft.spawns[1].profession=='herbs')
-assert(#rows==1 and rows[1].x==0.1 and rows[1].id==13463 and rows[1].profession=='herbs')
+assert(#rows==2 and rows[1].x==0.1 and rows[2].x==0.2 and rows[1].id==13463 and rows[1].profession=='herbs')
 assert(not rows[1].visits and not rows[1].count, 'A shared site is not a measured visit or yield')
 assert(not R.DecodeRoute(text:sub(1,-2)) and not R.DecodeRoute(text..':') and not R.DecodeRoute('FFFR2:'..text))
 assert(not R.DecodeRoute(string.rep('a', R.shareLimit+1)))
@@ -68,12 +67,12 @@ local mixed = {profession='both', map=17, mode='Exact', points={point(0.13),poin
   spawns={point(0.1),point(0.2)}, sources={[11]=true}}
 mixed.spawns[1].profession, mixed.spawns[2].profession = 'both', 'herbs'
 local shared, reports = R.ExportRoute(mixed)
-assert(shared and shared:match('^FFFR2:') and reports==4, 'Include both professions and split yields')
+assert(shared and shared:match('^FFFR2:') and reports==5, 'Include both professions and split yields')
 ore.count, ore.price, ore.action, ore.visit, ore.at = 77, 999, 92, 54, 25000
 mixed.results, mixed.name, mixed.spawns[1].visits = {{nodes=123}}, 'Private route', 70
 assert(R.ExportRoute(mixed)==shared, 'Private measurements and visit IDs must not affect a share')
 local combined, discoveries = R.DecodeRoute(shared)
-assert(combined and combined.profession=='both' and not combined.enabled and #discoveries==4)
+assert(combined and combined.profession=='both' and not combined.enabled and #discoveries==5)
 assert(combined.spawns[1].profession=='both' and combined.spawns[2].profession=='herbs')
 assert(combined.herbs[13463] and combined.herbs[13467] and combined.herbs[2770] and combined.herbs[2835])
 for _, row in ipairs(discoveries) do

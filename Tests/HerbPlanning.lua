@@ -10,6 +10,30 @@ assert(R.MeasureCoverage(sites,lane,3000,2000,49)==1)
 local triangle={point(300,800),point(800,1400),point(1300,800)}
 assert(R.MeasureCoverage({point(800,800)},triangle,3000,2000,0)==1,'Include the closing edge')
 assert(R.MeasureCoverage({point(300,800)},{triangle[1],triangle[1]},3000,2000,0)==1)
+do
+  -- This order crosses the return leg. A reset must ignore both the saved
+  -- waypoint order and the order in which the locations were discovered.
+  local corners={point(300,300),point(2300,300),point(300,1500),point(2300,1500)}
+  corners[1].profession='mining'
+  local loop=assert(R.Plan({map=17},corners,'Exact',0))
+  local hits,perimeter=R.MeasureCoverage(corners,loop.points,3000,2000,0)
+  assert(loop.closed and hits==4 and #loop.points==4 and math.abs(perimeter-6400)<0.001,
+    'Exact must visit each corner without crossing the return leg')
+  assert(corners[3].x==0.1 and corners[3].y==0.75 and not loop.points[1].profession,
+    'Loop ordering must not reorder or retag known nodes')
+  local previous=perimeter
+  for _,radius in ipairs({50,150,300}) do
+    assert(R.Plan(loop,corners,'Custom',radius))
+    local count,length=R.MeasureCoverage(corners,loop.points,3000,2000,radius)
+    assert(count==4 and loop.closed and length<previous,'Larger ranges should cut the corners further')
+    for _,turn in ipairs(loop.points) do
+      for _,node in ipairs(corners) do
+        assert(turn.x~=node.x or turn.y~=node.y,'Discovery turns should not visit the original corners')
+      end
+    end
+    previous=length
+  end
+end
 local zigzag={point(200,800),point(550,765),point(900,835),point(1200,765),point(1700,800),point(1000,835)}
 local draft={map=17,color={1,1,1},name='Corridor',thickness=2,opacity=1}
 local _,exact=R.MeasureCoverage(zigzag,zigzag,3000,2000,0)
@@ -37,8 +61,24 @@ do
     point(1700,1000),point(1450,1200),localSite,point(1300,1200)}
   local planned,problem=R.Plan(restricted,sites,'Balanced',200)
   assert(planned,problem)
-  assert(R.MeasureCoverage(sites,restricted.points,3000,2000,150)==#sites,
-    'Keep full detection-range coverage after global and route-only detours')
+  local targets=R.CoverageLocations(restricted)
+  assert(#targets==6 and #restricted.spawns==8 and R.MeasureCoverage(targets,restricted.points,3000,2000,150)==6,
+    'Keep discoveries but omit both types of painted sites from coverage')
+  for _, ignore in ipairs({false,true}) do
+    local clean={point(800,800),point(1800,800)}
+    local catalog={clean[1],blockedSite,localSite,clean[2]}
+    local mask={map=17,blocked=restricted.blocked,ignoreUnreachable=ignore}
+    assert(R.Plan(mask,catalog,'Custom',225))
+    local reference=assert(R.Plan({map=17,blocked=restricted.blocked,ignoreUnreachable=ignore},clean,'Custom',225))
+    for i,p in ipairs(reference.points) do
+      assert(mask.points[i].x==p.x and mask.points[i].y==p.y,'A blocked site within detection range must not pull the path toward it')
+    end
+    assert(#mask.points==#reference.points and #R.CoverageLocations(mask)==2)
+    assert(R.Plan(mask,catalog,'Exact',0) and #mask.points==2)
+    assert(not R.Plan(mask,{blockedSite,localSite},'Exact',0),'No targets remain when all sites are painted')
+    mask.blocked=nil
+    assert(#R.CoverageLocations(mask)==3,'Erase a route block to restore its site, keeping zone blocks')
+  end
   assert(R.ClearPath(restricted,restricted.points)==restricted.points,
     'Keep every planned leg clear of both masks')
 
@@ -53,6 +93,24 @@ do
 
   local wall={}
   for row=0,R.gridHeight-1 do wall[row*R.gridWidth+math.floor(R.gridWidth/2)+1]=true end
+  -- The points on the left are exactly on grid lines. They are not painted.
+  local wide={}
+  for row=0,R.gridHeight-1 do
+    for col=R.gridWidth/2,R.gridWidth-1 do wide[row*R.gridWidth+col+1]=true end
+  end
+  R.db.zoneBlocks[17]=nil
+  local section={map=17,blocked=wide,ignoreUnreachable=true}
+  local resource={point(375,500),point(2300,650),point(1125,1500),point(750,1000)}
+  assert(R.Plan(section,resource,'Exact',0))
+  assert(#section.points==3 and #R.CoverageLocations(section)==3 and #section.spawns==4,
+    'Do not ignore clear Exact stops on cell boundaries')
+  assert(R.Plan(section,resource,'Custom',120))
+  assert(not section.closed and #section.points==2 and R.ClearPath(section,section.points)==section.points)
+  assert(R.MeasureCoverage(resource,section.points,3000,2000,120)==3,
+    'A single clear leg should cover the near side of a wide block')
+  for _,turn in ipairs(section.points) do
+    assert(math.abs(turn.x-0.25)*3000>120,'The middle node should be found along the leg, not at a turn')
+  end
   R.db.zoneBlocks[17]=wall
   assert(not R.Plan({map=17},{point(1490,1000),point(1510,1000)},'Exact',0),
     'Reject a path split by a continuous wall')
@@ -66,7 +124,7 @@ local controls=screen.planning
 local band=screen.map.corridor
 assert(controls.count.text:find('6 covered') and controls.count.text:find('100.0%%'))
 assert(controls.exact.text:find('6 points') and controls.current.text:find('km') and controls.saved.text:find('shorter'))
-assert(math.abs(band.caps[1].width-34)<0.01 and band.legs[1].shown and band.markers[6].shown)
+assert(math.abs(band.caps[1].width-screen.map.width*200/3000)<0.01 and band.legs[1].shown and band.markers[6].shown)
 controls.toggle.scripts.OnClick()
 assert(not band.markers[1].shown and not band.legs[1].shown)
 controls.toggle.scripts.OnClick()
@@ -82,10 +140,10 @@ slider.scripts.OnMouseUp(slider)
 GetCursorPosition = cursor
 assert(controls.settings.radius.text=='500' and not slider.scripts.OnUpdate)
 controls.settings.radius:SetText('1'); controls.settings.radius.scripts.OnTextChanged()
-assert(not controls.count.text:find('0 missed') and math.abs(band.caps[1].width-0.34)<0.01)
+assert(not controls.count.text:find('0 missed') and math.abs(band.caps[1].width-screen.map.width*2/3000)<0.01)
 controls.settings.mode.scripts.OnClick()
 controls.rebuild.scripts.OnClick()
-assert(#screen.points==6 and #draft.points<6 and screen.points[2].y==765/2000)
+assert(#screen.points==6 and #draft.points<6 and R.MeasureCoverage(zigzag,screen.points,3000,2000,0)==#zigzag)
 screen.undo.scripts.OnClick()
 assert(#screen.points==#draft.points and controls.settings.mode.text=='Custom')
 controls.settings.mode.scripts.OnClick(); controls.rebuild.scripts.OnClick(); screen.save.scripts.OnClick()
@@ -114,8 +172,7 @@ local unknown={{x=0.1,y=0.2,map=1001},{x=0.6,y=0.7,map=1001}}
 assert(R.Plan({map=1001},unknown,'Exact',0) and not R.Plan({map=1001},unknown,'Custom',80))
 C_Map=mapAPI
 R.Close(); R.CreateWindow()
-assert(builder.planning.mode.text=='Balanced')
-builder.planning.mode.scripts.OnClick(); builder.preview.scripts.OnClick()
-assert(builder.draft.mode=='Aggressive' and #builder.draft.spawns==5, 'Keep the two locations from deleted sessions')
+builder.preview.scripts.OnClick()
+assert(builder.draft.mode=='Balanced' and #builder.draft.spawns==5, 'Keep the two locations from deleted sessions')
 R.ClosePreview(); builder.cancel.scripts.OnClick()
 options.detectionYards.set(nil,0)

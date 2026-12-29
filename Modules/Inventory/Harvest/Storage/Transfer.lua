@@ -338,7 +338,8 @@ local performance = Dict(ID, Record(Extend(stats, {byProfession=Dict(Origin, sta
   assert(not p.byProfession or p.byProfession.herbs and p.byProfession.mining, invalid)
 end))
 local dataset = Record({kind=Text, version=ID, sessions=Array(session), knowledge=Dict(ID, discovery),
-  routes=Array(route), performance=Dict(ID, performance), excludedZones=Dict(Map, exclusions)},
+  routes=Array(route), performance=Dict(ID, performance), excludedZones=Dict(Map, exclusions),
+  recoveredSites=Dict(Map, Array(Record(Extend(position, {profession=Origin}), "map x y profession")))},
   "kind version sessions knowledge routes performance excludedZones")
 
 local stale = "Harvest data changed. Preview or export again."
@@ -369,6 +370,7 @@ local function State(check)
   assert(type(db) == "table" and type(db.items) == "table" and type(logs) == "table"
     and (not db.knowledge or type(db.knowledge) == "table") and (not db.performance or type(db.performance) == "table")
     and (not db.excludedZones or type(db.excludedZones) == "table")
+    and (not db.recoveredSites or type(db.recoveredSites) == "table")
     and Integer(db.serial or 0) and Integer(db.sourceSerial or 0), invalid)
   CheckList(logs, check)
   CheckList(db.items, check)
@@ -478,8 +480,10 @@ local function ValidateLinks(data, check)
     check()
   end
   for id in pairs(data.performance) do assert(routes[id], "Missing measured route."); check() end
-  for map, list in pairs(data.excludedZones) do
-    for _, p in ipairs(list) do assert(map == p.map, invalid); check() end
+  for _, field in ipairs({"excludedZones", "recoveredSites"}) do
+    for map, list in pairs(data[field] or {}) do
+      for _, p in ipairs(list) do assert(map == p.map, invalid); check() end
+    end
   end
 end
 
@@ -489,7 +493,8 @@ function T.Export(check)
   local db = state.db
   local data = {kind="harvest", version=1, sessions={}, knowledge={}, routes={},
     performance=Copy(db.performance or {}, dataset.fields.performance, false, check),
-    excludedZones=Copy(db.excludedZones or {}, dataset.fields.excludedZones, false, check)}
+    excludedZones=Copy(db.excludedZones or {}, dataset.fields.excludedZones, false, check),
+    recoveredSites=db.recoveredSites and Copy(db.recoveredSites, dataset.fields.recoveredSites, false, check)}
   for i, log in ipairs(state.logs) do
     Watch(state, log, "name")
     Watch(state, log, "favorite")
@@ -783,14 +788,17 @@ local function MergeRoutes(state, data, sources, check)
   state.nextRoute = serial
 end
 
-local function MergeZones(state, data, check)
-  Watch(state, state.db, "excludedZones")
-  for map, list in pairs(data.excludedZones) do
-    local current = state.db.excludedZones and state.db.excludedZones[map]
-    if state.db.excludedZones then Watch(state, state.db.excludedZones, map) end
+local function MergeZones(state, data, check, field, additions)
+  if not data[field] then return 0 end
+  local count = 0
+  Watch(state, state.db, field)
+  local zones = state.db[field]
+  for map, list in pairs(data[field]) do
+    local current = zones and zones[map]
+    if zones then Watch(state, zones, map) end
     local merged, seen = {}, {}
     local function Include(p)
-      local key = ("%.17g:%.17g:%s"):format(p.x, p.y, p.reason or "")
+      local key = ("%.17g:%.17g:%s"):format(p.x, p.y, p.profession or p.reason or "")
       if seen[key] then return false end
       seen[key] = true
       return true
@@ -807,12 +815,13 @@ local function MergeZones(state, data, check)
     for _, p in ipairs(list) do
       if Include(p) then
         merged[#merged+1] = p
-        state.addZones[map] = merged
-        state.exclusions = state.exclusions+1
+        additions[map] = merged
+        count = count+1
       else state.duplicates = state.duplicates+1 end
       check()
     end
   end
+  return count
 end
 
 -- Expose only the summary. Discarding a preview also frees its staged rows.
@@ -824,15 +833,16 @@ function T.PreviewValue(value, check)
   local data = Copy(value, dataset, true, check)
   ValidateLinks(data, check)
   state.addLogs, state.assign, state.reattach, state.addBlocks = {}, {}, {}, {}
-  state.addRoutes, state.addStats, state.addZones = {}, {}, {}
-  state.duplicates, state.conflicts, state.yields, state.exclusions = 0, 0, 0, 0
+  state.addRoutes, state.addStats, state.addZones, state.addSites = {}, {}, {}, {}
+  state.duplicates, state.conflicts, state.yields = 0, 0, 0
   local sources = MergeSources(state, data, check)
   MergeRoutes(state, data, sources, check)
-  MergeZones(state, data, check)
+  local exclusions = MergeZones(state, data, check, "excludedZones", state.addZones)
+  local recovered = MergeZones(state, data, check, "recoveredSites", state.addSites)
   assert(not Unavailable(state.char) and Current(state), stale)
-  local plan = {summary=("Add sessions: %d. Saved discovery rows: %d. Routes: %d. Zone exclusions: %d. " ..
+  local plan = {summary=("Add sessions: %d. Saved discovery rows: %d. Routes: %d. Zone exclusions: %d. Recovered sites: %d. " ..
     "Skip duplicates: %d. Keep both copies on conflicts: %d. Normal recording and observation retention applies."):format(
-    #state.addLogs, state.yields, #state.addRoutes, state.exclusions, state.duplicates, state.conflicts)}
+    #state.addLogs, state.yields, #state.addRoutes, exclusions, recovered, state.duplicates, state.conflicts)}
   previews[plan] = state
   return plan
 end
@@ -858,7 +868,7 @@ function T.Apply(plan)
   if not Current(state) then return nil, stale end
   previews[plan] = nil
   if #state.addLogs == 0 and #state.addRoutes == 0 and not next(state.addBlocks)
-      and not next(state.assign) and not next(state.addZones) then return true end
+      and not next(state.assign) and not next(state.addZones) and not next(state.addSites) then return true end
   -- All decoding and fallible work ended before this non-yielding commit.
   for log, id in pairs(state.assign) do log.routeSourceID = id end
   for id in pairs(state.reattach) do db.knowledge[id] = nil end
@@ -867,12 +877,13 @@ function T.Apply(plan)
   AddRecords(db, "knowledge", state.addBlocks)
   AddRecords(db, "performance", state.addStats)
   AddRecords(db, "excludedZones", state.addZones)
+  AddRecords(db, "recoveredSites", state.addSites)
   db.serial, db.sourceSerial = state.nextRoute, state.nextSource
   char.herbSessions, char.herbRoutes = state.logs, db
   if S.Ready() then
     R.knowledgeRevision = R.knowledgeRevision+1
     H.Insights.ResetSites()
-    if R.builder then R.RefreshBuilder() end
+    if R.builder or R.discoveries then R.RefreshBuilder() end
     R.Changed()
     S.Optimize()
   end

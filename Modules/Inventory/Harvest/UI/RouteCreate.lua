@@ -1,4 +1,4 @@
--- Build a draft from selected sessions, observed yields and visit thresholds.
+-- Choose resources from a zone. Path settings belong to the map preview.
 local _, addonTable = ...
 local H = addonTable.Harvest
 local R, M = H.Routes, H.module
@@ -15,37 +15,51 @@ local function ByName(a, b)
   return a.name < b.name
 end
 
--- Include maps without pickups: a player can still save the recorded path.
-local function Zones(route, check)
+-- Reading a pickup is cheap. Keep the worker's time limit, but count a batch
+-- of these small operations as one step toward its per-frame work limit.
+local function ScanBudget(check)
+  local left = 16
+  return function()
+    left = left - 1
+    if left == 0 or not Work:TimeLeft() then
+      left = 16
+      check()
+    end
+  end
+end
+
+function R.WarmResourceCatalog()
+  if not M.sessions[1] and not (R.db.knowledge and next(R.db.knowledge)) then return end
+  Work:Run(R, "resourceCatalog", function(check)
+    R.ResourceCatalog(ScanBudget(check))
+  end, nil, function(message)
+    H.Storage.db.problem = "Cannot index gathering locations: " .. message
+  end)
+end
+
+local function Zones(route, check, browse)
+  -- A window opened during login shares the scan, even if the other window closes.
+  while Work:Busy(R, "resourceCatalog") do coroutine.yield() end
+  local catalog, err = R.ResourceCatalog(check)
+  if not catalog then return {}, err end
   local zones, maps = {}, {}
-  local function Include(log, map)
-    local zone = maps[map]
-    if not zone then
-      zone = {id = map, name = R.ZoneName(map), sessions = {}}
-      zones[#zones + 1], maps[map] = zone, zone
-    end
-    local sessions = zone.sessions
-    if log and sessions[#sessions] ~= log then sessions[#sessions + 1] = log end
+  local function Include(map)
+    if maps[map] then return end
+    maps[map] = true
+    zones[#zones + 1] = {id = map, name = R.ZoneName(map), events = catalog[map] or {}}
   end
-  local sources, err = R.Sources(route and route.map, nil, check)
-  local function Gathered(_, point, log) Include(log, point.map) end
-  for i = #sources, 1, -1 do
-    local log = sources[i]
-    if not route and H.Storage.Has(log, "route") then
-      local last
-      for _, point in ipairs(H.Storage.Rows(log, "route", check)) do
-        if point.map ~= last then Include(log, point.map); last = point.map end
-        check()
-      end
-    end
-    R.WalkGathered(log, route and route.map, Gathered, nil, check)
-    check()
+  for map in pairs(catalog) do
+    if not route or map == route.map then Include(map) end
   end
-  if not route or route.base then
+  if R.db.recoveredSites then
+    for map in pairs(R.db.recoveredSites) do if not route or route.map == map then Include(map) end end
+  end
+  -- Base routes can also recover sites from older routes without item records.
+  if not browse and (not route or route.base) then
     for _, saved in ipairs(R.items) do
       if not saved.trashed and (not route or route.map == saved.map)
           and H.Storage.Count(saved, saved.recorded and "trailSites" or "spawns") > 0 then
-        Include(nil, saved.map)
+        Include(saved.map)
       end
       check()
     end
@@ -54,50 +68,29 @@ local function Zones(route, check)
   return zones, err
 end
 
-local function Size(set)
-  local count = 0
-  if set then for _ in pairs(set) do count = count + 1 end end
-  return count
-end
-
 local function DrawList(list)
   local pages = math.max(1, math.ceil(#list.items / PAGE))
   list.page = math.min(pages, math.max(1, list.page))
-  if list.sessions then
-    list.heading:SetText((list.locked and "Master sessions" or "Sessions") .. "  ·  " ..
-      (list.selected and list.count .. " selected" or "All (" .. #list.items .. ")"))
-    list.all:SetShown(not list.locked and list.selected ~= nil)
-  end
   list.pageLabel:SetText(list.page .. " / " .. pages)
+  list.empty:SetShown(#list.items == 0)
   for i, row in ipairs(list.rows) do
     local item = list.items[(list.page - 1) * PAGE + i]
     row:SetShown(item ~= nil)
     if item then
-      local key = list.sessions and item or item.id
-      local checked = list.selected and list.selected[key]
-      local auto = not checked and list.matches and list.matches[key]
+      local checked = list.selected and list.selected[item.id]
+      local auto = not checked and list.matches and list.matches[item.id]
       row.bg:SetColorTexture(1, 1, 1, checked and 0.2 or auto and 0.13 or i % 2 == 1 and 0.08 or 0.035)
-      local name = item.name
-      if list.sessions then
-        if item.knowledge then name = name or "Saved discoveries"
-        elseif rawget(item, "pickups") and item.pickups[1] or item.firstZone
-            or (item.runs and item.runs[1] and item.runs[1].from == 0) then
-          name = H.FarmName(item)
-        end
-        row.detail:SetText(date("%Y-%m-%d  %H:%M:%S", item.start) .. (item.knowledge and "  ·  Saved" or ""))
-      else
-        local _, icon = addonTable.Resources.Matches(item.id, item.profession)
-        row.icon:SetTexture(icon or 134400)
-        row.icon:SetDesaturated(H.settings().greyscale or false)
-        row.price:SetText(item.price and H.Money(item.price) or "No price")
-        local kind = item.profession == "both" and "Both" or R.ProfessionName(item.profession)
-        local samples = item.visits > 0 and ("%d gathered · %d %s · %d %s"):format(item.count,
-          item.visits, item.visits == 1 and "visit" or "visits", item.sessions, item.sessions == 1 and "session" or "sessions")
-          or "Imported sites only"
-        row.detail:SetText(("%s · %d %s · %s"):format(kind, item.locations, item.locations == 1 and "site" or "sites", samples))
-      end
+      local icon
+      if not item.recovered then icon = select(2, addonTable.Resources.Matches(item.id, item.profession)) end
+      row.icon:SetTexture(icon or 134400)
+      row.icon:SetDesaturated(H.settings().greyscale or false)
+      row.price:SetText(item.recovered and "" or item.price and H.Money(item.price) or "No price")
+      local kind = item.profession == "both" and "Both" or R.ProfessionName(item.profession)
+      local samples = item.visits > 0 and ("%d gathered · %d %s"):format(item.count,
+        item.visits, item.visits == 1 and "visit" or "visits") or (item.recovered and "Unknown yield · no visit data" or "Imported sites only")
+      row.detail:SetText(("%s · %d %s · %s"):format(kind, item.locations, item.locations == 1 and "site" or "sites", samples))
       local mark = checked and "[x]  " or auto and "[auto]  " or not list.selected and not list.matches and "[all]  " or "[ ]  "
-      row.label:SetText(mark .. (name or "Recorded path"))
+      row.label:SetText(mark .. item.name)
     end
   end
 end
@@ -147,31 +140,27 @@ local function SetRule(b, rule)
     b[key]:SetText(value and tostring(i <= 2 and value / 100 or value) or "")
   end
   b.usePlan = rule and rule.plan or false
-  b.plan:SetText(b.usePlan and "Missing plan: on" or "Missing plan: off")
+  b.plan:SetText(b.usePlan and "Missing ingredients: on" or "Missing ingredients: off")
   b.loading = false
 end
 
 local function Summary(b, check)
   local zone, list = b.zone, b.herbs
-  if not zone or b.recorded then b.summary:SetText(""); return end
-  if b.sourceError then b.summary:SetText(b.sourceError); DrawList(list); return end
-  local selected, matches = b.sessions.selected, list.selected
+  if not zone then b.summary:SetText(""); return end
+  if b.sourceError then b.summary:SetText(""); DrawList(list); return end
+  local matches = list.selected
   local rule, err = ReadRule(b)
-  if rule then matches, err = R.ResolveRule(zone.id, selected, matches, rule, b.editing, list.stats) end
+  if rule then matches, err = R.ResolveRule(zone.id, nil, matches, rule, b.editing, list.stats) end
   list.matches = rule and matches
   DrawList(list)
   local visits = tonumber(b.visits:GetText())
   if not visits or visits < 1 or visits ~= math.floor(visits) then err = "Minimum visits must be a whole number of at least 1." end
   if err then b.summary:SetText(err); return end
-  local herbs, logs = 0, {}
+  local herbs = 0
   for _, row in ipairs(list.stats) do if not matches or matches[row.id] then herbs = herbs + 1 end end
-  local spots = R.CountStops(zone.id, selected, matches, visits, b.source, logs, b.profession, b.observations, check)
-  if not zone.total then
-    b.summary:SetText(("Locations: %d   ·   Matching sessions: %d   ·   Zone total unavailable"):format(spots, Size(logs)))
-    return
-  end
-  b.summary:SetText(("Yields: %d/%d   ·   Locations: %d/%d   ·   Excluded: %d   ·   Matching sessions: %d/%d"):format(
-    herbs, #list.stats, spots, zone.total, math.max(0, zone.total - spots), Size(logs), #zone.sessions))
+  local spots = R.CountStops(zone.id, nil, matches, visits, b.source, b.profession, b.observations, check)
+  local total = zone.total and ("/" .. zone.total) or " (zone total unavailable)"
+  b.summary:SetText(("Resources: %d/%d   ·   Locations: %d%s"):format(herbs, #list.stats, spots, total))
 end
 
 local function CancelSummary(b)
@@ -192,55 +181,40 @@ local function Changed(b, sourcesChanged, check)
     for _, zone in ipairs(b.zones) do zone.total = nil end
     sourcesChanged = true
   end
-  if b.sessions.count ~= 1 then b.recorded = false end
   if sourcesChanged then
-    DrawList(b.sessions)
     local zone = b.zone
-    b.observations, b.sourceError, b.herbs.matches = {}, b.selectionError, nil
+    b.observations, b.sourceError, b.herbs.matches = {}, b.zoneError, nil
     local rows
     if zone and not b.sourceError then
-      rows, b.sourceError = R.HerbStats(zone.id, b.sessions.selected, b.editing, b.profession, b.observations, check)
+      local separate = not zone.total and (b.editing or b.profession ~= "both") and {}
+      rows, b.sourceError = R.HerbStats(zone.id, nil, b.editing, b.profession, b.observations, check, false, zone.events, separate)
       if rows and not zone.total then
         local all = b.source and b.source.base and baseSource or nil
-        zone.total = R.CountStops(zone.id, nil, nil, 1, all, nil, "both", nil, check)
+        zone.total = R.CountStops(zone.id, nil, nil, 1, all, "both", separate or b.observations, check)
       end
     end
     b.herbs.stats = rows or {}
-    -- Summary draws the rows after it resolves the automatic matches.
-    ShowHerbs(b, b.zone and not b.recorded)
+    ShowHerbs(b, b.zone)
   end
   Summary(b, check)
-  b.mode:SetText(b.recorded and "Use resource sites" or "Use recorded path")
-  b.professionButton:SetShown(not b.recorded)
   b.professionButton:SetText(R.ProfessionName(b.profession))
-  b.mode:SetShown(not b.source)
   b.base:SetShown(not b.editing and b.zone ~= nil)
   b.base:SetText(b.source and b.source.base and "Base route: on" or "Base route: off")
-  b.herbs:SetShown(not b.recorded)
-  b.rules:SetShown(not b.recorded)
-  b.minimum:SetShown(not b.recorded)
-  b.visits:SetShown(not b.recorded)
-  b.explanation:SetShown(b.recorded)
-  b.adaptive:SetShown(not b.recorded and b.zone ~= nil)
-  b.planning:SetShown(not b.recorded and b.zone ~= nil)
-  if b.sourceError or not b.zone and b.zoneError then
-    b.status:SetText(b.sourceError or b.zoneError)
-  elseif b.editing and not b.zone then
-    b.status:SetText("No mapped resources remain in this zone. The saved route is unchanged.")
-  elseif b.editing and b.sessions.count == 0 and b.sessions.selected then
-    b.status:SetText(b.sessions.locked and "No sources remain. Edit the master route first." or "Choose replacement sessions or click Use all.")
-  elseif b.zone and b.source and b.source.base then
-    b.status:SetText("Base route: all sessions and saved sites. Selecting sessions or yields limits the route to matching discoveries.")
-  elseif b.zone and #b.zone.sessions == 0 then
-    b.status:SetText("Only saved route sites remain. Turn on Base route to use them.")
-  elseif b.editing then
-    b.status:SetText("Preview before saving. Rebuilding replaces manual waypoints. Observed yields are not guaranteed.")
+  if b.sourceError then
+    b.status:SetText(b.sourceError)
   elseif not b.zone then
-    b.status:SetText("No recorded sessions. Turn on Record farming routes and start a session.")
-  elseif b.recorded then
-    b.status:SetText("Preview or save the path you took in this zone.")
+    b.status:SetText(b.editing and "No mapped resources remain in this zone. The saved route is unchanged."
+      or "No mapped resources yet. Gather herbs or ore, or import known sites.")
+  elseif b.editing and b.editing.recorded then
+    b.status:SetText("Saving replaces this recorded path with a loop through the filtered sites in this zone.")
+  elseif b.source and b.source.base then
+    b.status:SetText("Base routes also include saved sites without resource details until you filter by resource.")
+  elseif b.zone and R.db.recoveredSites and R.db.recoveredSites[b.zone.id] then
+    b.status:SetText("Recovered sites have no known yield. Use All resources or a profession without an item filter to include them.")
+  elseif #b.herbs.stats == 0 then
+    b.status:SetText(b.editing and "No sites match this profession." or "Try another profession, or turn on Base route to include older saved sites.")
   else
-    b.status:SetText("Select observed yields to find sites, not guaranteed drops. Select one session to use its recorded path.")
+    b.status:SetText("Preview to adjust the path and detection range. A known site does not guarantee a drop.")
   end
 end
 
@@ -258,46 +232,22 @@ local function ChooseZone(b, delta, check, refresh)
   if #b.zones > 0 then b.index = (b.index - 1 + delta) % #b.zones + 1 end
   local zone = b.zones[b.index]
   if delta ~= 0 and zone == b.zone then return end
-  b.zone, b.recorded = zone, refresh and b.recorded or false
-  b.zoneLabel:SetText(zone and (zone.name .. "  ·  " .. b.index .. " / " .. #b.zones) or "No zones")
-  if not b.editing and (not b.defaultName or b.name:GetText() == b.defaultName) then
+  b.zone = zone
+  b.zoneLabel:SetText(not zone and "No zones" or b.editing and zone.name or (zone.name .. "  ·  " .. b.index .. " / " .. #b.zones))
+  if refresh then return Changed(b, true, check) end
+  local route, herbs = b.editing, b.herbs
+  if not route and (not b.defaultName or b.name:GetText() == b.defaultName) then
     b.defaultName = zone and (zone.name .. (b.source and " - Base" or "")) or ""
     b.name:SetText(b.defaultName)
   end
-  local route, sessions, herbs = b.editing, b.sessions, b.herbs
-  sessions.items, sessions.page = zone and zone.sessions or {}, 1
-  sessions.locked = route and route.parentID ~= nil
-  if refresh then
-    -- Keep explicit choices, including an empty set. Never widen a selection
-    -- to all sources when an old session becomes a saved discovery.
-    if sessions.locked then
-      sessions.selected, b.selectionError = R.SourceSet(route, check)
-      sessions.count = Size(sessions.selected)
-    elseif sessions.selected then
-      local ids, selected = {}, {}
-      for log in pairs(sessions.selected) do
-        if log.routeSourceID then ids[log.routeSourceID] = true end
-        check()
-      end
-      for _, log in ipairs(sessions.items) do
-        if sessions.selected[log] or ids[log.routeSourceID] then selected[log] = true end
-        check()
-      end
-      sessions.selected, sessions.count, b.selectionError = selected, Size(selected), nil
-      if b.recorded and (sessions.count ~= 1 or not H.Storage.Has(next(selected), "route")) then b.recorded = false end
-    end
-    return Changed(b, true, check)
-  end
-  sessions.selected, b.selectionError = nil, nil
-  if route then sessions.selected, b.selectionError = R.SourceSet(route, check) end
-  sessions.count = Size(sessions.selected)
-  b.selections = {}
-  herbs.selected = nil
+  if route and route.mode then b.planMode, b.radius = route.mode, route.radius
+  elseif b.source and b.source.base then b.planMode, b.radius = "Exact", 0
+  elseif zone then b.planMode, b.radius = R.DefaultPlan(zone.id) end
+  b.selections, herbs.selected = {}, nil
   if route and route.herbs then
     herbs.selected = {}
     for id in pairs(route.herbs) do herbs.selected[id] = true end
   end
-  herbs.count = Size(herbs.selected)
   b.loading = true
   b.search:SetText("")
   b.loading = false
@@ -309,10 +259,10 @@ local function ClearFocus(b)
   b.visits:ClearFocus()
   b.search:ClearFocus()
   for _, key in ipairs(ruleFields) do b[key]:ClearFocus() end
-  b.planning.radius:ClearFocus()
 end
 
 function R.CloseBuilder()
+  if R.discoveries then R.discoveries:Hide() end
   local b = R.builder
   if not b then return end
   R.CloseBlocks()
@@ -326,7 +276,6 @@ function R.CloseBuilder()
   local route = b.editing
   b.editing, b.source, b.style, b.selections = nil, nil, nil, nil
   if route then R.ResumeBase(route) end
-  b.sessions.items, b.sessions.selected = nil, nil
   b.herbs.items, b.herbs.selected, b.herbs.stats, b.herbs.matches = nil, nil, nil, nil
 end
 
@@ -353,27 +302,26 @@ local function Build(b, preview)
   if R.RefreshBuilder() then return end
   if b.summaryTimer or b.live ~= M.log or b.pickups ~= (M.log and #M.log.pickups) then Changed(b) end
   if not b.zone then return end
-  if b.sourceError and not b.recorded then b.status:SetText(b.sourceError); return end
-  if b.sessions.selected and b.sessions.count == 0 then b.status:SetText("Choose source sessions first."); return end
+  if b.sourceError then b.status:SetText(b.sourceError); return end
   local name = b.name:GetText():gsub("|", ""):match("^%s*(.-)%s*$")
   if name == "" then b.status:SetText("Enter a route name."); return end
-  local visits = b.recorded and 1 or tonumber(b.visits:GetText())
+  local visits = tonumber(b.visits:GetText())
   if not visits or visits < 1 or visits ~= math.floor(visits) then
     b.status:SetText("Minimum visits must be a whole number of at least 1.")
     return
   end
   -- A filter or source change invalidates the preview before saving.
   if not b.draft then
-    local herbs = not b.recorded and b.herbs.selected or nil
-    local rule, err
-    if not b.recorded then rule, err = ReadRule(b) end
+    local herbs = b.herbs.selected
+    local rule, err = ReadRule(b)
     if err then b.status:SetText(err); return end
     if herbs and not next(herbs) and not rule then b.status:SetText("Select resources or use a rule."); return end
-    local mode, radius = b.planning:Get()
-    if not b.recorded and not radius then b.status:SetText("Enter a detection range in yards."); return end
-    local draft, reason = R.Generate(b.zone.id, b.sessions.selected, herbs, visits, b.recorded, mode, radius,
-      b.weighted, b.source, rule, b.profession)
+    local draft, reason = R.Generate(b.zone.id, nil, herbs, visits, false, b.planMode, b.radius,
+      b.editing and b.editing.adaptive or false, b.source, rule, b.profession)
     if not draft then b.status:SetText(reason); return end
+    if b.style and b.style.color then
+      draft.color, draft.opacity, draft.thickness = b.style.color, b.style.opacity, b.style.thickness
+    end
     b.draft = draft
     if b.editing then preview = true end
   end
@@ -382,8 +330,8 @@ local function Build(b, preview)
     ClearFocus(b)
     Compare(b)
     R.Preview(b.draft, false, function(route)
-      if not route.recorded and b.draft == route then
-        b.planning:Set(route.mode, route.radius)
+      if b.draft == route then
+        b.planMode, b.radius = route.mode, route.radius
         Compare(b)
       end
     end)
@@ -420,69 +368,55 @@ local function SelectHerbs(b, action)
       end
     end
   end
-  list.selected, list.count = selected, Size(selected)
+  list.selected = selected
   Changed(b)
 end
 
-local function CreateList(b, x, sessions)
+local function CreateList(b, selectSite)
   local list = CreateFrame("Frame", nil, b)
-  local width = sessions and 272 or 430
-  list:SetSize(width, 303)
-  list:SetPoint("TOPLEFT", x, -112)
-  list.sessions, list.rows = sessions, {}
-  if sessions then
-    list.heading = H.Label(list, "GameFontNormal", "TOPLEFT", 4, -5)
-    list.all = H.UI.Button(list, "Use all", 0, 65, function()
-      if list.locked then return end
-      list.selected, list.count = nil, 0
-      Changed(b, true)
-    end, 0)
-    H.Label(list, "GameFontHighlightSmall", "TOPLEFT", 4, -34, "Saved discoveries keep sites, not paths.")
+  local width = 506
+  list:SetSize(width, 360)
+  list:SetPoint("TOPLEFT", 16, -90)
+  list.rows = {}
+  H.Label(list, "GameFontNormal", "TOPLEFT", 0, -5, "Find resource")
+  b.search = H.UI.Input(list, 105, 0, 240)
+  b.search:SetScript("OnTextChanged", function() if not b.loading and list.stats then ShowHerbs(b) end end)
+  b.sort = H.UI.Button(list, "", 0, 148, function()
+    b.sortIndex = b.sortIndex % #sorts + 1
+    ShowHerbs(b)
+  end, 0)
+  if selectSite then
+    list.all = H.UI.Button(list, "Show all sites", 0, 148, function() selectSite(nil) end, -34)
+    H.Label(list, "GameFontHighlightSmall", "TOPLEFT", 0, -41, "Click a resource to see its sites on the map.")
   else
-    H.Label(list, "GameFontNormal", "TOPLEFT", 0, -5, "Find yield")
-    b.search = H.UI.Input(list, 77, 0, 197)
-    b.search:SetScript("OnTextChanged", function() if not b.loading and list.stats then ShowHerbs(b) end end)
-    b.sort = H.UI.Button(list, "", 0, 148, function()
-      b.sortIndex = b.sortIndex % #sorts + 1
-      ShowHerbs(b)
-    end, 0)
-    list.all = H.UI.Button(list, "All", -352, 78, function() SelectHerbs(b, "all") end, -28)
-    list.none = H.UI.Button(list, "None", -268, 78, function() SelectHerbs(b, "none") end, -28)
-    list.invert = H.UI.Button(list, "Invert", -181, 81, function() SelectHerbs(b, "invert") end, -28)
-    list.high = H.UI.Button(list, "High value (50s+)", 0, 175, function() SelectHerbs(b, "high") end, -28)
+    list.all = H.UI.Button(list, "All", -411, 95, function() SelectHerbs(b, "all") end, -34)
+    list.none = H.UI.Button(list, "None", -309, 95, function() SelectHerbs(b, "none") end, -34)
+    list.invert = H.UI.Button(list, "Invert", -197, 105, function() SelectHerbs(b, "invert") end, -34)
+    list.high = H.UI.Button(list, "High value (50s+)", 0, 190, function() SelectHerbs(b, "high") end, -34)
   end
+  list.empty = H.Label(list, "GameFontHighlight", "TOP", 0, -151, "No matching resources")
   for i = 1, PAGE do
     local row = CreateFrame("Button", nil, list)
-    row:SetSize(width, 35)
-    row:SetPoint("TOPLEFT", 0, -55 - (i - 1) * 37)
+    row:SetSize(width, 39)
+    row:SetPoint("TOPLEFT", 0, -68 - (i - 1) * 43)
     H.UI.Highlight(row)
     row.bg = row:CreateTexture(nil, "BACKGROUND")
     row.bg:SetAllPoints()
-    if sessions then
-      row.label = Line(row, 7, -3, 258)
-      row.detail = Line(row, 26, -19, width - 30, "GameFontHighlightSmall")
-    else
-      row.icon = row:CreateTexture(nil, "ARTWORK")
-      row.icon:SetSize(28, 28)
-      row.icon:SetPoint("LEFT", 5, 0)
-      row.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-      row.label = Line(row, 39, -3, 245)
-      row.detail = Line(row, 39, -19, width - 45, "GameFontHighlightSmall")
-      row.price = Line(row, 290, -3, 132)
-      row.price:SetJustifyH("RIGHT")
-    end
+    row.icon = row:CreateTexture(nil, "ARTWORK")
+    row.icon:SetSize(30, 30)
+    row.icon:SetPoint("LEFT", 5, 0)
+    row.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    row.label = Line(row, 43, -5, 310)
+    row.detail = Line(row, 43, -21, width - 48, "GameFontHighlightSmall")
+    row.price = Line(row, 359, -5, 139)
+    row.price:SetJustifyH("RIGHT")
     row:SetScript("OnClick", function()
-      if list.locked then return end
       local item = list.items[(list.page - 1) * PAGE + i]
-      local key = sessions and item or item.id
+      if selectSite then selectSite(not (list.selected and list.selected[item.id]) and item or nil); return end
+      local key = item.id
       list.selected = list.selected or {}
-      if list.selected[key] then
-        list.selected[key], list.count = nil, list.count - 1
-        if list.count == 0 then list.selected = nil end
-      else
-        list.selected[key], list.count = true, list.count + 1
-      end
-      Changed(b, sessions)
+      list.selected[key] = not list.selected[key] or nil
+      Changed(b)
     end)
     list.rows[i] = row
   end
@@ -490,9 +424,9 @@ local function CreateList(b, x, sessions)
     list.page = list.page + delta
     DrawList(list)
   end
-  list.pageLabel = H.Label(list, "GameFontHighlight", "TOP", 0, -285)
-  list.previous = H.UI.Button(list, "Previous", -width / 2 - 33, 82, function() Page(-1) end, -279)
-  list.next = H.UI.Button(list, "Next", -width / 2 + 115, 82, function() Page(1) end, -279)
+  list.pageLabel = H.Label(list, "GameFontHighlight", "TOP", 0, -339)
+  list.previous = H.UI.Button(list, "Previous", -width / 2 - 33, 82, function() Page(-1) end, -333)
+  list.next = H.UI.Button(list, "Next", -width / 2 + 115, 82, function() Page(1) end, -333)
   list:EnableMouseWheel(true)
   list:SetScript("OnMouseWheel", function(_, delta) Page(-delta) end)
   return list
@@ -500,124 +434,83 @@ end
 
 local function CreateRules(b)
   local frame = CreateFrame("Frame", nil, b)
-  frame:SetPoint("TOPLEFT", 16, -421)
-  frame:SetSize(716, 52)
-  H.Label(frame, "GameFontHighlightSmall", "TOPLEFT", 0, 0,
-    "Match all filled fields. Checked resources are always included. Plan and inventory use Harvest goals.")
-  local function Field(key, label, x, offset, width, numeric)
-    H.Label(frame, "GameFontNormalSmall", "TOPLEFT", x, -28, label)
-    local box = H.UI.Input(frame, x + offset, -22, width)
+  frame:SetPoint("TOPLEFT", 535, -82)
+  frame:SetSize(355, 372)
+  H.UI.Section(frame, 0, 84, "Location filters")
+  H.Label(frame, "GameFontNormal", "TOPLEFT", 18, -34, "Profession")
+  b.professionButton = H.UI.Button(frame, "", -18, 165, function()
+    b.selections[b.profession] = b.herbs.selected
+    b.profession = nextProfession[b.profession]
+    b.herbs.selected = b.selections[b.profession]
+    Changed(b, true)
+  end, -27)
+  local function Field(key, label, y, numeric)
+    H.Label(frame, "GameFontNormal", "TOPLEFT", 18, y - 5, label)
+    local box = H.UI.Input(frame, 241, y, 96)
     if numeric then box:SetNumeric(true) end
     box:SetMaxLetters(numeric and 5 or 9)
     box:SetScript("OnTextChanged", function() FilterEdited(b) end)
     b[key] = box
   end
-  Field("minUnit", "Min unit (s)", 0, 70, 71)
-  Field("minNode", "Min node (s)", 151, 79, 71)
-  Field("top", "Top", 311, 29, 42, true)
-  Field("low", "Stock below", 392, 77, 50, true)
-  b.plan = H.UI.Button(frame, "", -59, 130, function()
+  Field("visits", "Minimum visits per site", -55, true)
+  H.UI.Section(frame, -92, 280, "Automatic resource rules")
+  local help = H.Label(frame, "GameFontHighlightSmall", "TOPLEFT", 18, -122,
+    "Resources must match all filled rules. Checked resources always count. Leave rules blank to use only the list on the left.")
+  help:SetWidth(318)
+  help:SetJustifyH("LEFT")
+  Field("minUnit", "Min. price per item (silver)", -174)
+  Field("minNode", "Min. value per visit (silver)", -204)
+  Field("top", "Top items by price", -234, true)
+  Field("low", "Stock below", -264, true)
+  b.plan = H.UI.Button(frame, "", -125, 212, function()
     b.usePlan = not b.usePlan
-    b.plan:SetText(b.usePlan and "Missing plan: on" or "Missing plan: off")
+    b.plan:SetText(b.usePlan and "Missing ingredients: on" or "Missing ingredients: off")
     Changed(b)
-  end, -22)
-  b.clearRules = H.UI.Button(frame, "Clear", 0, 54, function() SetRule(b); Changed(b) end, -22)
+  end, -298)
+  b.clearRules = H.UI.Button(frame, "Clear rules", -18, 99, function() SetRule(b); Changed(b) end, -298)
+  local goals = H.Label(frame, "GameFontHighlightSmall", "TOPLEFT", 18, -333,
+    "Stock and missing ingredients use the inventory and craft list in Harvest goals.")
+  goals:SetWidth(318)
+  goals:SetJustifyH("LEFT")
   return frame
 end
 
 local function CreateBuilder()
-  local b = H.UI.Dialog(748, 618)
+  local b = H.UI.Dialog(896, 586)
   b.title = H.Label(b, "GameFontNormalLarge", "TOPLEFT", 16, -13, "Create a farming route")
   H.UI.Window(b)
-  H.UI.Section(b, -37, 70)
-  H.UI.Section(b, -536, 37)
+  H.UI.Section(b, -37, 38)
+  H.UI.Section(b, -464, 72)
   b.close = H.UI.Button(b, "x", -10, 24, Back, -9)
   H.Label(b, "GameFontNormal", "TOPLEFT", 16, -49, "Zone")
-  b.previousZone = H.UI.Button(b, "<", -649, 30, function() ChooseZone(b, -1) end, -43)
-  b.zoneLabel = Line(b, 105, -49, 282)
-  b.blocks = H.UI.Button(b, "Zone blocks", -247, 110, function()
+  b.previousZone = H.UI.Button(b, "<", -804, 30, function() ChooseZone(b, -1) end, -44)
+  b.zoneLabel = Line(b, 99, -49, 268)
+  b.nextZone = H.UI.Button(b, ">", -492, 30, function() ChooseZone(b, 1) end, -44)
+  b.blocks = H.UI.Button(b, "Zone blocks", -370, 112, function()
     if b.zone then R.EditBlocks(b.zone.id, nil, false, function() b.draft = nil end) end
-  end, -43)
-  b.nextZone = H.UI.Button(b, ">", -210, 30, function() ChooseZone(b, 1) end, -43)
-  b.minimum = H.Label(b, "GameFontNormal", "TOPLEFT", 561, -49, "Minimum visits")
-  b.visits = H.UI.Input(b, 681, -43, 51)
-  b.visits:SetNumeric(true)
-  b.visits:SetMaxLetters(5)
-  b.visits:SetScript("OnTextChanged", function() FilterEdited(b) end)
-  H.Label(b, "GameFontNormal", "TOPLEFT", 16, -84, "Route name")
-  b.name = H.UI.Input(b, 105, -78, 268)
-  b.professionButton = H.UI.Button(b, "", -210, 154, function()
-    b.selections[b.profession] = b.herbs.selected
-    b.profession = nextProfession[b.profession]
-    b.herbs.selected = b.selections[b.profession]
-    b.herbs.count = Size(b.herbs.selected)
-    Changed(b, true)
-  end, -78)
-  b.mode = H.UI.Button(b, "", -16, 171, function()
-    if not b.zone then return end
-    if b.sessions.count ~= 1 or not H.Storage.Has(next(b.sessions.selected), "route") then
-      b.status:SetText("Select one session with a recorded path."); return
-    end
-    b.recorded = not b.recorded
-    Changed(b)
-  end, -78)
-  b.sessions = CreateList(b, 16, true)
-  b.herbs = CreateList(b, 302, false)
+  end, -44)
+  H.Label(b, "GameFontNormal", "TOPLEFT", 552, -49, "Route name")
+  b.name = H.UI.Input(b, 648, -44, 232)
+  b.herbs = CreateList(b)
   b.rules = CreateRules(b)
-  b.explanation = H.Label(b, "GameFontHighlight", "TOPLEFT", 322, -150,
-    "Recorded path\n\nKeep the original path in this zone. Resource and visit filters only apply to loops.")
-  b.explanation:SetWidth(370)
-  b.summary = Line(b, 16, -475, 716)
-  b.status = H.Label(b, "GameFontNormal", "TOPLEFT", 16, -498)
-  b.status:SetWidth(716)
+  b.summary = Line(b, 16, -474, 864)
+  b.status = H.Label(b, "GameFontNormal", "TOPLEFT", 16, -495)
+  b.status:SetWidth(864)
   b.status:SetJustifyH("LEFT")
-  b.planning = R.PlanControls(b, -543, function() b.draft = nil; b.status:SetText("Preview to see the new plan.") end)
-  b.adaptive = H.UI.Button(b, "Adaptive: off", -16, 175, function()
-    b.weighted = not b.weighted
-    b.adaptive:SetText(b.weighted and "Adaptive: on" or "Adaptive: off")
-    b.draft = nil
-    b.status:SetText("The location count is before adaptive routing. Preview to see the new plan.")
-  end, -543)
-  b.cancel = H.UI.Button(b, "Cancel", -650, 82, Back, -582)
-  b.base = H.UI.Button(b, "Base route: off", -483, 156, function()
+  b.cancel = H.UI.Button(b, "Cancel", -798, 82, Back, -548)
+  b.base = H.UI.Button(b, "Base route: off", -630, 156, function()
     b.source = not b.source and baseSource or nil
     for _, zone in ipairs(b.zones) do zone.total = nil end
     if b.source then
-      b.profession, b.weighted = "both", false
-      b.adaptive:SetText("Adaptive: off")
-      b.loading = true
+      b.profession, b.loading = "both", true
       b.visits:SetText("1")
       SetRule(b)
-      b.planning:Set("Exact", 0)
     end
     ChooseZone(b, 0)
-  end, -582)
-  b.preview = H.UI.Button(b, "Preview", -116, 90, function() Build(b, true) end, -582)
-  b.save = H.UI.Button(b, "Save route", -16, 94, function() Build(b, false) end, -582, "primary")
+  end, -548)
+  b.preview = H.UI.Button(b, "Preview", -138, 112, function() Build(b, true) end, -548)
+  b.save = H.UI.Button(b, "Save route", -16, 112, function() Build(b, false) end, -548, "primary")
   return b
-end
-
-local function FinishWindow(b)
-  local route = b.editing
-  if route then
-    b.zoneLabel:SetText(R.ZoneName(route.map))
-    if b.zone and not b.sourceError then
-      local master = R.Master(route)
-      local missing = b.herbs.count
-      if route.herbs then
-        for _, row in ipairs(b.herbs.stats) do if route.herbs[row.id] then missing = missing - 1 end end
-      end
-      if missing > 0 or master.sources and Size(master.sources) ~= b.sessions.count then
-        b.status:SetText("Some saved sources are missing. Review both lists before rebuilding.")
-      elseif not master.sources and not master.allSources then
-        b.status:SetText("Older route: choose source sessions or use all mapped resources in this zone.")
-      elseif route.recorded then
-        b.status:SetText("Saving replaces this recorded path with a loop through the selected resource sites.")
-      end
-    end
-  end
-  if route and route.mode then b.planning:Set(route.mode, route.radius)
-  elseif b.zone then b.planning:Set(R.DefaultPlan(b.zone.id)) end
 end
 
 local function Scan(b)
@@ -626,9 +519,10 @@ local function Scan(b)
   CancelSummary(b)
   b.draft, b.scanning, b.knowledgeRevision = nil, true, R.knowledgeRevision
   b.summary:SetText("")
-  b.status:SetText("Reading recorded paths and resource sites…")
+  b.status:SetText("Reading known resource sites…")
   for _, control in ipairs(b.scanControls) do control:Hide() end
   Work:Run(R, "builder", function(check)
+    check = ScanBudget(check)
     b.zones, b.zoneError = Zones(route, check)
     b.index = 1
     if map then
@@ -640,21 +534,180 @@ local function Scan(b)
     ChooseZone(b, 0, check, refresh and b.zones[b.index] and b.zones[b.index].id == map)
   end, function()
     if b.knowledgeRevision ~= R.knowledgeRevision then return Scan(b) end
-    if not refresh then FinishWindow(b) end
     b.scanning, b.ready = nil, true
-    b.previousZone:SetShown(not route)
-    b.nextZone:SetShown(not route)
-    b.sessions:Show()
-    b.save:Show()
-    b.preview:Show()
+    b.previousZone:SetShown(not route and #b.zones > 1)
+    b.nextZone:SetShown(not route and #b.zones > 1)
+    b.blocks:SetShown(b.zone ~= nil)
+    b.save:SetShown(b.zone ~= nil)
+    b.preview:SetShown(b.zone ~= nil)
     b.name:Show()
+    b.herbs:Show()
+    b.rules:Show()
   end, function(message)
     b.scanning, b.zones, b.zone = nil, nil, nil
-    b.status:SetText("Cannot load recorded routes: " .. tostring(message))
+    b.status:SetText("Cannot load resource sites: " .. tostring(message))
   end)
 end
 
+-- The catalog shows what was gathered, including sites excluded from routes.
+local function DisplaySites(b, item)
+  b.herbs.selected = item and {[item.id] = true} or nil
+  b.selected = item and item.id
+  local sites, kinds = {}, {}
+  local last, latest
+  if b.zone then
+    local zone = R.NewZone(b.zone.id)
+    for _, row in ipairs(b.herbs.stats) do
+      if not item or item == row then
+        if row.last and (not last or row.last > last) then last, latest = row.last, row.latest end
+        for _, point in ipairs(row.sites) do
+          local index = #sites + 1
+          sites[index] = point
+          local added, stop = R.AddStop(zone, sites, index)
+          if not added then sites[index] = nil end
+          kinds[stop] = kinds[stop] and kinds[stop] ~= row.profession and "both" or row.profession
+        end
+      end
+    end
+  end
+  b.sites, b.kinds = sites, kinds
+  b.summary:SetText((item and item.name or R.ProfessionName(b.profession)) .. "  ·  " .. #sites .. " locations")
+  b.latest:SetText(last and ("Last gather: %s  ·  %.1f, %.1f"):format(date("%d %b %Y %H:%M", last), latest.x * 100, latest.y * 100) or "")
+  DrawList(b.herbs)
+  b.redraw()
+end
+
+local function AddRecoveredRows(rows, map, profession)
+  local sites = R.db.recoveredSites and R.db.recoveredSites[map]
+  if not sites then return end
+  local groups = {}
+  for _, site in ipairs(sites) do
+    local kind = site.profession
+    if profession == "both" or profession == kind then
+      local row = groups[kind]
+      if not row then
+        row = {id = kind, profession = kind, recovered = true, sites = {}, locations = 0, visits = 0,
+          name = kind == "herbs" and "Recovered herb sites" or "Recovered mining sites"}
+        groups[kind], rows[#rows + 1] = row, row
+      end
+      row.locations = row.locations + 1
+      row.sites[row.locations] = site
+    end
+  end
+end
+
+local function ReadDiscoveries(b, delta)
+  local map = b.zone and b.zone.id or select(3, H.PlayerPosition())
+  local selected = not delta and b.selected
+  b.herbs:Hide()
+  b.summary:SetText("Reading zone discoveries…")
+  b.latest:SetText("")
+  local zones, index, rows, problem
+  Work:Run(b, "sites", function(check)
+    check = ScanBudget(check)
+    if delta and b.revision == R.knowledgeRevision then zones = b.zones
+    else zones, problem = Zones(nil, check, true) end
+    index = 1
+    if problem or #zones == 0 then return end
+    if delta then index = (b.index - 1 + delta) % #zones + 1
+    else
+      for i, zone in ipairs(zones) do if zone.id == map then index = i; break end end
+    end
+    local zone = zones[index]
+    local events = zone.events
+    rows = events[b.profession]
+    if rows then
+      for _, row in ipairs(rows) do if not row.recovered then row.price = H.Price(row.id) or false end end
+    else
+      rows, problem = R.HerbStats(zone.id, nil, nil, b.profession, nil, check, true, events)
+      if rows then AddRecoveredRows(rows, zone.id, b.profession) end
+      events[b.profession] = rows
+    end
+  end, function()
+    b.zones, b.index, b.zone = zones, index, zones[index]
+    b.revision = R.knowledgeRevision
+    b.previousZone:SetShown(#zones > 1)
+    b.nextZone:SetShown(#zones > 1)
+    b.zoneLabel:SetText(b.zone and (b.zone.name .. "  ·  " .. index .. " / " .. #zones) or "No zones")
+    b.herbs.stats = rows or {}
+    if delta then b.search:SetText("") end
+    ShowHerbs(b, true)
+    local item
+    if selected then
+      for _, row in ipairs(b.herbs.stats) do if row.id == selected then item = row; break end end
+    end
+    DisplaySites(b, item)
+    b.herbs:Show()
+    if problem then b.summary:SetText(problem)
+    elseif not b.zone then b.summary:SetText("No discoveries yet. Gather herbs or ore to add locations.") end
+  end, function(message) b.summary:SetText("Cannot read discoveries: " .. message) end)
+end
+
+local function CreateDiscoveries()
+  local b = H.UI.Dialog(1178, 548)
+  b.title = H.Label(b, "GameFontNormalLarge", "TOPLEFT", 16, -13, "Zone discoveries")
+  H.UI.Window(b)
+  b.close = H.UI.Button(b, "Back to routes", -16, 132, Back, -9)
+  b.recovery = Line(b, 207, -15, 628, "GameFontHighlightSmall")
+  b.recover = H.UI.Button(b, "Recover route sites", -158, 174, function()
+    if Work:Busy(b, "recover") then return end
+    b.recovery:SetText("Checking all zones, including Trash and saved versions…")
+    Work:Run(b, "recover", function(check)
+      return R.RecoverRouteSites(ScanBudget(check))
+    end, function(message) b.recovery:SetText(message) end, function(problem)
+      b.recovery:SetText("Recovery failed: " .. problem)
+    end)
+  end, -9)
+  H.UI.Section(b, -40, 38)
+  b.previousZone = H.UI.Button(b, "<", -1132, 30, function() ReadDiscoveries(b, -1) end, -47)
+  b.zoneLabel = Line(b, 55, -53, 275)
+  b.nextZone = H.UI.Button(b, ">", -818, 30, function() ReadDiscoveries(b, 1) end, -47)
+  b.professionButton = H.UI.Button(b, "", -656, 148, function()
+    b.profession = nextProfession[b.profession]
+    b.professionButton:SetText(R.ProfessionName(b.profession))
+    ReadDiscoveries(b, 0)
+  end, -47)
+  H.Label(b, "GameFontHighlightSmall", "TOPLEFT", 532, -54, "H: herbs     M: minerals     +: both     ·     Scroll to zoom. Drag to pan.")
+  b.herbs = CreateList(b, function(item) DisplaySites(b, item) end)
+  b.summary = Line(b, 16, -463, 506, "GameFontNormal")
+  b.latest = Line(b, 16, -486, 506)
+  H.Label(b, "GameFontHighlightSmall", "TOPLEFT", 16, -512, "Includes sites inside blocks. Route filters do not change this list.")
+  b.map = H.CreateRouteMap(b, 630, 420)
+  b.map.view:SetPoint("TOPLEFT", 532, -90)
+  b.map.controls:SetPoint("TOPRIGHT", -16, -47)
+  b.map.empty:SetText("No mapped discoveries yet.")
+  b.markers = {used = 0}
+  b.redraw = function()
+    if b.zone then H.ShowRouteArt(b.map, b.zone.id) else H.ResetRouteMap(b.map) end
+    for i, point in ipairs(b.sites) do H.MapSite(b.map, b.markers, i, point.x, point.y, b.kinds[i], 1) end
+    H.TrimMapSites(b.markers, #b.sites)
+  end
+  b:SetScript("OnHide", function()
+    Work:Cancel(b, "sites")
+    Work:Cancel(b, "recover")
+    b.search:ClearFocus()
+    b.herbs.stats, b.herbs.items, b.herbs.selected = nil, nil, nil
+    b.zones, b.zone, b.sites, b.kinds, b.selected = nil, nil, nil, nil, nil
+    H.TrimMapSites(b.markers, 0)
+    H.ResetRouteMap(b.map)
+  end)
+  return b
+end
+
+function R.OpenDiscoveries()
+  R.discoveries = R.discoveries or CreateDiscoveries()
+  local b = R.discoveries
+  b:SetScale(math.min(1, UIParent:GetWidth() / b:GetWidth(), UIParent:GetHeight() / b:GetHeight()))
+  b.recovery:SetText("Recover missing locations from all saved routes, Trash and versions.")
+  b.sortIndex, b.profession = 1, "both"
+  b.professionButton:SetText(R.ProfessionName(b.profession))
+  b.search:SetText("")
+  b:Show()
+  ReadDiscoveries(b)
+end
+
 function R.RefreshBuilder()
+  if R.discoveries and R.discoveries:IsShown() then ReadDiscoveries(R.discoveries) end
   local b = R.builder
   if not b or not b:IsShown() then return end
   if b.knowledgeRevision ~= R.knowledgeRevision then Scan(b) end
@@ -664,8 +717,7 @@ end
 function R.CreateWindow(route, style)
   if not R.builder then
     local b = CreateBuilder()
-    b.scanControls = {b.previousZone, b.nextZone, b.sessions, b.save, b.preview, b.name, b.mode, b.base,
-      b.professionButton, b.herbs, b.rules, b.minimum, b.visits, b.explanation, b.adaptive, b.planning}
+    b.scanControls = {b.previousZone, b.nextZone, b.blocks, b.save, b.preview, b.name, b.base, b.herbs, b.rules}
     R.builder = b
   end
   local b = R.builder
@@ -674,9 +726,7 @@ function R.CreateWindow(route, style)
   b.title:SetText(route and "Edit route filters" or "Create a farming route")
   b.save:SetText(route and "Save filters" or "Save route")
   b.zoneLabel:SetText(route and R.ZoneName(route.map) or "Loading zones…")
-  if route then b.name:SetText(style.box:GetText()) end
-  b.weighted = route and route.adaptive or false
-  b.adaptive:SetText(b.weighted and "Adaptive: on" or "Adaptive: off")
+  if route then b.name:SetText(style and style.box:GetText() or route.name) end
   b.loading, b.sortIndex = true, 1
   b.visits:SetText(tostring(route and route.minVisits or 1))
   SetRule(b, route and route.rule)

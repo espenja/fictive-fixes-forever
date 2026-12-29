@@ -8,37 +8,82 @@ local function ByName(a, b)
   return a.name < b.name
 end
 
-function R.HerbStats(map, selected, route, profession, observations, check)
-  local rows, groups = {}, {}
-  local _, err = R.EachHerb(map, selected, function(entry, point, log, visit)
-    if R.IsExcluded(route, point) then return end
-    local id = entry.id
-    if observations then
-      -- Preserve visit order without allocating a table per pickup.
-      local i = #observations
-      observations[i+1], observations[i+2], observations[i+3], observations[i+4] = id, point, log, visit
+-- Both route windows share one ordered scan. Keep only the fields used by
+-- filters, not decoded session histories or their trail and inventory data.
+function R.ResourceCatalog(check)
+  local cache = R.resourceCatalog
+  if cache and cache.db == R.db and cache.sessions == H.module.sessions and cache.revision == R.knowledgeRevision then
+    return cache.maps
+  end
+  local maps, lastLog, lastVisit, source, number = {}, nil, nil, nil, 0
+  local revision = R.knowledgeRevision
+  local _, err = R.EachHerb(nil, nil, function(entry, point, log, visit)
+    if lastLog ~= log then
+      lastLog, source = log, {imported = log.imported}
     end
+    if lastVisit ~= visit then lastVisit, number = visit, number + 1 end
+    local map = point.map
+    local events = maps[map]
+    if not events then events = {}; maps[map] = events end
+    local i = #events
+    events[i+1], events[i+2], events[i+3], events[i+4] = entry.id, point, source, number
+    events[i+5], events[i+6] = entry.name or false, H.Origin(entry, log)
+    events[i+7], events[i+8] = entry.count or 0, entry.at or false
+  end, nil, check)
+  if err then return nil, err end
+  if revision == R.knowledgeRevision then
+    R.resourceCatalog = {db = R.db, sessions = H.module.sessions, revision = revision, maps = maps}
+  end
+  return maps
+end
+
+local function Observe(rows, id, point, log, visit)
+  local i = #rows
+  rows[i+1], rows[i+2], rows[i+3], rows[i+4] = id, point, log, visit
+end
+
+function R.HerbStats(map, selected, route, profession, observations, check, browse, events, all)
+  local rows, groups = {}, {}
+  local function Include(id, point, log, visit, name, kind, count, at)
+    if all and not R.IsExcluded(nil, point) then Observe(all, id, point, log, visit) end
+    if profession and profession ~= "both" and profession ~= kind then return end
+    if not browse and R.IsExcluded(route, point) then return end
+    if observations then Observe(observations, id, point, log, visit) end
     local group = groups[id]
     if not group then
-      local row = {id = id, name = entry.name, price = H.Price(id) or false,
+      local row = {id = id, name = name, price = H.Price(id) or false,
         locations = 0, count = 0, sessions = 0, visits = 0}
       group = {zone = R.NewZone(map), points = {}, row = row}
+      if browse then row.sites = group.points end
       rows[#rows + 1], groups[id] = row, group
     end
     local row = group.row
-    local kind = H.Origin(entry, log)
     row.profession = row.profession and row.profession ~= kind and "both" or kind
     -- Imports prove only a location. Never use them as yield samples.
     if not log.imported then
-      row.count = row.count + entry.count
+      row.count = row.count + count
+      if browse and at and (not row.last or at >= row.last) then
+        row.last, row.latest = at, point
+      end
       if group.log ~= log then group.log, row.sessions = log, row.sessions + 1 end
       if group.visit ~= visit then group.visit, row.visits = visit, row.visits + 1 end
     end
     local index = row.locations + 1
     group.points[index] = point
-    if R.AddStop(group.zone, group.points, index) then row.locations = index end
-  end, R.Profession(route, profession), check)
-  if err then return nil, err end
+    if R.AddStop(group.zone, group.points, index) then row.locations = index else group.points[index] = nil end
+  end
+  profession = R.Profession(route, profession)
+  if events then
+    for i = 1, #events, 8 do
+      Include(events[i], events[i+1], events[i+2], events[i+3], events[i+4], events[i+5], events[i+6], events[i+7])
+      if check then check() end
+    end
+  else
+    local _, err = R.EachHerb(map, selected, function(entry, point, log, visit)
+      Include(entry.id, point, log, visit, entry.name, H.Origin(entry, log), entry.count, entry.at)
+    end, profession, check)
+    if err then return nil, err end
+  end
   addonTable.Work:Sort(rows, ByName, check)
   return rows
 end

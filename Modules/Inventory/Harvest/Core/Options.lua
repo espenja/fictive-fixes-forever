@@ -20,7 +20,7 @@ local function Toggle(key, name, order, desc)
 end
 
 Toggle("record", "Record outdoor farming insights", 51, "Record server time, zone, subzone and gathering yields while the session is active. This does not control route recordings.")
-Toggle("positions", "Keep resource coordinates and map cells", 52, "Save gathering locations for maps and site visits even when you don't record movement.")
+Toggle("positions", "Keep resource coordinates and map cells", 52, "Save herb and mining locations for routes even when no session is running or the session is paused.")
 Toggle("players", "Record anonymous player encounters", 53, "On by default. Store counts, faction and visible time, never names or player IDs.")
 Toggle("background", "Background player detection", 53.5, "Temporarily enable friendly player nameplates during outdoor tracking. Fade standard player plates if they were off. Custom plates may remain visible. Changes wait for combat to end.")
 args.insights_background.disabled = function() return not I.Enabled("record") or not I.Enabled("players") end

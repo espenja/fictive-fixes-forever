@@ -55,6 +55,13 @@ local function Cell(p)
   return min(HEIGHT - 1, floor(p.y * HEIGHT)) * W + min(W - 1, floor(p.x * W)) + 1
 end
 
+function R.BlockedSite(route, site)
+  local zone, own = R.ZoneBlocks(route.map), route.blocked
+  if not zone and not own then return false end
+  local key = Cell(site)
+  return not not (zone and zone[key] or own and own[key])
+end
+
 -- Search blocked legs with A*. Manhattan distance matches the four-way grid.
 local function Detour(zone, own, a, b, out, map)
   if Clear(zone, own, a, b) then return true end
@@ -213,17 +220,53 @@ local function BeforeDetours(route)
   end
 end
 
-function R.BlockReview(route, original)
-  local points, err = R.ClearPath(route, original or route.points)
-  if points == route.points or original and points and H.Storage.Equal(points, route.points, true) then return end
-  if original and not points then return R.BlockReview(route) end
-  local draft
-  if points then
-    draft = {points = points, map = route.map, name = route.name, recorded = route.recorded,
-      closed = R.PathClosed(route, original or route.points), spawns = route.spawns, trailSites = route.trailSites,
-      mode = route.mode, radius = route.radius, profession = route.profession,
-      color = route.color, opacity = route.opacity, thickness = route.thickness}
+-- A detour can miss nodes that were covered by a straight leg. Rebuild
+-- generated routes from their locations, but keep manual and recorded bends.
+local function Reroute(route, mask, original)
+  local source = original or route.points
+  local draft = {map = route.map, name = route.name, recorded = route.recorded, blocked = mask,
+    closed = R.PathClosed(route, source), spawns = route.spawns, trailSites = route.trailSites,
+    mode = route.mode, radius = route.radius, profession = route.profession,
+    ignoreUnreachable = route.ignoreUnreachable, ignoredSpawns = route.ignoredSpawns,
+    color = route.color, opacity = route.opacity, thickness = route.thickness}
+  if draft.spawns and draft.mode and not draft.recorded and not R.ManualPoints(route) and not R.UnsavedPoints(route) then
+    return R.Plan(draft, draft.spawns, draft.mode, draft.radius)
   end
+  local points, err = Avoid(draft, source, R.ZoneBlocks(route.map), mask)
+  if not points then return nil, err end
+  draft.points = points
+  return draft
+end
+
+local function Affected(route)
+  local points = route.points
+  local previous = R.PathClosed(route, points) and points[#points]
+  for _, p in ipairs(points) do
+    if not R.ClearSegment(route, not p.gap and previous or p, p) then return true end
+    previous = p
+  end
+end
+
+local function ApplyPath(route, draft)
+  route.points, route.closed, route.needsDetour = draft.points, draft.closed, nil
+  route.ignoredSpawns, route.ignoreUnreachable = draft.ignoredSpawns, draft.ignoreUnreachable
+end
+
+local function TargetsChanged(route, previous, current)
+  if not route.spawns or R.ManualPoints(route) or R.UnsavedPoints(route) then return false end
+  for _, site in ipairs(route.spawns) do
+    local key = Cell(site)
+    if not (route.blocked and route.blocked[key]) and (previous and previous[key]) ~= (current and current[key]) then return true end
+  end
+  return false
+end
+
+function R.BlockReview(route, original, changed)
+  if not original and not changed and not Affected(route) then return end
+  local draft, err = Reroute(route, route.blocked, original)
+  if original and not draft then return R.BlockReview(route) end
+  if draft and draft.closed == route.closed and H.Storage.Equal(draft.points, route.points, true)
+      and H.Storage.Equal(draft.ignoredSpawns, route.ignoredSpawns, true) then return end
   return {route = route, draft = draft, error = err, revision = route.revision, zoneMask = R.ZoneBlocks(route.map)}
 end
 
@@ -234,7 +277,7 @@ function R.ApplyDetour(entry, automatic)
   end
   local ok, err = R.Remember(route, automatic and AUTO or "Avoid zone blocks")
   if not ok then return nil, err end
-  route.points, route.closed, route.needsDetour = entry.draft.points, entry.draft.closed, nil
+  ApplyPath(route, entry.draft)
   R.Touch(route)
   if not automatic then H.Storage.Optimize(); R.Changed() end
   R.RefreshRoutePreview(route)
@@ -244,10 +287,10 @@ end
 function R.SaveBlocks(map, route, localOnly, cells)
   local mask = next(cells) and cells or nil
   if localOnly then
-    local points, err = Avoid(route, route.points, R.ZoneBlocks(map), mask)
-    if not points then return nil, err end
-    route.points, route.closed = points, R.PathClosed(route, route.points)
-    route.blocked, route.needsDetour = mask, nil
+    local draft, err = Reroute(route, mask)
+    if not draft then return nil, err end
+    ApplyPath(route, draft)
+    route.blocked = mask
     if route.id then R.Touch(route) end
     H.Storage.Optimize()
     R.Changed()
@@ -267,7 +310,8 @@ function R.SaveBlocks(map, route, localOnly, cells)
     if item.map == map and not item.trashed then
       local manual = R.ManualPoints(item) or R.UnsavedPoints(item)
       local original = erased and not manual and BeforeDetours(item)
-      local entry = (mask or original) and R.BlockReview(item, original)
+      local changed = not manual and TargetsChanged(item, previous, mask)
+      local entry = (mask or original or changed) and R.BlockReview(item, original, changed)
       item.needsDetour = entry and true or nil
       if not entry then
         R.ResumeBase(item)
@@ -284,8 +328,8 @@ function R.SaveBlocks(map, route, localOnly, cells)
   if updated then H.Storage.Optimize() end
   -- Unsaved previews can change immediately. Save checks the path again.
   if route and not route.id then
-    local points = R.ClearPath(route, route.points)
-    if points then route.points, route.closed = points, R.PathClosed(route, route.points) end
+    local draft = Reroute(route, route.blocked)
+    if draft then ApplyPath(route, draft) end
   end
   R.Changed()
   return true, nil, reviews

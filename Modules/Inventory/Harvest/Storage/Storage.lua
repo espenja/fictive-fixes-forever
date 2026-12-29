@@ -505,7 +505,8 @@ local function Schema(char)
   if char.herbSessions ~= nil and type(char.herbSessions) ~= "table" then return "Invalid Harvest sessions" end
   local routes = char.herbRoutes
   if routes ~= nil and (type(routes) ~= "table" or type(routes.items) ~= "table"
-      or routes.knowledge ~= nil and type(routes.knowledge) ~= "table") then return "Invalid Harvest routes" end
+      or routes.knowledge ~= nil and type(routes.knowledge) ~= "table"
+      or routes.recoveredSites ~= nil and type(routes.recoveredSites) ~= "table") then return "Invalid Harvest routes" end
   if char.herbSessionActive ~= nil and type(char.herbSessionActive) ~= "boolean" then return "Invalid active session flag" end
   if char.herbSessionActive and (not char.herbSessions or #char.herbSessions == 0) then return "Missing active session" end
 end
@@ -599,6 +600,18 @@ function S.Validate(check, char)
       end
     end
     if check then check() end
+  end
+  for map, sites in pairs(routes.recoveredSites or {}) do
+    local valid = type(map) == "number" and ValidRows(sites, "recoveredSites", check)
+    if valid then
+      for _, site in ipairs(sites) do
+        if site.map ~= map or (site.profession ~= "herbs" and site.profession ~= "mining")
+            or type(site.x) ~= "number" or site.x < 0 or site.x > 1
+            or type(site.y) ~= "number" or site.y < 0 or site.y > 1 then valid = false; break end
+        if check then check() end
+      end
+    end
+    if not valid then problems[#problems+1] = "Invalid recovered sites for map " .. tostring(map) end
   end
   for id, saved in pairs(routes.knowledge or {}) do
     local err

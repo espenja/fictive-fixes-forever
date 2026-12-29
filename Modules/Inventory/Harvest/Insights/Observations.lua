@@ -259,9 +259,19 @@ local function Capture(target, profession, visit, node)
   return bucket, I.Nearby()
 end
 
+-- Route discovery does not require a running Insights sampler or a movement trail.
+local function GatherLocation()
+  if H.Storage.clearing or not I.Enabled("positions") then return end
+  local x, y, map = H.PlayerPosition()
+  if x then return {x = x, y = y, map = map} end
+end
+
 -- Until item data confirms a material, keep the sample off the saved pickup.
 function I.CapturePending(row)
-  if not timer then return end
+  if not timer then
+    row.anchor = GatherLocation()
+    return
+  end
   local a = row.action
   row.bucket, row.nearby = Capture(row, a.profession, a.visit, not a.visit)
   if not row.bucket then return end
@@ -280,11 +290,19 @@ function I.Pickup(e, row)
   local b, nearby, watch, attempt
   if row then
     -- A clear can remove the original observations while item data loads.
-    if not row.bucket or H.Storage.clearing or row.observations ~= M.log.observations then return end
+    if H.Storage.clearing then return end
+    if not row.bucket then
+      if not e.point then e.location = row.anchor end
+      return
+    end
+    if row.observations ~= M.log.observations then return end
     b, nearby, watch, attempt = row.bucket, row.nearby, row.watch, row.attempt
     e.serverAt, e.tracking, e.skill, e.location = row.serverAt, row.tracking, row.skill, row.location
   else
-    if not timer then return end
+    if not timer then
+      if not e.point then e.location = GatherLocation() end
+      return
+    end
     b, nearby = Capture(e, profession, e.visit, e.node)
     if not b then return end
     watch = playerWatch

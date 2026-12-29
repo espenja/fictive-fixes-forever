@@ -62,7 +62,7 @@ file and its backup before changing versions or restoring a known good copy.
 
 Export Harvest after finishing the session and waiting for maintenance to end.
 This private transfer includes sessions, paths, pickups, observations, visits,
-price history, discoveries, routes, linked copies, Trash, revisions, route
+price history, discoveries, recovered sites, routes, linked copies, Trash, revisions, route
 performance and exclusions. It includes your labels and timestamps. It omits
 return reminders, temporary map choices and active session state. Normal
 retention still applies after import. It is not a byte-for-byte backup.
@@ -244,6 +244,14 @@ it. Close it with x to keep tracking in the background. Stop ends the session
 and keeps it in History. Deleting the active session ends it without saving it.
 Loot, gold rewards and dungeon visits never start a session on their own.
 
+Harvest remembers successful herb and mining gathers by zone even without
+an active session. This includes paused sessions and gathers where you choose
+Not now. Turn off "Keep resource coordinates and map cells" to stop saving
+these locations. A session records your run for reports and playback.
+You don't need to convert old data. Routes read existing mapped pickups,
+archived records and saved discoveries. Updating a route no longer limits
+it to the sessions you selected when you created it.
+
 A gather that matches your view can offer to start a session. Click Start to
 include the pending yields once. Not now discards the offer and pauses new
 start prompts for 10 minutes by default. Change "Wait after Not now (minutes)"
@@ -368,7 +376,7 @@ Under Quick settings > Maps, turn on Quick drawing tools. Select Brush or
 Eraser below the minimap and left-drag on the minimap. Use - and + to change
 the brush size. Red marks are Zone blocks, shared by all routes in the zone.
 Size 1 marks one cell, 1/384 of the zone width. Hover to preview the selected
-brush or eraser footprint. Drag the Quick edit title to move the panel; its
+brush or eraser footprint. Drag the Size label to move the panel; its
 position is saved. Release to save a stroke.
 Click the selected tool again to restore normal minimap
 clicks. The tools pause in combat and when your map position is unavailable.
@@ -464,20 +472,46 @@ Plan a gathering loop
   trail for each zone. Two spots make a single leg. Three or more make a loop.
   The lines don't account for cliffs, water or other obstacles.
 
-  Click Save to Routes to keep a separate route for each zone. Rebuild loop
-  includes new pickups from an ongoing session. Saving creates a new copy.
+  Playback uses the zones you visited, but plans from all known resources
+  in those zones. Rebuild loop includes new discoveries. Click Save to Routes
+  to keep a separate copy for each zone.
+
+Zone discoveries
+  Harvest prepares the zone list in the background after login or /reload.
+  Zone discoveries and Create route share this work. If you open either window
+  immediately, it waits for the scan to finish. Scanning pauses during combat.
+  Open /fffroutes and click Zone discoveries. Use < and > to switch zones.
+  Search by resource name or switch between all resources, herbs and minerals.
+  Each row shows distinct sites, quantity gathered and visits. Gathering at a
+  known site adds a visit without adding a new site. Click a row to show just
+  that resource on the map and see the time and coordinates of its last gather.
+  Show all sites clears the selection. No route or active session is needed.
+  Route filters, exclusions and painted blocks never delete these discoveries.
+
+  Before deleting old routes, click Recover route sites and wait for the result.
+  Harvest checks all zones, including routes in Trash and saved versions.
+  It saves missing herb and mining locations separately from the routes. Sites
+  within 15 yards of a known site of the same profession count as duplicates.
+  You can run recovery again. Closing the window cancels an unfinished scan.
+  Recovery skips unverified waypoints. Keep those routes if you need their paths.
+
+  Click Recovered herb sites or Recovered mining sites to see these locations.
+  They count toward routes with minimum visits set to 1 and no yield filters.
+  A location alone cannot tell you what dropped or how often you gathered there.
+  Recovery does not add visits, quantities or prices.
 
 Saved routes
   Click Routes on the tracker or type /fffroutes. The library belongs to this
   character. Previously saved loops appear here automatically. Saved routes
   survive session deletion, recording cleanup and changes to the tracker view.
   Search by name or zone. View previews the path without changing either map.
-  Edit changes the name, color, opacity and thickness. Duplicate makes an
+  Edit changes the name, color, opacity and thickness. Pick a preset or enter
+  a six-digit RGB color such as #39B8FF. Duplicate makes an
   independent copy with Manual visibility switched off.
 
   For one map of all known sites, choose Create route, select a zone and
-  turn on Base route. Preview and save the loop. It combines all sessions,
-  saved discoveries and sites from every route outside Trash in that zone.
+  turn on Base route. Preview and save the loop. It combines zone discoveries
+  with sites from every route outside Trash in that zone.
   It merges sites within 15 yards and ignores travel points. Unfiltered base
   routes add new gathering sites automatically, even in Calm mode. Harvest
   waits for point edits, filter edits and tracked runs to finish. It keeps
@@ -487,19 +521,19 @@ Saved routes
   Duplicate the base before filtering it.
 
   Sites known only from routes count as locations, not extra visits. You can
-  filter them by profession. Selecting specific yields or sessions requires
+  filter them by profession. Selecting specific yields requires
   matching discoveries, so sites without that information drop out.
 
-  To make a specialized loop from an evening's route, click Duplicate. On
-  the copy choose Edit > Edit filters. Select the resources and sessions to use,
-  then set minimum visits, adaptive routing, planning mode and detection range.
+  To make a specialized loop, click Duplicate. On the copy choose Edit > Edit
+  filters. Select resources and set minimum visits. Use Preview to change
+  the planning mode and detection range beside the map.
   Preview the result and click Save filters to rebuild the copy in place.
   Cancel leaves the route unchanged. The copy starts with Manual visibility
   off. Turn it on when you're ready to follow it.
 
   Rebuilding a standard route replaces its generated waypoints. Manually placed
   anchors stay fixed while Recalculate and Review update remove unused bends
-  only when every known location remains covered.
+  only when every required location remains covered.
   Harvest inserts a waypoint only when needed to cover a known location at the
   selected detection range. If a clear path cannot cover every location, the
   update is rejected and the existing route remains unchanged.
@@ -508,14 +542,16 @@ Saved routes
   discoveries retain professions, item IDs, names, locations, quantities and gathering times,
   not the deleted trail, player observations or the session name. Locations
   lost before this change can't be recovered from unlabelled waypoints.
-  New routes remember selected sessions. For older routes, select the evening's
-  sessions yourself. Use all clears a selection. Update from history expands
-  the session selection to all retained sessions, not just the original evening.
+
 
   In Create route, choose a zone and click Zone blocks. You can also open
-  Zone blocks from a route preview or its point editor. Red marks apply to
-  every route in that zone. Route blocks adds pink marks to this route only.
-  Left-drag to paint, right-drag to erase, and use - or + to resize the brush.
+  Edit zone blocks or Edit route blocks on the preview map. Red marks apply
+  to every route in the zone. Pink marks apply to this route only.
+  The planner skips locations inside either color, even within detection range.
+  They don't count as covered or missed. Erase the blocks to include them again.
+  Ignore unreachable also skips disconnected areas outside the painted cells.
+  Left-drag to paint, right-drag to erase. Release to stop. Use - or + to
+  change the brush radius by one map cell at a time. Click Save blocks.
   Scroll to zoom and Shift-drag to pan. Saving zone blocks here or on the
   minimap automatically reroutes crossing paths without hand-edited points.
   For hand-edited paths, preview each detour and click Recalculate this route
@@ -537,13 +573,11 @@ Saved routes
 
   Click Create route and choose a zone. Choose All resources, Herbalism or
   Mining independently of the tracker. Older routes stay Herbalism-only until
-  you change them. Pick yields or sessions to narrow the lists. A yield marks
+  you change them. Pick yields to narrow the list. A yield marks
   where you found it: Arcane Crystal isn't a separate deposit or a guaranteed
   drop. Minimum visits counts visits, not casts or stacks.
-  Select one session and click Use recorded path to
-  keep the path you actually took instead of calculating a loop.
-  Preview, then Save route. Update from history adds matching stops from all
-  retained sessions in the zone, keeps earlier stops and reorders the loop.
+  Preview, then Save route. Review update includes matching discoveries from
+  the whole zone, keeps earlier stops and reorders the loop.
   Review the preview before applying. It keeps the original profession,
   resource and visit filters. Recorded paths do not change.
 
@@ -552,9 +586,9 @@ Route families and discoveries
   discovery dates, point count, estimated coverage and travel time. Travel
   assumes 14 yards per second without gathering, terrain or loading delays.
 
-  Use Create linked copy to share the master's source sessions. A linked copy
-  has its own profession, filters, planning settings, waypoints and appearance. Change
-  source sessions on the master. Duplicate still makes an independent copy.
+  Use Create linked copy to share family exclusions and review updates together.
+  A linked copy has its own profession, filters, planning settings, waypoints
+  and appearance. Duplicate makes an independent copy.
   Deleting the master permanently makes its linked copies independent.
 
   A new mapped location can flag a route for review. Harvest checks saved
@@ -562,11 +596,10 @@ Route families and discoveries
   Stop your session to see
   new spots, revisits and affected routes. Choose Later to keep farming without
   changing any paths. Tools > Review rebuild previews just that route. Review
-  linked updates uses the master's selected sessions for its linked copies.
-  Review all zone sources expands the master and linked copies to all sources
-  in the zone. Browse the proposed changes and preview their maps. Apply all
-  proposed updates commits the valid plans and skips unavailable ones. If the
-  master cannot expand, its linked copies skip that expansion too. Unreadable
+  linked updates previews the linked copies. Review whole family includes
+  the master too. Browse the proposed changes and preview their maps. Apply
+  all proposed updates saves valid plans and skips unavailable ones. If the
+  master update fails, the family update skips its linked copies. Unreadable
   saved discoveries block rebuilds and exports instead of silently dropping
   sites. Closing the review discards all drafts. Rebuilding a trail turns it
   into a loop.
@@ -579,9 +612,9 @@ Route families and discoveries
 Selecting and excluding resources
   In Create route or Edit filters, search by name and click Sort to cycle
   through name, market price, frequency and location count. Each yield shows
-  locations, quantity, visits, sessions and current unit value.
+  locations, quantity, visits and current unit value.
   Select All, None, Invert or high-value materials (50 silver or more). The live
-  summary counts matches before adaptive routing. Preview compares distance,
+  summary counts matching resources and sites. Preview compares distance,
   travel time and coverage against your saved route.
 
   Optional rules intersect: set a minimum unit price or average value per
@@ -690,7 +723,7 @@ Farming insights
   was absent or reveal its respawn timer.
 
   Use Find Herbs or Find Minerals and set your range to record passes near known
-  locations. In Routes > Create route, Adaptive is optional. It weighs the
+  locations. Older routes with Adaptive enabled still weigh the
   chance of gathering and estimated value per pass. After five sampled passes
   it can skip low-value stops with at most 25% success. Direct gathers without
   a sampled approach don't raise that rate. At least two stops are kept.
@@ -857,7 +890,7 @@ Gathering detection and coverage
   A value of 0 keeps new routes Exact. Once you set a range, new loops
   default to Balanced on maps with a known scale. Saved paths don't change.
 
-  In Create route, click the mode name to cycle through the choices. Set the
+  In Preview or View, click the mode name to cycle through the choices. Set the
   range in yards by typing, dragging the slider or clicking + and -. Preview
   shows how far the route can pass from each location.
     Exact          Visit every known location. No shortcuts.
@@ -874,15 +907,17 @@ Gathering detection and coverage
   Terrain, tracking delays and whether a herb has spawned can affect results.
 
   For an existing loop, choose View, change the mode or radius, and click
-  Recalculate. In Playback > Plan herb loop, click Optimize zone instead.
+  Recalculate path. In Playback > Plan gathering loop, click Optimize zone instead.
   Check the figures before clicking Save points. Undo or Cancel keeps the
   previous path. Reset points discards manual bends and builds a fresh route
-  from saved herb locations. Set default range affects future routes only.
-  Saved herb locations stay separate from waypoints. Zone-wide and route-only
+  from saved resource locations. Use measured range uses your calibration.
+  Set default range affects future routes only. Outside Exact mode the planner
+  can move waypoints away from resource locations and shorten a loop as long
+  as the path passes within range. Zone-wide and route-only
   blocked areas constrain new stops and detours. Coverage is checked after
   detours; if blocks prevent full coverage, recalculation keeps the old route.
   Older saved routes use their last waypoints as a starting point.
-  Update from history adds locations and rebuilds the path using its saved
+  Review update adds locations and rebuilds the path using its saved
   mode and radius. Duplicate first if you want to keep manual detours.
   Recorded paths aren't recalculated.
 

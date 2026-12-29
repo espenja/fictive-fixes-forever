@@ -5,14 +5,14 @@ local function herb(x, id)
 end
 local first = {start=1000, pickups={herb(0.1),herb(0.3),herb(0.6,13467)}}
 local second = {start=1000, pickups={herb(0.8)}}
-m.sessions = {first,second}
+m.sessions = {first}
 R.db = {items={},serial=0}
 R.items = R.db.items
 local master=R.Save(assert(R.Generate(17,{[first]=true},nil,1,false,'Exact',0)))
 local child=R.LinkedCopy(master)
 local separate=R.Duplicate(child)
 assert(child.parentID==master.id and not separate.parentID and not child.enabled)
-assert(R.SourceSet(child)[first] and not R.SourceSet(child)[second])
+assert(not child.sources and child.allSources)
 child.herbs={[13463]=true}
 local tools=R.ShowTools(child)
 assert(tools.source.text:find('Master:') and tools.herbs.text:find('Dreamfoil') and not tools.herbs.text:find('Icecap'))
@@ -22,7 +22,7 @@ assert(#plans==1 and #plans[1].draft.points==2 and #child.points==3)
 assert(R.ApplyProposals(plans)==1 and #child.points==2 and #master.points==3)
 assert(R.ApplyProposals(plans)==0, 'Stale previews must not replace a newer revision')
 R.KeepKnowledge(first); table.remove(m.sessions,1)
-local source=next(R.SourceSet(child))
+local source=R.Sources(17)[1]
 assert(source.knowledge and #source.pickups==3 and source.pickups[1].at==1000 and not source.route)
 assert(#R.Propose(child).points==2 and R.SourceID(second)~=source.routeSourceID)
 local p=source.pickups[1].location
@@ -40,7 +40,10 @@ assert(R.IsExcluded(separate,p) and R.IsExcluded(nil,p) and not R.IsExcluded(nil
 assert(R.Exclude(master,'Zone',p,nil))
 R.ResetDiscoveryIndex()
 local discovery=herb(0.95)
+m.sessions[1]=second
 second.pickups[2]=discovery
+master.sources={[source.routeSourceID]=true} -- A route saved with a session filter.
+assert(#R.Propose(child).spawns==4 and #master.points==3, 'Include the whole zone without changing saved paths')
 R.Discover(second,discovery)
 while stepDiscovery() do end
 assert(child.pendingUpdate and #child.points==2 and #master.points==3)
@@ -48,7 +51,7 @@ R.ReviewDiscoveries()
 local updates=R.ReviewPlans(master,true,true)
 assert(#updates==2 and #updates[1].draft.points==5 and #updates[2].draft.points==4)
 assert(R.ApplyProposals(updates)==2 and #separate.points==3 and not child.pendingUpdate)
-assert(not R.SourceSet(child) and #child.points==4 and #master.points==5)
+assert(not master.sources and #child.points==4 and #master.points==5)
 R.Trash(master); R.Delete(master)
 assert(not child.parentID and #child.points==4 and not child.trashed)
 
@@ -120,13 +123,14 @@ local drop=herb(0.9)
 drop.id,drop.gathered,drop.node=12363,nil,nil
 mixed.pickups[#mixed.pickups+1]=drop
 m.sessions={mixed}
+R.db={items={},serial=0}
+R.items=R.db.items
 local chosen={[mixed]=true}
 mixed.route={}
 for i,e in ipairs(mixed.pickups) do mixed.route[i],e.point=e.location,i end
 local trail=assert(R.Generate(17,chosen,nil,1,true))
 assert(#trail.trailSites==3 and trail.trailSites[1].profession=='both' and not trail.spawns)
-local loops=H.BuildHerbLoops(mixed,'mining')
-local loop=R.LoopDrafts(mixed,loops,false,'mining')[17]
+local loop=R.LoopDrafts(mixed,'mining')[17]
 assert(loop.profession=='mining' and #loop.spawns==2 and loop.spawns[1].profession=='mining')
 local combined=R.Save(assert(R.Generate(17,chosen,nil,1,false,'Exact',0)))
 assert(combined.profession=='both' and #combined.spawns==3 and combined.spawns[1].profession=='both')
@@ -142,7 +146,7 @@ assert(R.ApplyFilters(minerals,mine) and minerals.profession=='mining' and combi
 assert(not R.Generate(17,chosen,nil,2,false,'Exact',0,false,minerals), 'Repeated casts are not visits')
 local detached=R.KeepKnowledge(mixed)
 m.sessions={}
-local retained=next(R.SourceSet(minerals))
+local retained=R.Sources(17)[1]
 assert(retained.routeSourceID==detached and retained.pickups[5].profession=='mining')
 assert(retained.pickups[5].visit==3 and retained.pickups[5].action==5 and retained.pickups[5].firstAction)
 assert(#R.Propose(minerals).spawns==2 and #R.Propose(combined).spawns==3 and #R.Propose(old).spawns==2)

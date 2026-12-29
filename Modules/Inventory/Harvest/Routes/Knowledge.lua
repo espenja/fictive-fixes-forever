@@ -1,16 +1,18 @@
--- Active and archived sessions already contain mapped pickups. Store a separate, compact
--- discovery record when that history goes away, never another copy of the full trail.
+-- Sessions already contain mapped pickups. Keep only the yields and coordinates
+-- for gathers outside a recording and for sessions the player deletes.
 local _, addonTable = ...
 local H = addonTable.Harvest
 local R = H.Routes
 local detached = setmetatable({}, {__mode = "kv"})
 R.knowledgeRevision = 0
 
+local function NextSource()
+  R.db.sourceSerial = (R.db.sourceSerial or 0) + 1
+  return R.db.sourceSerial
+end
+
 function R.SourceID(log)
-  if not log.routeSourceID then
-    R.db.sourceSerial = (R.db.sourceSerial or 0) + 1
-    log.routeSourceID = R.db.sourceSerial
-  end
+  if not log.routeSourceID then log.routeSourceID = NextSource() end
   return log.routeSourceID
 end
 
@@ -47,7 +49,7 @@ local function Store(log, rows)
     maps = maps, count = #rows}
   R.knowledgeRevision = R.knowledgeRevision + 1
   if log.imported then R.IndexImportedSites(rows) end
-  if R.builder then R.RefreshBuilder() end
+  if R.builder or R.discoveries then R.RefreshBuilder() end
   return id
 end
 
@@ -131,6 +133,46 @@ local function Load(id, saved, check)
     name = saved.imported and "Imported discoveries" or "Saved discoveries", imported = saved.imported}
   detached[saved] = log
   return log
+end
+
+-- Keep an open page per map. Finish a whole visit before starting another
+-- page, so split stacks and repeated strikes never count as extra visits.
+local pages = {}
+local function OpenPage(map, at)
+  local knowledge = R.db.knowledge or {}
+  R.db.knowledge = knowledge
+  local page = pages[map]
+  if page and knowledge[page.id] == page.saved then
+    if page.saved.count < 64 then return page end
+    if not addonTable.Work:Busy(R, "discovery") then
+      local data = Pack(page.saved.rows)
+      if data then page.saved.data, page.saved.rows = data, nil end
+    end
+  end
+  local saved = {start = at, maps = {[map] = true}, rows = {}, count = 0}
+  local id = NextSource()
+  knowledge[id] = saved
+  page = {id = id, saved = saved, log = Load(id, saved)}
+  pages[map] = page
+  return page
+end
+
+function R.SaveGather(e, site)
+  local page = site.page or OpenPage(site.map, e.at)
+  local saved, rows = page.saved, page.log.pickups
+  -- A delayed material can belong to an earlier visit or a closed page.
+  local index = #rows + 1
+  if site.page then
+    while rows[index - 1].visit ~= e.visit do index = index - 1 end
+  end
+  local row = {id = e.id, name = e.name, count = e.count, at = e.at, gathered = true,
+    profession = e.profession, visit = e.visit, action = e.action, firstAction = e.firstAction,
+    node = not site.page or nil, location = {map = site.map, x = site.x, y = site.y}}
+  table.insert(rows, index, row)
+  site.page = page
+  saved.rows, saved.count, saved.data = rows, #rows, nil
+  R.knowledgeRevision = R.knowledgeRevision + 1
+  R.Discover(page.log, row)
 end
 
 function R.Sources(map, ids, check)
@@ -245,6 +287,93 @@ function R.MergeKnowledge(map, rows)
   return Store({start = now, imported = true}, additions)
 end
 
+-- A saved site has coordinates and a profession, but no reliable item or yield.
+-- Stage every addition before changing the character's discoveries.
+function R.RecoverRouteSites(check)
+  local db, revision, items = R.db, R.knowledgeRevision, R.items
+  local known, added, watched = {}, {}, {}
+  local count, zones, skipped = 0, 0, 0
+  local function Grid(map, kind)
+    local grids = known[map]
+    if not grids then grids = {}; known[map] = grids end
+    if not grids[kind] then grids[kind] = {points = {}} end
+    return grids[kind]
+  end
+  local function Known(p, kind)
+    local points = Grid(p.map, kind).points
+    points[#points + 1] = p
+  end
+  local ok, err = R.EachHerb(nil, nil, function(e, p, log)
+    Known(p, H.Origin(e, log))
+  end, nil, check)
+  if not ok then return err end
+  for _, list in pairs(db.recoveredSites or {}) do
+    for _, p in ipairs(list) do Known(p, p.profession); check() end
+  end
+  local function Recover(map, p, kind)
+    local grid = Grid(map, kind)
+    if not grid.lookup then
+      grid.lookup, grid.pending = R.SpawnLookup(map, grid.points), R.NewZone(map)
+      grid.points = {}
+    end
+    if grid.lookup(p) then return end
+    local index = #grid.points + 1
+    grid.points[index] = p
+    if not R.AddStop(grid.pending, grid.points, index) then grid.points[index] = nil; return end
+    local list = added[map]
+    if not list then
+      list = {}
+      for i, old in ipairs(db.recoveredSites and db.recoveredSites[map] or {}) do list[i] = old; check() end
+      added[map], zones = list, zones + 1
+    end
+    list[#list + 1] = {map = map, x = p.x, y = p.y, profession = kind}
+    count = count + 1
+  end
+  local function Scan(route)
+    -- Legacy plans without site data copied waypoints into spawns on load.
+    if route.legacy then skipped = skipped + 1; return end
+    local key = route.recorded and "trailSites" or "spawns"
+    local sites = H.Storage.Rows(route, key, check)
+    if not sites then return end
+    local uncertain
+    for _, p in ipairs(sites) do
+      local kind = p.profession or route.profession or "herbs"
+      if kind == "both" and not p.profession then
+        if not uncertain then skipped, uncertain = skipped + 1, true end
+      else
+        if kind == "herbs" or kind == "both" then Recover(route.map, p, "herbs") end
+        if kind == "mining" or kind == "both" then Recover(route.map, p, "mining") end
+      end
+      check()
+    end
+  end
+  for i, route in ipairs(items) do
+    watched[i] = {route, route.revision}
+    Scan(route)
+    for _, version in ipairs(route.versions or {}) do
+      local draft, problem = R.ReadRevision(version)
+      if not draft then return problem end
+      Scan(draft)
+      check()
+    end
+    check()
+  end
+  local stale = "Routes or discoveries changed. Run recovery again."
+  if R.db ~= db or revision ~= R.knowledgeRevision or #watched ~= #R.items then return stale end
+  for i, pair in ipairs(watched) do
+    if pair[1] ~= R.items[i] or pair[2] ~= pair[1].revision then return stale end
+  end
+  if count > 0 then
+    db.recoveredSites = db.recoveredSites or {}
+    for map, list in pairs(added) do db.recoveredSites[map] = list end
+    R.knowledgeRevision = R.knowledgeRevision + 1
+    R.RefreshBuilder()
+  end
+  local result = count == 0 and "No missing sites found." or ("Recovered %d sites in %d zones."):format(count, zones)
+  if skipped > 0 then result = result .. (" Skipped %d unverified plans."):format(skipped) end
+  return result
+end
+
 function R.Master(route)
   if route.parentID then
     for _, candidate in ipairs(R.items) do
@@ -254,14 +383,3 @@ function R.Master(route)
   return route
 end
 
-function R.SourceSet(route, check)
-  local ids = R.Master(route).sources
-  if not ids then return end
-  local selected = {}
-  local sources, err = R.Sources(route.map, ids, check)
-  for _, log in ipairs(sources) do
-    if ids[log.routeSourceID] then selected[log] = true end
-    if check then check() end
-  end
-  return selected, err
-end

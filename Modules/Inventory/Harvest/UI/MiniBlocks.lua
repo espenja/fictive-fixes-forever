@@ -29,8 +29,8 @@ local function Select(tool)
   Cancel()
   if panel.tool == tool then tool = nil end
   panel.tool = tool
-  panel.brush:SetText(tool == "brush" and "[Brush]" or "Brush")
-  panel.eraser:SetText(tool == "eraser" and "[Eraser]" or "Eraser")
+  panel.brush.active:SetShown(tool == "brush")
+  panel.eraser.active:SetShown(tool == "eraser")
   panel.canvas:EnableMouse(tool ~= nil)
 end
 
@@ -111,7 +111,8 @@ end
 local function Create()
   local f = CreateFrame("Frame", nil, Minimap)
   panel, R.miniBlocks = f, f
-  f:SetSize(154, 76)
+  f:SetSize(124, 46)
+  f:SetScale(math.min(1, UIParent:GetEffectiveScale() / Minimap:GetEffectiveScale()))
   f:SetFrameStrata("MEDIUM")
   UI.Window(f)
   f.canvas = CreateFrame("Frame", nil, Minimap)
@@ -125,12 +126,12 @@ local function Create()
   f.canvas:SetScript("OnLeave", function() HidePreview(f); if not f.cells then f:SetScript("OnUpdate", nil) end end)
   f.lines, f.previewLines, f.used, f.previewUsed, f.brushIndex = {}, {}, 0, 0, 1
   f:SetFrameLevel(Minimap:GetFrameLevel() + 5)
-  f:SetSize(154, 76)
   f:SetClampedToScreen(true)
   f:SetMovable(true)
   f.handle = CreateFrame("Button", nil, f)
-  f.handle:SetPoint("TOPLEFT", 4, -2)
-  f.handle:SetSize(68, 16)
+  f.handle:SetPoint("TOPLEFT", 29, -24)
+  f.handle:SetSize(66, 18)
+  UI.Highlight(f.handle)
   f.handle:RegisterForDrag("LeftButton")
   f.handle:SetScript("OnDragStart", function() if not InCombatLockdown() then f:StartMoving() end end)
   f.handle:SetScript("OnDragStop", function()
@@ -138,19 +139,33 @@ local function Create()
     local point, relative, relativePoint, x, y = f:GetPoint()
     if relative == Minimap then H.settings().miniBlocksPosition = {point, relativePoint, x, y} end
   end)
-  H.Label(f.handle, "GameFontNormalSmall", "CENTER", 0, 0, "Quick edit · drag")
   local position = H.settings().miniBlocksPosition
   if position then f:SetPoint(position[1], Minimap, position[2], position[3], position[4])
   else f:SetPoint("TOP", Minimap, "BOTTOM", 0, -5) end
-  f.brush = UI.Button(f, "Brush", -86, 64, function() Select("brush") end, -21)
-  f.eraser = UI.Button(f, "Eraser", -20, 64, function() Select("eraser") end, -21)
-  UI.Button(f, "x", -2, 17, function() Enable(nil, false) end, -21)
-  f.size = H.Label(f, "GameFontNormalSmall", "TOP", 0, -54)
+  local function Button(text, x, y, width, click)
+    local button = UI.Button(f, text, x, width, click, y)
+    button:SetHeight(18)
+    return button
+  end
+  local function Tool(text, x, key, red, green)
+    local button = Button(text, x, -4, 47, function() Select(key) end)
+    local active = button:CreateTexture(nil, "ARTWORK")
+    active:SetPoint("BOTTOMLEFT", 1, 1)
+    active:SetPoint("BOTTOMRIGHT", -1, 1)
+    active:SetHeight(2)
+    active:SetColorTexture(red, green, 0.2, 1)
+    button.active = active
+    return button
+  end
+  f.brush = Tool("Brush", -73, "brush", 0.2, 1)
+  f.eraser = Tool("Eraser", -24, "eraser", 1, 0.3)
+  f.close = Button("x", -4, -4, 18, function() Enable(nil, false) end)
+  f.size = H.Label(f.handle, "GameFontNormalSmall", "CENTER", 0, 0)
   local function Size(delta)
     R.BlockBrushSize(f, delta, "Size ")
   end
-  f.less = UI.Button(f, "-", -116, 34, function() Size(-1) end, -48)
-  f.more = UI.Button(f, "+", -4, 34, function() Size(1) end, -48)
+  f.less = Button("-", -97, -24, 23, function() Size(-1) end)
+  f.more = Button("+", -4, -24, 23, function() Size(1) end)
   Size(0)
   Select(nil)
   f:SetScript("OnHide", function() Select(nil); HidePreview(f) end)

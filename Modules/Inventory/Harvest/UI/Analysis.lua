@@ -264,7 +264,7 @@ local function DrawLoop(a, map)
   if not draft then
     a.legend:SetText("No gathering loop on this map.")
     a.first:SetText("A loop needs at least two distinct gathering locations with recorded coordinates in the same zone.")
-    a.second:SetText(a.planErrors[map] or (next(a.drafts) and "Move the timeline to a zone with a loop." or "Gather with route recording enabled, then try again."))
+    a.second:SetText(a.planErrors[map] or "Move the timeline to a zone with known sites.")
     return
   end
   local points = draft.points
@@ -387,9 +387,7 @@ end
 local function Plan(w)
   local a = w.analysis
   a.mode = 9
-  -- Drafts own their coordinates. The recording's point indexes are only
-  -- needed during conversion, not while editing or previewing a route.
-  a.drafts, a.planErrors = H.Routes.LoopDrafts(w.log, H.BuildHerbLoops(w.log, M.mode), false, M.mode)
+  a.drafts, a.planErrors = H.Routes.LoopDrafts(w.log, M.mode)
   local seconds = w.time
   if not a.drafts[w.map.mapID] then
     for _, point in ipairs(w.log.route) do

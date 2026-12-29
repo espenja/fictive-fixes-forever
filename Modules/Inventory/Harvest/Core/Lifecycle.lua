@@ -95,6 +95,7 @@ function Module:OnEnable()
   H.UpdateCityPrompt()
   H.RestoreGuide()
   H.Storage.Optimize()
+  H.Routes.WarmResourceCatalog()
 
   Addon:RegisterChatCommand("fffharvest", OpenTracker)
   Addon:RegisterChatCommand("fffroutes", H.Routes.Open)

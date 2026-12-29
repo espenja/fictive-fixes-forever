@@ -155,7 +155,7 @@ end
 
 -- Pull each turn toward the chord between its neighbors. Keep it inside
 -- its own spawn's circle until we know which turns can be removed.
-local function Pull(spawns, points, w, h, radius)
+local function Pull(spawns, anchors, points, w, h, radius, barriers)
   local n = #points
   for pass = 1, 5 do
     for i, p in ipairs(spawns) do
@@ -164,7 +164,20 @@ local function Pull(spawns, points, w, h, radius)
       local dx, dy = Offset(x, y, a.x * w, a.y * h, b.x * w, b.y * h)
       local squared = dx * dx + dy * dy
       local scale = squared > radius * radius and radius / sqrt(squared) or 1
-      points[i].x, points[i].y = (x - dx * scale) / w, (y - dy * scale) / h
+      local turn, anchor = points[i], anchors[i]
+      turn.x, turn.y = (x - dx * scale) / w, (y - dy * scale) / h
+      -- Both ends are in range of the actual node. Stop at the near edge
+      -- of a painted region rather than losing the turn inside it.
+      if barriers and not R.ClearSegment(barriers, anchor, turn) then
+        local vx, vy = turn.x - anchor.x, turn.y - anchor.y
+        local low, high = 0, 1
+        for step = 1, 8 do
+          local t = (low + high) / 2
+          turn.x, turn.y = anchor.x + vx * t, anchor.y + vy * t
+          if R.ClearSegment(barriers, anchor, turn) then low = t else high = t end
+        end
+        turn.x, turn.y = anchor.x + vx * low, anchor.y + vy * low
+      end
     end
   end
 end
@@ -184,7 +197,7 @@ local function CanJoin(spawns, points, i, j, w, h, limit)
 end
 
 -- Keep the original indices in a ring. A nil link marks a removed turn.
-local function Simplify(spawns, points, w, h, limit)
+local function Simplify(spawns, points, w, h, limit, barriers)
   local following, n = {}, #points
   for i = 1, n do following[i] = i % n + 1 end
   for pass = 1, 12 do
@@ -193,7 +206,8 @@ local function Simplify(spawns, points, w, h, limit)
       if n <= 2 then break end
       local turn = following[i]
       local after = turn and following[turn]
-      if after and CanJoin(spawns, points, i, after, w, h, limit) then
+      if after and CanJoin(spawns, points, i, after, w, h, limit)
+          and (not barriers or R.ClearSegment(barriers, points[i], points[after])) then
         following[i], following[turn] = after, nil
         n = n - 1
       end
@@ -210,18 +224,12 @@ local function Simplify(spawns, points, w, h, limit)
   for i = #points, kept + 1, -1 do points[i] = nil end
 end
 
--- Move a stop out of a marked cell while keeping it inside the detection range.
-function R.SafeCoveragePoint(site, w, h, radius, route)
+-- A clear site's coordinate can touch a neighbouring blocked cell after rounding.
+local function SafeCoveragePoint(site, w, h, radius, route)
   local point = {map = site.map, x = site.x, y = site.y}
   local zone = route and R.ZoneBlocks(route.map)
   local own = route and route.blocked
-  local function Blocked(x, y)
-    local col = min(GRID_W - 1, max(0, floor(x * GRID_W)))
-    local row = min(GRID_H - 1, max(0, floor(y * GRID_H)))
-    local key = row * GRID_W + col + 1
-    return zone and zone[key] or own and own[key]
-  end
-  if not Blocked(site.x, site.y) then return point end
+  if not route or R.ClearSegment(route, site, site) then return point end
   local left = max(0, floor((site.x - radius / w) * GRID_W))
   local right = min(GRID_W - 1, floor((site.x + radius / w) * GRID_W))
   local top = max(0, floor((site.y - radius / h) * GRID_H))
@@ -280,12 +288,21 @@ local function Components(route)
   return labels, sizes
 end
 
-local function ComponentChoices(site, w, h, radius, labels)
+local function ComponentChoices(site, w, h, radius, labels, route)
   local left = max(0, floor((site.x - radius / w) * GRID_W))
   local right = min(GRID_W - 1, floor((site.x + radius / w) * GRID_W))
   local top = max(0, floor((site.y - radius / h) * GRID_H))
   local bottom = min(GRID_H - 1, floor((site.y + radius / h) * GRID_H))
   local limit, best, result = Tolerance(w, h, radius) ^ 2, {}, {}
+  -- A coordinate on a grid line is still an Exact stop when the adjoining
+  -- cells are clear. Only nudge sites that actually touch a barrier.
+  if R.ClearSegment(route, site, site) then
+    local col = min(GRID_W - 1, floor(site.x * GRID_W))
+    local row = min(GRID_H - 1, floor(site.y * GRID_H))
+    local component = labels[row * GRID_W + col + 1]
+    best[component], result[component] = 0, {map = site.map, x = site.x, y = site.y}
+    if radius == 0 then return result end
+  end
   local epsilon = 0.000002
   for row = top, bottom do
     for col = left, right do
@@ -306,30 +323,49 @@ local function ComponentChoices(site, w, h, radius, labels)
   return result
 end
 
+-- Keep the original indices for saved routes. Painted sites are never targets,
+-- even when a nearby leg would detect them. Erasing the mask restores them.
+local function Targets(spawns, route, ignored)
+  local skip, active, indexes, blocked
+  if ignored and #ignored > 0 then
+    skip = {}
+    for _, i in ipairs(ignored) do skip[i] = true end
+  end
+  if not skip and not route.blocked and not R.ZoneBlocks(route.map) then return spawns end
+  active, indexes, blocked = {}, {}, 0
+  for i, site in ipairs(spawns) do
+    if R.BlockedSite(route, site) then blocked = blocked + 1
+    elseif not (skip and skip[i]) then
+      active[#active + 1], indexes[#indexes + 1] = site, i
+    end
+  end
+  return active, indexes, blocked
+end
+
 -- Pick the walkable component that can cover the most sites. Other components
 -- are optional only when the user explicitly enables ignore-unreachable.
 function R.SelectCoverageSpawns(spawns, w, h, radius, route, ignore)
   local zone, own = route and R.ZoneBlocks(route.map), route and route.blocked
   if not (zone and next(zone) or own and next(own)) then
-    local anchors = {}
-    for i, site in ipairs(spawns) do anchors[i] = {map = site.map, x = site.x, y = site.y} end
-    return {active = spawns, anchors = anchors}
+    return {active = spawns, anchors = Copy(spawns)}
   end
+  local targets, original = Targets(spawns, route)
+  if #targets == 0 then return nil, "All known locations are inside blocked areas. Erase some blocks to plan a path." end
   if not w then return nil, "Map scale unavailable; cannot plan around blocked areas." end
   if not ignore then
     local anchors = {}
-    for i, site in ipairs(spawns) do
-      local point = R.SafeCoveragePoint(site, w, h, radius, route)
+    for i, site in ipairs(targets) do
+      local point = SafeCoveragePoint(site, w, h, radius, route)
       if not point then return nil, "No clear route can reach every location within this detection range." end
       anchors[i] = point
     end
-    return {active = spawns, anchors = anchors}
+    return {active = targets, anchors = anchors, indexes = original}
   end
 
   local labels, sizes = Components(route)
   local counts, choices, bestComponent, bestCount, bestSize = {}, {}, nil, 0, 0
-  for i, site in ipairs(spawns) do
-    choices[i] = ComponentChoices(site, w, h, radius, labels)
+  for i, site in ipairs(targets) do
+    choices[i] = ComponentChoices(site, w, h, radius, labels, route)
     for component in pairs(choices[i]) do counts[component] = (counts[component] or 0) + 1 end
   end
   for component, count in pairs(counts) do
@@ -339,12 +375,12 @@ function R.SelectCoverageSpawns(spawns, w, h, radius, route, ignore)
   end
   if not bestComponent then return nil, "No known location is reachable outside the blocked areas." end
   local active, anchors, indexes, ignored = {}, {}, {}, {}
-  for i, site in ipairs(spawns) do
+  for i, site in ipairs(targets) do
     local point = choices[i][bestComponent]
     if point then
-      active[#active + 1], anchors[#anchors + 1], indexes[#indexes + 1] = site, point, i
+      active[#active + 1], anchors[#anchors + 1], indexes[#indexes + 1] = site, point, original[i]
     else
-      ignored[#ignored + 1] = i
+      ignored[#ignored + 1] = original[i]
     end
   end
   return {active = active, anchors = anchors, indexes = indexes, ignored = ignored,
@@ -355,38 +391,50 @@ function R.CoverageLocations(route, override)
   local spawns = route.spawns
   if not spawns then return nil end
   local ignored = override == nil and route.ignoredSpawns or override
-  if not ignored or #ignored == 0 then return spawns end
-  local skip, active, indexes = {}, {}, {}
-  for _, i in ipairs(ignored) do skip[i] = true end
-  for i, site in ipairs(spawns) do
-    if not skip[i] then active[#active + 1], indexes[#indexes + 1] = site, i end
-  end
-  return active, indexes, ignored
+  return Targets(spawns, route, ignored)
 end
 
 function R.OptimizeCoverage(spawns, w, h, radius, route, ignore)
   local selection, problem = R.SelectCoverageSpawns(spawns, w, h, radius, route, ignore)
   if not selection then return nil, problem end
-  local active, anchors, n = selection.active, selection.anchors, #selection.active
-  if n < 2 or radius <= 0 then return Copy(anchors), nil, selection end
-  local exact = 0
-  for i = 1, LegCount(n) do
-    exact = exact + Distance(anchors[i], anchors[i + 1] or anchors[1], w, h)
-  end
-  local a, b = anchors[1], anchors[n]
-  local points = Straight(anchors, w, h, radius, (b.x - a.x) * w, (b.y - a.y) * h)
+  local active, n = selection.active, #selection.active
+  if n < 2 or radius <= 0 then return R.OrderLoop(selection.anchors, w, h), nil, selection end
+
+  local zone, own = route and R.ZoneBlocks(route.map), route and route.blocked
+  local barriers = (zone and next(zone) or own and next(own)) and route
+  -- A corridor needs no loop search. Test it first, using all active nodes.
+  local a, b = active[1], active[n]
+  local points = Straight(active, w, h, radius, (b.x - a.x) * w, (b.y - a.y) * h)
   if n > 2 then
-    local ux, uy = Heading(anchors, w, h)
-    points = Straight(anchors, w, h, radius, ux, uy, points)
-    points = Straight(anchors, w, h, radius, 1, 0, points)
-    points = Straight(anchors, w, h, radius, 0, 1, points)
+    local ux, uy = Heading(active, w, h)
+    points = Straight(active, w, h, radius, ux, uy, points)
+    points = Straight(active, w, h, radius, 1, 0, points)
+    points = Straight(active, w, h, radius, 0, 1, points)
   end
-  if not points then
+  if points and (not barriers or R.ClearSegment(barriers, points[1], points[2])) then
+    return points, nil, selection
+  end
+
+  local anchors = R.OrderLoop(selection.anchors, w, h)
+  -- Measure from the resource, even if its anchor is in a different component.
+  local targets = anchors
+  if barriers then
+    local sites = {}
+    for i, anchor in ipairs(selection.anchors) do sites[anchor] = active[i] end
+    targets = {}
+    for i, anchor in ipairs(anchors) do targets[i] = sites[anchor] end
+  end
+  points = Copy(anchors)
+  Pull(targets, anchors, points, w, h, radius, barriers)
+  Simplify(targets, points, w, h, Tolerance(w, h, radius) ^ 2, barriers)
+  points = R.UncrossLoop(points, barriers)
+  local count, length = R.MeasureCoverage(active, points, w, h, radius)
+  if count < n or length <= 0 then
+    -- A removed turn may have relied on an edge that was later uncrossed.
+    -- Keep the shifted turns in this case, not the original resource sites.
     points = Copy(anchors)
-    Pull(anchors, points, w, h, radius)
-    Simplify(anchors, points, w, h, Tolerance(w, h, radius) ^ 2)
+    Pull(targets, anchors, points, w, h, radius, barriers)
+    points = R.UncrossLoop(points, barriers)
   end
-  local count, length = R.MeasureCoverage(active, points, w, h, radius, nil, #points > 2)
-  if count < n or length <= 0 or length > exact then return Copy(anchors), nil, selection end
   return points, nil, selection
 end

@@ -44,6 +44,40 @@ assert(not chosen[dream] and chosen[ice], 'Inventory at the threshold is not low
 table.remove(lists)
 settings.goalList, settings.goalRealm = list, realm
 
+do
+  R.Open()
+  R.manager.discoveries.scripts.OnClick()
+  local view=R.discoveries
+  drainWork(view,'sites')
+  assert(view:IsShown() and not R.manager:IsShown() and view.zone.id==17 and view.markers.used==4)
+  local row=view.herbs.rows[1]
+  assert(row.detail.text:find('9 gathered') and row.detail.text:find('3 visits'))
+  row.scripts.OnClick()
+  assert(view.markers.used==2 and view.summary.text:find('Dreamfoil'))
+  local added=pickup(dream,0.3,2)
+  added.at=500
+  second.pickups[3]=added
+  R.Discover(second,added)
+  drainWork(view,'sites')
+  assert(row.detail.text:find('11 gathered') and row.detail.text:find('4 visits') and view.markers.used==2)
+  assert(view.latest.text:find('30.0, 50.0',1,true),'Show the latest gather even at an existing node')
+  second.pickups[3]=nil
+  local single=pickup(dream,0.25,1)
+  single.location.map=18
+  second.pickups[3]=single
+  R.Discover(second,single)
+  drainWork(view,'sites')
+  view.nextZone.scripts.OnClick(); drainWork(view,'sites')
+  assert(view.zone.id==18 and view.markers.used==1 and row.detail.text:find('1 site'))
+  view.professionButton.scripts.OnClick(); drainWork(view,'sites')
+  view.professionButton.scripts.OnClick(); drainWork(view,'sites')
+  assert(view.markers.used==0 and view.herbs.empty:IsShown())
+  view.close.scripts.OnClick()
+  assert(not view:IsShown() and R.manager:IsShown() and #R.items==0)
+  R.Close()
+  second.pickups[3]=nil
+  R.ResetDiscoveryIndex()
+end
 local instant=C_Item.GetItemInfoInstant
 C_Item.GetItemInfoInstant=function(id) return id,nil,nil,nil,id+100,7,9 end
 R.CreateWindow()
@@ -51,12 +85,12 @@ local b = R.builder
 local herbRow=b.herbs.rows[1]
 function herbRow.icon:SetTexture(value) self.texture=value end
 b.search:SetText('Icecap'); b.search.scripts.OnTextChanged()
-assert(herbRow.icon.texture==ice+100 and herbRow.detail.text:find('2 sessions',1,true))
+assert(herbRow.icon.texture==ice+100 and herbRow.detail.text:find('2 visits',1,true))
 b.search:SetText(''); b.search.scripts.OnTextChanged()
-assert(herbRow.icon.texture==dream+100 and not b.sessions.rows[1].icon)
+assert(herbRow.icon.texture==dream+100 and herbRow.detail.text:find('9 gathered',1,true))
 C_Item.GetItemInfoInstant=instant
 b.herbs.none.scripts.OnClick()
-assert(b.summary.text:find('Locations: 0/4') and b.summary.text:find('Matching sessions: 0/2'))
+assert(b.summary.text:find('Locations: 0/4') and b.summary.text:find('Resources: 0/2'))
 b.herbs.invert.scripts.OnClick()
 assert(b.summary.text:find('Locations: 4/4'))
 b.search:SetText('ICE'); b.search.scripts.OnTextChanged()
@@ -89,25 +123,23 @@ b.visits:SetText('2'); b.visits.scripts.OnTextChanged()
 assert(counts==0 and walks==0)
 flush()
 assert(counts==1 and walks==0, 'A burst of edits should recount once without walking history')
-assert(b.summary.text:find('Locations: 1/4') and b.summary.text:find('Matching sessions: 2/2'))
+assert(b.summary.text:find('Locations: 1/4') and b.summary.text:find('Resources: 1/2'))
 b.herbs.all.scripts.OnClick()
 assert(walks==0 and b.summary.text:find('Locations: 1/4'))
 R.EachHerb, R.CountStops = each, count
-b.sessions.rows[1].scripts.OnClick()
-assert(b.summary.text:find('Locations: 0/4') and b.herbs.stats[1].count==3)
+assert(b.herbs.stats[1].count==9 and b.summary.text:find('Resources: 2/2'))
 local parent = R.Generate(17,selected,nil,1,false,'Exact',0)
 parent.id, R.items[1] = 3, parent
 local linked = R.Generate(17,selected,pins,1,false,'Exact',0,false,nil,{minUnit=5050})
 linked.parentID = 3
 R.CreateWindow(linked,{box=b.name})
-b.sessions.rows[2].scripts.OnClick(); b.sessions.all.scripts.OnClick()
-assert(b.sessions.count==1 and b.sessions.selected[first] and not b.sessions.selected[second])
+assert(b.herbs.stats[2].locations==2, 'Include the whole zone even when the master used a single recording')
 assert(tonumber(b.minUnit:GetText())==50.5 and b.herbs.selected[dream])
 b.herbs.rows[2].scripts.OnClick()
 assert(b.herbs.selected[ice] and not linked.herbs[ice], 'Editing pins must not mutate the saved route')
 b.visits:SetText('1'); b.visits.scripts.OnTextChanged()
 b.preview.scripts.OnClick()
-assert(not pending and b.draft and b.draft.minVisits==1)
+assert(not pending and b.draft and b.draft.minVisits==1 and #b.draft.spawns==4)
 R.ClosePreview()
 b.visits:SetText('2'); b.visits.scripts.OnTextChanged()
 b.save.scripts.OnClick()
@@ -189,10 +221,9 @@ do
     {map=18,spawns={site(0.2,'herbs',18),site(0.4,'herbs',18)}}}
   R.CreateWindow()
   if b.zone.id~=17 then b.nextZone.scripts.OnClick() end
-  b.sessions.rows[1].scripts.OnClick()
   b.herbs.rows[1].scripts.OnClick()
   b.base.scripts.OnClick()
-  assert(b.summary.text:find('Locations: 7/7') and b.summary.text:find('Matching sessions: 2/2'))
+  assert(b.summary.text:find('Locations: 7/7') and b.summary.text:find('Resources: 2/2'))
   b.preview.scripts.OnClick()
   local base=assert(b.draft)
   assert(base.base and base.allSources and #base.spawns==7 and #base.points==7)
@@ -247,16 +278,77 @@ do
   assert(reads==0 and not b:IsShown(), 'Cancel the scan when the builder closes')
   R.CreateWindow()
   assert(reads>0 and #b.herbs.stats==1 and b.summary.text:find('Locations: 2/2'))
-  b.sessions.rows[1].scripts.OnClick()
-  b.name:SetText('Pinned live source')
+  R.CloseBuilder()
+  S.Release()
+  reads=0
+  R.OpenDiscoveries()
+  local view=R.discoveries
+  drainWork(view,'sites')
+  assert(view.markers.used==2 and view.herbs.stats[1].count==2)
+  view.professionButton.scripts.OnClick(); drainWork(view,'sites')
+  assert(view.markers.used==2 and view.herbs.stats[1].visits==2)
+  view:Hide()
+  R.CreateWindow()
+  assert(reads==0 and b.summary.text:find('Locations: 2/2'), 'Browsing and reopening must not decompress unchanged sessions')
+  b.herbs.rows[1].scripts.OnClick()
+  b.name:SetText('Dreamfoil loop')
   delayed.gathered = true
-  R.knowledgeRevision = R.knowledgeRevision + 1
   R.Discover(live, delayed)
   drainWork(R,'builder')
-  assert(b.sessions.selected[live] and b.sessions.count==1 and b.name:GetText()=='Pinned live source')
+  assert(b.herbs.selected[dream] and not b.herbs.selected[ice] and b.name:GetText()=='Dreamfoil loop')
   assert(#b.herbs.stats==2 and b.summary.text:find('Locations: 2/3'), 'Refresh a promoted pickup without adding a row')
   R.CloseBuilder()
   R.ResetDiscoveryIndex()
   S.Unpack, m.log = unpackPage, current
+end
+do
+  local function site(x, kind, map) return {map=map or 17, x=x, y=0.5, profession=kind} end
+  local old = {id=1, map=17, points={site(0.2),site(0.8)}, spawns={site(0.9,'herbs')}, profession='both'}
+  assert(R.Remember(old,'Edit filters'))
+  old.spawns={site(0.1001,'herbs'),site(0.1,'mining'),site(0.3,'herbs'),site(0.7,'both')}
+  local archived={site(0.3001,'herbs'),site(0.4,'mining',18)}
+  local trash={id=2, map=17, recorded=true, trashed=true, points={site(0.25),site(0.95)},
+    archive={trailSites={count=1,data=assert(H.Storage.Pack('trailSites',{archived[1]}))}}}
+  local other={id=3, map=18, recorded=true, trashed=true, trailSites={archived[2]}}
+  local legacy={id=4, map=17, legacy=true, trashed=true, spawns={site(0.55)}}
+  R.items={old,trash,other,legacy}
+  R.db={serial=4,items=R.items}
+  m.sessions={{start=20,pickups={pickup(dream,0.1,2)}}}
+  R.OpenDiscoveries()
+  local view=R.discoveries
+  drainWork(view,'sites')
+  local function recover()
+    view.recover.scripts.OnClick()
+    drainWork(view,'recover'); drainWork(view,'sites')
+  end
+  local valid=trash.archive.trailSites.data
+  trash.archive.trailSites.data='broken'
+  local prior=H.Storage.db.problem
+  recover()
+  assert(not R.db.recoveredSites and view.recovery.text:find('failed'), 'Never commit a partial recovery')
+  H.Storage.db.problem=prior
+  trash.archive.trailSites.data=valid
+  recover()
+  assert(view.recovery.text:find('Recovered 6 sites') and view.recovery.text:find('Skipped 1'))
+  assert(#R.db.recoveredSites[17]==5 and #R.db.recoveredSites[18]==1)
+  assert(view.markers.used==4 and #view.herbs.stats==3 and view.herbs.stats[1].count==2)
+  assert(view.herbs.stats[2].visits==0 and not view.herbs.stats[2].price)
+  recover()
+  assert(view.recovery.text:find('No missing sites') and #R.db.recoveredSites[17]==5)
+  view:Hide()
+  R.Trash(old); R.Delete(old); R.Delete(trash); R.Delete(other); R.Delete(legacy)
+  R.ResetDiscoveryIndex()
+  R.CreateWindow()
+  if b.zone.id~=17 then b.nextZone.scripts.OnClick() end
+  assert(b.summary.text:find('Locations: 4/4'))
+  b.nextZone.scripts.OnClick()
+  assert(b.zone.id==18 and b.summary.text:find('Locations: 1/1'))
+  R.CloseBuilder()
+  local plan=assert(R.Generate(17,nil,nil,1,false,'Exact',0))
+  local lookup=R.SpawnLookup(17,plan.spawns)
+  assert(#plan.spawns==4 and lookup(site(0.9)) and lookup(site(0.1),'mining') and not lookup(site(0.55)))
+  assert(#R.Generate(17,nil,nil,1,false,'Exact',0,false,nil,nil,'mining').spawns==2)
+  assert(not R.Generate(17,nil,{[dream]=true},1,false,'Exact',0) and not R.Generate(17,nil,nil,2,false,'Exact',0),
+    'Location-only records must not supply item identity or extra visits')
 end
 m.sessions, R.db, R.items = sessions, db, items

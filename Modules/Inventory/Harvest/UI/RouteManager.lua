@@ -2,7 +2,7 @@
 local _, addonTable = ...
 local H = addonTable.Harvest
 local M, R = H.module, H.Routes
-local WIDTH, HEIGHT, PAGE = 760, 466, 5
+local WIDTH, HEIGHT, PAGE = 968, 584, 5
 local modes = {always = "Always", zone = "In zone", gather = "While gathering", manual = "Manual", off = "Disabled"}
 local nextMode = {always = "zone", zone = "gather", gather = "manual", manual = "off", off = "always"}
 local palette = {
@@ -36,6 +36,7 @@ end
 
 local function ShowList(w)
   w.editor.box:ClearFocus()
+  w.editor.hex:ClearFocus()
   w.editing, w.deleting = nil, nil
   w.editor:Hide()
   w.confirm:Hide()
@@ -49,15 +50,23 @@ local function Sample(e)
   e.thicknessLabel:SetText(tostring(e.thickness))
 end
 
+local function SelectColor(e, color)
+  e.color = color
+  e.hex:SetText(("%02X%02X%02X"):format(math.floor(color[1] * 255 + 0.5),
+    math.floor(color[2] * 255 + 0.5), math.floor(color[3] * 255 + 0.5)))
+  e.hexValue = e.hex:GetText()
+  e.error:SetText("")
+  Sample(e)
+end
+
 local function BeginEdit(w, route)
   local e = w.editor
   w.editing = route
   w.list:Hide()
   e.heading:SetText("Edit route   ·   " .. R.ProfessionName(route.profession) .. "   ·   " .. R.ZoneName(route.map))
-  e.color, e.opacity, e.thickness = route.color, route.opacity, route.thickness
+  e.opacity, e.thickness = route.opacity, route.thickness
   e.box:SetText(route.name)
-  e.error:SetText("")
-  Sample(e)
+  SelectColor(e, route.color)
   e:Show()
   e.box:SetFocus()
   e.box:HighlightText()
@@ -68,17 +77,33 @@ local function CreateEditor(w)
   e:SetAllPoints()
   H.UI.Section(e, -56, 81)
   H.UI.Section(e, -145, 132)
-  H.UI.Section(e, -285, 42)
-  e.heading = Line(e, 64, -67, 632, "GameFontNormalLarge")
+  H.UI.Section(e, -300, 62)
+  e.heading = Line(e, 64, -67, 840, "GameFontNormalLarge")
   H.Label(e, "GameFontNormal", "TOPLEFT", 64, -108, "Name")
-  e.box = Input(e, 124, -103, 572)
+  e.box = Input(e, 124, -103, 780)
   H.Label(e, "GameFontNormal", "TOPLEFT", 64, -155, "Line color")
+  H.Label(e, "GameFontNormal", "TOPLEFT", 742, -155, "Custom color (RGB hex)")
+  e.hex = Input(e, 742, -188, 162)
+  local function ReadColor()
+    local value = e.hex:GetText()
+    if value == e.hexValue then e.error:SetText(""); return true end
+    local text = value:match("^#?(%x%x%x%x%x%x)$")
+    if not text then
+      e.error:SetText("Enter six hex digits for the line color, for example 39B8FF.")
+      return false
+    end
+    e.color = {tonumber(text:sub(1, 2), 16) / 255, tonumber(text:sub(3, 4), 16) / 255, tonumber(text:sub(5), 16) / 255}
+    e.hexValue = value
+    e.error:SetText("")
+    Sample(e)
+    return true
+  end
+  e.hex:SetScript("OnTextChanged", function(_, user) if user then ReadColor() end end)
   e.colors = {}
   for i, color in ipairs(palette) do
-    local button = H.UI.Button(e, color[4], -64 - (8 - i) * 80, 72, function()
-      e.color = color
-      Sample(e)
-    end, -176)
+    local button = H.UI.Button(e, color[4], -272 - (8 - i) * 80, 72, function()
+      SelectColor(e, color)
+    end, -188)
     local swatch = button:CreateTexture(nil, "ARTWORK")
     swatch:SetSize(64, 6)
     swatch:SetPoint("BOTTOM", 0, -6)
@@ -86,7 +111,7 @@ local function CreateEditor(w)
     e.colors[i] = button
   end
   H.Label(e, "GameFontNormal", "TOPLEFT", 64, -246, "Opacity")
-  H.Label(e, "GameFontNormal", "TOPLEFT", 414, -246, "Thickness")
+  H.Label(e, "GameFontNormal", "TOPLEFT", 510, -246, "Thickness")
   e.opacityLabel = H.Label(e, "GameFontHighlight", "TOP", -162, -246)
   e.thicknessLabel = H.Label(e, "GameFontHighlight", "TOP", 202, -246)
   local function Opacity(delta)
@@ -97,18 +122,19 @@ local function CreateEditor(w)
     e.thickness = math.min(6, math.max(1, e.thickness + delta))
     Sample(e)
   end
-  e.fade = H.UI.Button(e, "-", -580, 32, function() Opacity(-0.1) end, -240)
-  e.brighten = H.UI.Button(e, "+", -472, 32, function() Opacity(0.1) end, -240)
-  e.thinner = H.UI.Button(e, "-", -216, 32, function() Thickness(-1) end, -240)
-  e.thicker = H.UI.Button(e, "+", -108, 32, function() Thickness(1) end, -240)
+  e.fade = H.UI.Button(e, "-", -684, 32, function() Opacity(-0.1) end, -240)
+  e.brighten = H.UI.Button(e, "+", -576, 32, function() Opacity(0.1) end, -240)
+  e.thinner = H.UI.Button(e, "-", -320, 32, function() Thickness(-1) end, -240)
+  e.thicker = H.UI.Button(e, "+", -212, 32, function() Thickness(1) end, -240)
   e.sample = e:CreateTexture(nil, "ARTWORK")
-  e.sample:SetPoint("TOPLEFT", 64, -305)
-  e.sample:SetWidth(632)
-  e.error = H.Label(e, "GameFontNormal", "TOP", 0, -343)
+  e.sample:SetPoint("TOPLEFT", 64, -330)
+  e.sample:SetWidth(840)
+  e.error = H.Label(e, "GameFontNormal", "TOP", 0, -385)
   local function Save()
     local route = w.editing
     local name = e.box:GetText():gsub("|", ""):match("^%s*(.-)%s*$")
     if name == "" then e.error:SetText("Enter a route name."); return end
+    if not ReadColor() then return end
     local ok, err = R.Remember(route, "Edit appearance")
     if not ok then e.error:SetText(err); return end
     route.name, route.opacity, route.thickness = name, e.opacity, e.thickness
@@ -121,17 +147,18 @@ local function CreateEditor(w)
   local function Cancel() ShowList(w) end
   e.box:SetScript("OnEscapePressed", Cancel)
   e.box:SetScript("OnEnterPressed", Save)
-  e.save = H.UI.Button(e, "Save", -388, 95, Save, -382, "primary")
-  e.cancel = H.UI.Button(e, "Cancel", -277, 95, Cancel, -382)
-  e.filters = H.UI.Button(e, "Edit filters", -500, 110, function()
+  e.save = H.UI.Button(e, "Save", -502, 95, Save, -430, "primary")
+  e.cancel = H.UI.Button(e, "Cancel", -391, 95, Cancel, -430)
+  e.filters = H.UI.Button(e, "Edit filters", -614, 110, function()
+    if not ReadColor() then return end
     local route = w.editing
     R.Close()
     R.CreateWindow(route, e)
-  end, -382)
-  e.points = H.UI.Button(e, "Edit points", -156, 110, function()
+  end, -430)
+  e.points = H.UI.Button(e, "Edit points", -270, 110, function()
     e.box:ClearFocus()
     R.Preview(w.editing, true)
-  end, -382)
+  end, -430)
   e:Hide()
   return e
 end
@@ -157,56 +184,56 @@ end
 
 local function CreateRow(w, i)
   local row = CreateFrame("Frame", nil, w.list)
-  row:SetSize(WIDTH - 28, 52)
-  row:SetPoint("TOP", 0, -102 - (i - 1) * 55)
+  row:SetSize(WIDTH - 28, 68)
+  row:SetPoint("TOP", 0, -118 - (i - 1) * 72)
   local bg = row:CreateTexture(nil, "BACKGROUND")
   bg:SetAllPoints()
   bg:SetColorTexture(1, 1, 1, i % 2 == 1 and 0.08 or 0.04)
   row.color = row:CreateTexture(nil, "ARTWORK")
   row.color:SetSize(5, 34)
   row.color:SetPoint("LEFT", 7, 0)
-  row.name = Line(row, 21, -7, 164, "GameFontHighlight")
-  row.zone = Line(row, 21, -22, 164, "GameFontHighlightSmall")
-  row.profession = Line(row, 21, -36, 164, "GameFontHighlightSmall")
-  row.points = Line(row, 191, -7, 50)
+  row.name = Line(row, 21, -10, 240, "GameFontHighlight")
+  row.zone = Line(row, 21, -29, 240, "GameFontHighlightSmall")
+  row.profession = Line(row, 21, -46, 240, "GameFontHighlightSmall")
+  row.points = Line(row, 268, -12, 68)
   row.points:SetJustifyH("CENTER")
   local actions = CreateFrame("Frame", nil, row)
   actions:SetAllPoints()
   row.actions = actions
-  row.tools = H.UI.Button(actions, "Tools", -491, 50, function() R.ShowTools(row.route) end, -27)
+  row.tools = H.UI.Button(actions, "Tools", -604, 68, function() R.ShowTools(row.route) end, -37)
   local function Flip(key)
     local route = row.route
     route[key] = not route[key]
     R.Changed()
   end
-  row.world = H.UI.Button(actions, "", -424, 60, function() Flip("world") end, -14)
-  row.mini = H.UI.Button(actions, "", -355, 66, function() Flip("mini") end, -14)
-  row.visibility = H.UI.Button(actions, "", -232, 120, function()
+  row.world = H.UI.Button(actions, "", -517, 72, function() Flip("world") end, -22)
+  row.mini = H.UI.Button(actions, "", -433, 76, function() Flip("mini") end, -22)
+  row.visibility = H.UI.Button(actions, "", -289, 132, function()
     local route = row.route
     route.visibility = nextMode[route.visibility]
     R.Changed()
   end, -14)
-  row.manual = H.UI.Button(actions, "", -232, 120, function() Flip("enabled") end, -27)
-  row.view = H.UI.Button(actions, "View", -157, 64, function() R.Preview(row.route) end, -2)
-  row.edit = H.UI.Button(actions, "Edit", -89, 64, function() BeginEdit(w, row.route) end, -2)
-  row.duplicate = H.UI.Button(actions, "Duplicate", -4, 81, function()
+  row.manual = H.UI.Button(actions, "", -289, 132, function() Flip("enabled") end, -37)
+  row.view = H.UI.Button(actions, "View", -196, 76, function() R.Preview(row.route) end, -7)
+  row.edit = H.UI.Button(actions, "Edit", -112, 76, function() BeginEdit(w, row.route) end, -7)
+  row.duplicate = H.UI.Button(actions, "Duplicate", -8, 96, function()
     local copy, err = R.Duplicate(row.route)
     if not copy then Status(w, err); return end
     Status(w, "Created a copy: " .. copy.name)
-  end, -2)
-  row.update = H.UI.Button(actions, "Review update", -89, 132, function()
+  end, -7)
+  row.update = H.UI.Button(actions, "Review update", -112, 160, function()
     local route = row.route
     if route.needsDetour then R.ShowReview({R.BlockReview(route)}); return end
     local draft, err = R.UpdateDraft(route)
     if not draft then Status(w, err); return end
     R.ShowReview({R.ReviewEntry(route, R.Master(route), draft)})
-  end, -27)
-  row.recorded = Line(actions, 511, -33, 132, "GameFontDisableSmall", "Recorded · no updates")
-  row.trash = H.UI.Button(actions, "Trash", -4, 81, function()
+  end, -37)
+  row.recorded = Line(actions, 668, -43, 160, "GameFontDisableSmall", "Recorded · no updates")
+  row.trash = H.UI.Button(actions, "Trash", -8, 96, function()
     local route = row.route
     R.Trash(route)
     Status(w, "Moved to Trash: " .. route.name)
-  end, -27, "danger")
+  end, -37, "danger")
   row.restore = H.UI.Button(row, "Restore", -164, 90, function()
     local route = row.route
     local ok, err = R.Restore(route)
@@ -242,7 +269,7 @@ local function DrawRow(row, route, trashed)
   row.mini:SetText(Toggle(route.mini))
   row.visibility:SetText(modes[route.visibility])
   local manual = route.visibility == "manual"
-  row.visibility:SetPoint("TOPRIGHT", -232, manual and -2 or -14)
+  row.visibility:SetPoint("TOPRIGHT", -289, manual and -7 or -22)
   row.manual:SetShown(manual)
   row.manual:SetText(Toggle(route.enabled))
   row.update:SetShown(not route.recorded or route.needsDetour == true)
@@ -306,8 +333,8 @@ local function CreateManager()
   H.UI.Button(w, "x", -9, 24, R.Close, -9)
   local list = CreateFrame("Frame", nil, w)
   list:SetAllPoints()
-  H.UI.Section(list, -39, 36)
-  H.UI.Section(list, -419, 37)
+  H.UI.Section(list, -46, 42)
+  H.UI.Section(list, -535, 39)
   w.list, w.trashed, w.page, w.rows, w.matches = list, false, 1, {}, {}
   local function Filter()
     w.page = 1
@@ -320,47 +347,51 @@ local function CreateManager()
     w.zone:ClearFocus()
     Filter()
   end
-  w.saved = H.UI.Button(list, "", -498, 90, function() w.trashed = false; Clear() end, -9)
-  w.trash = H.UI.Button(list, "", -404, 88, function() w.trashed = true; Clear() end, -9)
-  w.import = H.UI.Button(list, "Import", -324, 74, function() R.Share() end, -9)
-  w.calibrate = H.UI.Button(list, "Calibrate range", -171, 147, function()
+  w.saved = H.UI.Button(list, "", -722, 94, function() w.trashed = false; Clear() end, -9)
+  w.trash = H.UI.Button(list, "", -618, 94, function() w.trashed = true; Clear() end, -9)
+  w.discoveries = H.UI.Button(list, "Zone discoveries", -461, 146, function()
+    R.Close()
+    R.OpenDiscoveries()
+  end, -9)
+  w.import = H.UI.Button(list, "Import", -363, 90, function() R.Share() end, -9)
+  w.calibrate = H.UI.Button(list, "Calibrate range", -200, 151, function()
     R.Close()
     R.OpenCalibration()
   end, -9)
   w.marker = list:CreateTexture(nil, "ARTWORK")
   w.marker:SetSize(84, 2)
-  w.create = H.UI.Button(list, "+ Create route", -43, 122, function()
+  w.create = H.UI.Button(list, "+ Create route", -48, 140, function()
     R.Close()
     R.CreateWindow()
   end, -9, "primary")
-  H.Label(list, "GameFontNormal", "TOPLEFT", 17, -51, "Name")
-  H.Label(list, "GameFontNormal", "TOPLEFT", 354, -51, "Zone")
-  w.search, w.zone = Input(list, 68, -45, 264), Input(list, 397, -45, 238)
+  H.Label(list, "GameFontNormal", "TOPLEFT", 24, -61, "Name")
+  H.Label(list, "GameFontNormal", "TOPLEFT", 442, -61, "Zone")
+  w.search, w.zone = Input(list, 78, -55, 342), Input(list, 488, -55, 330)
   for _, box in ipairs({w.search, w.zone}) do
     box:SetScript("OnTextChanged", function(_, user) if user then Filter() end end)
     box:SetScript("OnEnterPressed", box.ClearFocus)
     box:SetScript("OnEscapePressed", box.ClearFocus)
   end
-  w.clear = H.UI.Button(list, "Clear filters", -14, 101, Clear, -45)
-  H.Label(list, "GameFontNormalSmall", "TOPLEFT", 35, -83, "ROUTE")
+  w.clear = H.UI.Button(list, "Clear filters", -21, 114, Clear, -55)
+  H.Label(list, "GameFontNormalSmall", "TOPLEFT", 35, -98, "ROUTE")
   -- Row controls are right-anchored inside a 14-pixel inset on each side.
   local function Heading(parent, right, width, text)
-    local label = Line(parent, WIDTH - 14 + right - width, -83, width, "GameFontNormalSmall", text)
+    local label = Line(parent, WIDTH - 14 + right - width, -98, width, "GameFontNormalSmall", text)
     label:SetJustifyH("CENTER")
   end
-  Heading(list, -491, 50, "POINTS")
+  Heading(list, -604, 68, "POINTS")
   w.columns = CreateFrame("Frame", nil, list)
   w.columns:SetAllPoints()
-  Heading(w.columns, -424, 60, "WORLD")
-  Heading(w.columns, -355, 66, "MINIMAP")
-  Heading(w.columns, -232, 120, "VISIBILITY")
-  Heading(list, -4, 217, "ACTIONS")
+  Heading(w.columns, -517, 72, "WORLD")
+  Heading(w.columns, -433, 76, "MINIMAP")
+  Heading(w.columns, -289, 132, "VISIBILITY")
+  Heading(list, -8, 264, "ACTIONS")
   for i = 1, PAGE do w.rows[i] = CreateRow(w, i) end
   w.empty = H.Label(list, "GameFontHighlight", "CENTER", 0, 0)
-  w.status = Line(list, 18, -393, WIDTH - 36)
+  w.status = Line(list, 18, -500, WIDTH - 36)
   w.options = CreateFrame("Frame", nil, list)
   w.options:SetSize(WIDTH - 28, 28)
-  w.options:SetPoint("TOP", 0, -386)
+  w.options:SetPoint("TOP", 0, -492)
   H.UI.Section(w.options, 3, 29)
   H.Label(w.options, "GameFontNormal", "TOPLEFT", 4, -7, "Allow routes on these maps")
   local function Flip(key)
@@ -370,7 +401,7 @@ local function CreateManager()
   w.world = H.UI.Button(w.options, "", -165, 144, function() Flip("world") end, 0)
   w.mini = H.UI.Button(w.options, "", -8, 144, function() Flip("mini") end, 0)
   w.options:Hide()
-  w.count = H.Label(list, "GameFontHighlight", "TOPLEFT", 18, -433)
+  w.count = H.Label(list, "GameFontHighlight", "TOPLEFT", 18, -550)
   local function Page(delta)
     if not list:IsShown() then return end
     w.page = math.min(w.pages, math.max(1, w.page + delta))
@@ -378,15 +409,15 @@ local function CreateManager()
   end
   w:EnableMouseWheel(true)
   w:SetScript("OnMouseWheel", function(_, delta) Page(-delta) end)
-  w.previous = H.UI.Button(list, "Previous", -435, 83, function() Page(-1) end, -426)
-  w.pageLabel = H.Label(list, "GameFontHighlight", "TOP", -10, -432)
-  w.next = H.UI.Button(list, "Next", -275, 70, function() Page(1) end, -426)
-  w.hideAll = H.UI.Button(list, "", -105, 125, function() Flip("hidden") end, -426)
+  w.previous = H.UI.Button(list, "Previous", -536, 83, function() Page(-1) end, -542)
+  w.pageLabel = H.Label(list, "GameFontHighlight", "TOP", -10, -548)
+  w.next = H.UI.Button(list, "Next", -376, 70, function() Page(1) end, -542)
+  w.hideAll = H.UI.Button(list, "", -105, 125, function() Flip("hidden") end, -542)
   w.settings = H.UI.Button(list, "Settings", -14, 84, function()
     w.options:SetShown(not w.options:IsShown())
     w.status:SetShown(not w.options:IsShown())
     R.RefreshManager()
-  end, -426)
+  end, -542)
   w.editor = CreateEditor(w)
   w.confirm = CreateConfirmation(w)
   return w
@@ -402,12 +433,10 @@ local function Place(w)
     local px, py = panel:GetCenter()
     local horizontal = math.max(px, width - px) - panel:GetWidth() / 2 - 10
     local vertical = math.max(py, height - py) - panel:GetHeight() / 2 - 10
-    if horizontal / WIDTH >= vertical / HEIGHT then
-      scale = math.min(scale, horizontal / WIDTH)
+    if horizontal >= WIDTH * scale then
       local margin = math.min(x, horizontal - WIDTH * scale / 2)
       x = px < x and width - margin or margin
-    else
-      scale = math.min(scale, vertical / HEIGHT)
+    elseif vertical >= HEIGHT * scale then
       local margin = math.min(y, vertical - HEIGHT * scale / 2)
       y = py < y and height - margin or margin
     end

@@ -123,7 +123,7 @@ function R.OfferUpdates(routes, new, revisited)
     offer:SetScript("OnHide", function() offer.routes = nil end)
   end
   offer.routes = routes
-  offer.info:SetText(("%d new locations  ·  %d revisits  ·  %d affected routes\nReview all zone sources before updating any loops."):format(new, revisited, #routes))
+  offer.info:SetText(("%d new locations  ·  %d revisits  ·  %d affected routes\nReview paths based on the latest zone nodes before saving."):format(new, revisited, #routes))
   offer:Show()
   return offer
 end
@@ -213,7 +213,7 @@ local function CreateTools()
   w.performance = Button(w, "Performance", -18, -319, R.ShowPerformance)
   w.share = Button(w, "Export", -418, -362, R.Share)
   w.view = Button(w, "Preview", -218, -362, function(route) R.Preview(route) end)
-  w.expand = Button(w, "Review all zone sources", -18, -362, function(route)
+  w.expand = Button(w, "Review whole family", -18, -362, function(route)
     R.ShowReview(R.ReviewPlans(route, true, true))
   end)
   return w
@@ -233,17 +233,14 @@ end
 function R.ShowTools(route)
   if not tools then tools = CreateTools() end
   local w, master = tools, R.Master(route)
-  local sessions, linked = 0, 0
+  local linked = 0
   for _, child in ipairs(R.items) do
     if child.parentID == master.id and not child.trashed then linked = linked + 1 end
   end
-  local selected, err = R.SourceSet(route)
-  local herbs
-  if not err then herbs, err = R.ResolveRule(route.map, selected, route.herbs, route.rule, route) end
-  local names, seen, logs, first, last, quantity = {}, {}, {}, nil, nil, 0
+  local herbs, err = R.ResolveRule(route.map, nil, route.herbs, route.rule, route)
+  local names, seen, first, last, quantity = {}, {}, nil, nil, 0
   local function Include(e, point, log)
     if (herbs and not herbs[e.id]) or R.IsExcluded(route, point) then return end
-    if not logs[log] then logs[log], sessions = true, sessions + 1 end
     if not seen[e.id] then names[#names+1], seen[e.id] = e.name or tostring(e.id), true end
     if not log.imported then
       local at = e.at or log.start
@@ -251,23 +248,24 @@ function R.ShowTools(route)
       quantity = quantity + e.count
     end
   end
-  if not err then local _, problem = R.EachHerb(route.map, selected, Include, R.Profession(route)); err = problem end
+  if not err then local _, problem = R.EachHerb(route.map, nil, Include, R.Profession(route)); err = problem end
   table.sort(names)
   w.route = route
   w.title:SetText(route.name .. "  ·  v" .. (route.revision or 1))
   w.source:SetText((route.parentID and "Master: " .. master.name or R.ZoneName(route.map))
-    .. ("  ·  %d sources  ·  %d linked copies"):format(sessions, linked))
+    .. (route.recorded and "  ·  Recorded trail" or "  ·  Zone nodes") .. ("  ·  %d linked copies"):format(linked))
   w.herbs:SetText(R.ProfessionName(route.profession) .. "  ·  " .. (err or ("Observed yields: "
     .. (#names > 0 and table.concat(names, ", ") or "No matching discoveries"))))
-  w.settings:SetText(("Minimum visits: %d  ·  %s  ·  %d yd  ·  Adaptive: %s"):format(route.minVisits or 1,
-    route.mode or "Recorded", route.radius or 0, route.adaptive and "on" or "off"))
+  w.settings:SetText(("Minimum visits: %d  ·  Path: %s"):format(route.minVisits or 1, route.mode or "Recorded")
+    .. (route.mode and route.mode ~= "Exact" and ("  ·  Detection: %d yd"):format(route.radius or 0) or "")
+    .. (route.adaptive and "  ·  Skip low-yield nodes" or ""))
   w.geometry:SetText(Describe(route))
   w.discovery:SetText((first and (quantity .. " gathered  ·  " .. date("%d %b %Y", first) .. " – " .. date("%d %b %Y", last)) or "No source dates")
     .. (route.updated and date("  ·  Saved %d %b %Y %H:%M", route.updated) or ""))
   w.note:SetText((route.pendingUpdate and "Update available. " or "") .. RuleText(route.rule)
     .. (route.recorded and " Rebuilding converts a recorded trail to a loop." or " Travel assumes 14 yd/s without stops."))
   w.family:SetShown(linked > 0)
-  w.expand:SetShown(not route.parentID)
+  w.expand:SetShown(not route.parentID and linked > 0)
   w:Show()
   return w
 end

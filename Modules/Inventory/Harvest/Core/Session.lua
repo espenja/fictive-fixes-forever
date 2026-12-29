@@ -136,7 +136,6 @@ end
 function H.DismissStart()
   if not Module.pendingHerbs then return end
   Module.pendingHerbs = nil
-  H.ClearGather()
   Module.startPrompt:Hide()
 end
 
@@ -165,9 +164,8 @@ function Module:StartSession()
   local pending = self.pendingHerbs
   if pending then
     self.pendingHerbs = nil
-    H.DiscardPendingGather()
     self.startPrompt:Hide()
-  else H.ClearGather() end
+  else H.ClearGather(true) end
   H.BeginLog()
   if pending then
     for _, entry in ipairs(pending) do Pickup(self, entry, entry.price) end
@@ -178,6 +176,8 @@ end
 local function OfferStart(self, entry, price)
   if not self.pendingHerbs then
     if not entry.firstAction then return end
+    -- An earlier strike on this vein may have happened while prompts were off.
+    entry.node = true
     self.pendingHerbs = {}
     H.ShowStartPrompt(entry.name)
   end
@@ -186,7 +186,7 @@ local function OfferStart(self, entry, price)
 end
 
 function Module:OnLoot(_, text)
-  if self.paused or self.inCity then return end
+  if self.inCity then return end
   if issecretvalue and issecretvalue(text) then return end
   local link, id, name = text:match("|H(item:(%d+)[^|]*)|h%[([^|]+)%]|h")
   if not id then return end
@@ -205,7 +205,8 @@ end
 
 local function ReceiveLoot(entry, link, action)
   local deferred = action and H.TagGather(entry, action, link)
-  if not Module.log and not entry.gathered then return end
+  if Module.paused then return end
+  if not Module.log and (not entry.gathered or not Module.pendingHerbs and not H.CanOfferStart(entry.profession)) then return end
   entry.icon = select(5, C_Item.GetItemInfoInstant(entry.id))
   local price, vendorOnly, variant = H.LootPrice(entry.id, link)
   entry.variant = variant

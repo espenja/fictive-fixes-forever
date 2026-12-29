@@ -1,4 +1,4 @@
--- A family shares source observations, not its waypoints, filters or display settings.
+-- A family shares exclusions, not its waypoints, filters or display settings.
 local _, addonTable = ...
 local H = addonTable.Harvest
 local R = H.Routes
@@ -73,12 +73,8 @@ function R.LinkedCopy(route)
 end
 
 -- Review builds private drafts. A failed plan never replaces a route with too few stops.
-function R.Propose(route, expand)
-  local master = R.Master(route)
-  local selected, problem
-  if not expand then selected, problem = R.SourceSet(master) end
-  if problem then return nil, problem end
-  local draft, err = R.Generate(route.map, selected, route.herbs, route.minVisits or 1,
+function R.Propose(route)
+  local draft, err = R.Generate(route.map, nil, route.herbs, route.minVisits or 1,
     false, route.mode, route.radius, route.adaptive, route, route.rule)
   if not draft then return nil, err end
   draft.name = route.name
@@ -98,7 +94,7 @@ function R.ReviewPlans(route, family, expand)
     if master.trashed and expand or dependency and not dependency.draft then
       err = "The master route cannot be updated."
     else
-      draft, err = R.Propose(target, expand)
+      draft, err = R.Propose(target)
     end
     local entry = R.ReviewEntry(target, master, draft, err, dependency)
     proposals[#proposals + 1] = entry
@@ -135,7 +131,9 @@ local function Relevant(route, map, kind)
 end
 
 function R.Discover(log, e)
-  if R.builder then R.RefreshBuilder() end
+  R.resourceCatalog = nil
+  if not log.knowledge then R.knowledgeRevision = R.knowledgeRevision + 1 end
+  if R.builder or R.discoveries then R.RefreshBuilder() end
   local kind = H.Origin(e, log)
   if not kind then return end
   if anchor.log ~= log then anchor = {log = log} end
@@ -186,6 +184,8 @@ function R.ReviewDiscoveries()
 end
 
 function R.ResetDiscoveryIndex()
+  addonTable.Work:Cancel(R, "resourceCatalog")
+  R.resourceCatalog = nil
   R.ClearSiteIndex()
   summaries, anchor = {}, {}
 end

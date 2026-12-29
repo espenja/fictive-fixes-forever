@@ -1,5 +1,5 @@
 local R, manager = ...
-local buttons={manager.saved,manager.trash,manager.import,manager.calibrate,manager.create}
+local buttons={manager.saved,manager.trash,manager.discoveries,manager.import,manager.calibrate,manager.create}
 for i=2,#buttons do
   assert(buttons[i-1].x < buttons[i].x-buttons[i].width,'Overlapping route header buttons')
 end

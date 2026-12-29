@@ -129,7 +129,9 @@ end
 local function Build(check)
   local function Detached(rows)
     for _, e in ipairs(rows) do
-      Include(e.location, e.id, e.profession or "herbs")
+      -- A live zone page can grow while this reader is suspended. Its new
+      -- rows must go through the queue once, after the historical sites.
+      if not queued[e] then Include(e.location, e.id, e.profession or "herbs") end
       check()
     end
     coroutine.yield()

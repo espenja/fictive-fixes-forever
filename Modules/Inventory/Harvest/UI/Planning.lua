@@ -3,7 +3,7 @@ local _, addonTable = ...
 local H = addonTable.Harvest
 local R = H.Routes
 local modes = {"Exact", "Conservative", "Balanced", "Aggressive", "Custom"}
-local fraction = {Exact = 1, Conservative = 0.5, Balanced = 0.75, Aggressive = 0.95, Custom = 1}
+local fraction = {Exact = 0, Conservative = 0.5, Balanced = 0.75, Aggressive = 0.95, Custom = 1}
 local limit = 500
 
 -- The minimap zoom radius does not tell us when the client reveals a node.
@@ -12,7 +12,7 @@ H.module.options.args.routes.args.detectionYards = {type = "range", name = "Gath
   desc = "Both professions use this observed distance, not the minimap size. Zero keeps new routes exact.",
   order = 7, min = 0, max = limit, step = 1, get = DefaultRadius,
   set = function(_, value) H.settings().detectionYards = value end}
-H.module.options.args.routes.args.ignoreUnreachable = {type = "toggle", name = "Ignore unreachable herb locations",
+H.module.options.args.routes.args.ignoreUnreachable = {type = "toggle", name = "Ignore unreachable gathering locations",
   desc = "When planning around blocked areas, route through the walkable component that can cover the most locations. Ignore nodes in disconnected areas.",
   order = 8, width = "full",
   get = function() return H.settings().ignoreUnreachable or false end,
@@ -79,12 +79,14 @@ function R.CoverAllPath(route, spawns, mode, radius, source, ignore, selection, 
   if not spawns or #spawns == 0 then return nil, "No known locations to cover." end
   if not mode then mode, radius = R.DefaultPlan(route.map) end
   radius = radius or H.settings().detectionYards or 0
-  if ignore == nil then ignore = route.ignoreUnreachable or H.settings().ignoreUnreachable end
+  if ignore == nil then ignore = route.ignoreUnreachable end
+  if ignore == nil then ignore = H.settings().ignoreUnreachable end
   local width, height = H.MapYards(route.map)
   if not width then
     if mode ~= "Exact" then return nil, "Cannot verify coverage because this map has no yard scale." end
     width, height = 1, 1
   end
+  local automatic = selection and not anchors and not R.ManualPoints(route)
   if not selection then
     local problem
     selection, problem = R.SelectCoverageSpawns(spawns, width, height,
@@ -110,7 +112,9 @@ function R.CoverAllPath(route, spawns, mode, radius, source, ignore, selection, 
     local safe, problem = R.ClearPath(route, points)
     if not safe then return nil, problem end
     points = safe
-    local count = R.MeasureCoverage(active, points, width, height, reach, flags, R.PathClosed(route, points))
+    local closed = R.PathClosed(route, points)
+    if automatic and closed and #points > #source then R.UncrossLoop(points, route) end
+    local count = R.MeasureCoverage(active, points, width, height, reach, flags, closed)
     if count == #active then
       points = SimplifyClearCoverage(route, active, points, width, height, reach, anchors)
       return points, nil, selection.ignored
@@ -119,7 +123,6 @@ function R.CoverAllPath(route, spawns, mode, radius, source, ignore, selection, 
     for i, covered in ipairs(flags) do if not covered then site, siteIndex = active[i], i; break end end
     if not site then break end
 
-    local closed = R.PathClosed(route, points)
     local legs = closed and #points or #points - 1
     local best, added = 1, math.huge
     for i = 1, legs do
@@ -174,36 +177,63 @@ function R.Metrics(route)
   return yards, nil, yards / 14
 end
 
-local function RadiusText(mode, radius)
-  if not radius or radius <= 0 or radius > limit then return "Range not set" end
-  local used = radius * fraction[mode]
-  return ("%g yd (%d%%)"):format(used, fraction[mode] * 100)
+local descriptions = {
+  Exact = "Visit each node. Detection range does not shorten this path.",
+  Conservative = "Use half the range. Leave room for missed sightings.",
+  Balanced = "Use 75% of the range to shorten the path with a safety margin.",
+  Aggressive = "Use 95% of the range. Small errors can hide nodes.",
+  Custom = "Use the full range you enter, with no safety margin.",
+}
+
+local function Help(button, title, text)
+  button:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    GameTooltip:SetText(title)
+    GameTooltip:AddLine(text, 1, 1, 1, true)
+    GameTooltip:Show()
+  end)
+  local function Leave(self) if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end
+  button:SetScript("OnLeave", Leave)
+  button:SetScript("OnHide", Leave)
+end
+
+local function Label(parent, y, font)
+  local text = H.Label(parent, font or "GameFontHighlightSmall", "TOPLEFT", 18, y)
+  text:SetWidth(276)
+  text:SetJustifyH("LEFT")
+  return text
 end
 
 function R.PlanControls(parent, y, changed)
   local c = CreateFrame("Frame", nil, parent)
-  c:SetPoint("TOPLEFT", 16, y)
-  c:SetSize(514, 26)
+  c:SetPoint("TOPLEFT", 0, y)
+  c:SetSize(312, 149)
   local function Refresh()
-    local value = tonumber(c.radius:GetText())
-    c.mode:SetText(modes[c.index])
-    c.range:SetText(RadiusText(modes[c.index], value))
+    local value, mode = tonumber(c.radius:GetText()), modes[c.index]
+    c.mode:SetText(mode)
+    c.description:SetText(descriptions[mode])
+    local range = value and value * fraction[mode]
+    c.range:SetText(mode == "Exact" and "Visits each node" or (range and range > 0 and range <= limit
+      and ("Uses %g yd"):format(range) or "Set range"))
     c.thumb:SetPoint("CENTER", c.slider, "LEFT", math.min(1, (value or 0) / limit) * 84, 0)
     if not c.loading then changed() end
   end
-  c.mode = H.UI.Button(c, "", -393, 121, function()
+  H.Label(c, "GameFontNormal", "TOPLEFT", 18, -5, "Path mode")
+  c.mode = H.UI.Button(c, "", -18, 160, function()
     c.index = c.index % #modes + 1
     Refresh()
   end, 0)
-  H.Label(c, "GameFontHighlightSmall", "TOPLEFT", 131, -6, "Detection (yd)")
-  c.range = H.Label(c, "GameFontNormalSmall", "TOPLEFT", 335, -6)
-  local box = H.UI.Input(c, 257, 0, 48, 22, 6)
+  Help(c.mode, "Click to change path mode", "Exact visits nodes. The other modes pass within part of your detection range: Conservative 50%, Balanced 75%, Aggressive 95%, Custom 100%.")
+  c.description = Label(c, -31)
+  H.Label(c, "GameFontNormal", "TOPLEFT", 18, -74, "Detection range (yd)")
+  c.range = H.Label(c, "GameFontNormalSmall", "TOPRIGHT", -18, -74)
+  local box = H.UI.Input(c, 51, -95, 48, 22, 6)
   c.radius = box
   box:SetNumeric(true)
   box:SetMaxLetters(3)
   c.index = 1
   c.slider = CreateFrame("Button", nil, c)
-  c.slider:SetPoint("TOPLEFT", 428, 0)
+  c.slider:SetPoint("TOPLEFT", 210, -95)
   c.slider:SetSize(84, 22)
   local rail = c.slider:CreateTexture(nil, "BACKGROUND")
   rail:SetSize(84, 3)
@@ -230,8 +260,9 @@ function R.PlanControls(parent, y, changed)
     local value = tonumber(box:GetText()) or 0
     box:SetText(tostring(math.max(0, math.min(limit, value + delta))))
   end
-  c.less = H.UI.Button(c, "-", -261, 25, function() Adjust(-5) end, 0)
-  c.more = H.UI.Button(c, "+", -180, 25, function() Adjust(5) end, 0)
+  c.less = H.UI.Button(c, "-", -267, 27, function() Adjust(-5) end, -95)
+  c.more = H.UI.Button(c, "+", -180, 27, function() Adjust(5) end, -95)
+  Help(box, "Detection range in yards", "Enter the distance at which nodes appear on your minimap (1–500 yards). Choose Exact if you don't know it. Recalculate to preview a new path.")
   function c:Set(mode, radius)
     self.loading = true
     for i, name in ipairs(modes) do if mode == name then self.index = i; break end end
@@ -248,8 +279,9 @@ local function Travel(yards)
 end
 
 -- Keep observations visible when coverage is off, unavailable or not applicable to a recording.
-local function DrawSites(frame, flags)
-  local locations = frame.route.spawns or frame.route.trailSites
+local function DrawSites(frame, flags, locations)
+  if frame.brush and frame.brush:IsShown() then locations, flags = frame.route.spawns, nil end
+  locations = locations or frame.route.trailSites
   if locations then
     local height = frame.map:GetHeight()
     for i, site in ipairs(locations) do
@@ -267,14 +299,16 @@ function R.DrawCoverage(frame)
     DrawSites(frame)
     return
   end
+  p.manual:SetText(R.HasManualPreview(frame) and "Keeps manual bends. Reset points to drop them." or "Recalculate, then save points to keep changes.")
   local mode, radius = p.settings:Get()
   local width, height = H.MapYards(route.map)
   local err = Validate(route.map, mode, radius)
   p.note:SetText(err or (route.legacy and "Older route: saved waypoints stand in for original locations."
     or "Estimate at 100% mount speed (14 yd/s), without gathering or terrain."))
+  local spawns, _, blocked = R.CoverageLocations(route, frame.ignoredSpawns)
   if err or not width then
     H.HideCorridor(frame.map)
-    DrawSites(frame)
+    DrawSites(frame, nil, spawns)
     p.count:SetText(err and "" or "Map scale unavailable. Distances and coverage are unknown.")
     p.exact:SetText("")
     p.current:SetText("")
@@ -283,41 +317,34 @@ function R.DrawCoverage(frame)
   end
   local range = radius * fraction[mode]
   local allSpawns, points = route.spawns, frame.points
-  local spawns, indexes, ignored = R.CoverageLocations(route, frame.ignoredSpawns)
   if #spawns == 0 then
     H.HideCorridor(frame.map)
-    DrawSites(frame)
-    p.count:SetText("All known locations are currently ignored.")
+    DrawSites(frame, nil, spawns)
+    p.count:SetText("No unblocked, reachable locations.")
     p.exact:SetText(""); p.current:SetText(""); p.saved:SetText("")
     return
   end
-  local activeFlags = indexes and {} or p.flags
-  local count, distance = R.MeasureCoverage(spawns, points, width, height, range, activeFlags, R.PathClosed(route, points))
-  if indexes then
-    for i = 1, #allSpawns do p.flags[i] = nil end
-    for i, index in ipairs(indexes) do p.flags[index] = activeFlags[i] end
-    for _, index in ipairs(ignored or {}) do p.flags[index] = true end
-    p.drawFlags = activeFlags
-  else
-    p.drawFlags = p.flags
-  end
-  if not p.baseline then
-    local _, exact = R.MeasureCoverage(spawns, spawns, width, height, 0)
+  local count, distance = R.MeasureCoverage(spawns, points, width, height, range, p.flags, frame.closed)
+  local zone = R.ZoneBlocks(route.map)
+  if not p.baseline or p.zoneMask ~= zone or p.routeMask ~= route.blocked or p.ignored ~= frame.ignoredSpawns then
+    p.zoneMask, p.routeMask, p.ignored = zone, route.blocked, frame.ignoredSpawns
+    local _, exact = R.MeasureCoverage(spawns, R.OrderLoop(spawns, width, height), width, height, 0)
     p.baseline = exact
   end
   local baseline = p.baseline
   local percent = count * 100 / #spawns
-  local ignoredCount = ignored and #ignored or 0
+  local ignoredCount = #allSpawns - #spawns
   if ignoredCount > 0 then
-    p.note:SetText(("Ignored %d unreachable locations. Coverage shows reachable locations only."):format(ignoredCount))
+    p.note:SetText(("Skipped %d inside blocks and %d in disconnected areas. Coverage counts only route targets."):format(
+      blocked, ignoredCount - blocked))
     p.count:SetText(("%d known · |cff6aff90%d covered|r · |cffff7060%d missed|r · %d ignored · %.1f%% of reachable"):format(
       #allSpawns, count, #spawns - count, ignoredCount, percent))
   else
     p.count:SetText(("%d known   ·   |cff6aff90%d covered|r   ·   |cffff7060%d missed|r   ·   %.1f%%"):format(
       #spawns, count, #spawns - count, percent))
   end
-  p.exact:SetText(("Exact: %d points  ·  %s  ·  100%%"):format(#spawns, Travel(baseline)))
-  p.current:SetText(("Preview: %d points  ·  %s  ·  %.1f%%"):format(#points, Travel(distance), percent))
+  p.exact:SetText(("Exact: %d points  ·  %s"):format(#spawns, Travel(baseline)))
+  p.current:SetText(("Path: %d points  ·  %s"):format(#points, Travel(distance)))
   local delta = baseline - distance
   if baseline <= 0 then
     p.saved:SetText("")
@@ -326,21 +353,27 @@ function R.DrawCoverage(frame)
   else
     p.saved:SetText(("%.1f%% %s"):format(math.abs(delta) * 100 / baseline, delta > 0 and "shorter" or "longer"))
   end
-  if p.show then H.DrawCorridor(frame.map, spawns, points, width, height, range, p.drawFlags)
+  if p.show then H.DrawCorridor(frame.map, spawns, points, width, height, range, p.flags)
   else H.HideCorridor(frame.map) end
-  DrawSites(frame, p.show and p.flags or nil)
+  DrawSites(frame, p.show and p.flags or nil, spawns)
 end
 
 function R.CreatePlanning(frame, beginEdit)
   local p = CreateFrame("Frame", nil, frame)
   frame.planning = p
-  p:SetPoint("TOPLEFT", 0, -473)
-  p:SetSize(546, 208)
+  p:SetPoint("TOPLEFT", 858, -48)
+  p:SetSize(312, 630)
   p.flags = {}
-  p.settingsTitle = H.UI.Section(p, 0, 87, "ROUTE SETTINGS")
-  p.settings = R.PlanControls(p, -25, function() R.DrawCoverage(frame) end)
-  p.coverageTitle = H.UI.Section(p, -94, 86, "COVERAGE")
-  p.ignore = H.UI.Button(p, "Ignore unreachable [ ]", -338, 190, function()
+  p.settingsTitle = H.UI.Section(p, 0, 319, "PLAN THE PATH")
+  p.settings = R.PlanControls(p, -31, function()
+    R.DrawCoverage(frame)
+    local mode, radius = p.settings:Get()
+    if not Validate(frame.route.map, mode, radius) and (mode ~= frame.mode or radius ~= frame.radius) then
+      p.note:SetText("Recalculate to apply these settings. Save points to keep the new path.")
+    end
+  end)
+  p.coverageTitle = H.UI.Section(p, -329, 301, "COVERAGE")
+  p.ignore = H.UI.Button(p, "Ignore unreachable [ ]", -18, 276, function()
     if not frame.undoStack then beginEdit() end
     table.insert(frame.undoStack, {ignoreOnly = true, previousIgnoreUnreachable = frame.ignoreUnreachable,
       previousIgnoredSpawns = frame.ignoredSpawns})
@@ -349,20 +382,21 @@ function R.CreatePlanning(frame, beginEdit)
     p.ignore:SetText(frame.ignoreUnreachable and "Ignore unreachable [x]" or "Ignore unreachable [ ]")
     p.note:SetText(frame.ignoreUnreachable
       and "Recalculate to skip disconnected areas and cover the largest walkable region, then save points to keep this setting."
-      or "Recalculate to require coverage of every known location, then save points to keep this setting.")
-  end, -78)
-  p.count = H.Label(p, "GameFontHighlight", "TOPLEFT", 18, -119)
-  p.exact = H.Label(p, "GameFontHighlightSmall", "TOPLEFT", 18, -141)
-  p.current = H.Label(p, "GameFontHighlightSmall", "TOPLEFT", 18, -160)
-  p.saved = H.Label(p, "GameFontNormal", "TOPRIGHT", -19, -159)
-  p.note = H.Label(p, "GameFontHighlightSmall", "TOPLEFT", 18, -187)
+      or "Recalculate to require coverage of every unblocked location, then save points to keep this setting.")
+  end, -206)
+  Help(p.ignore, "Disconnected areas", "Nodes inside blocks are always skipped. Enable this to skip disconnected areas too, keeping the area that covers the most nodes.")
+  p.count = Label(p, -373, "GameFontHighlight")
+  p.exact = Label(p, -423)
+  p.current = Label(p, -449)
+  p.saved = Label(p, -476, "GameFontNormal")
+  p.note = Label(p, -517)
   p.note:SetTextColor(0.78, 0.82, 0.83)
   p.toggle = H.UI.Button(p, "", -18, 121, function()
     p.show = not p.show
     p.toggle:SetText(p.show and "Hide coverage" or "Show coverage")
     R.DrawCoverage(frame)
-  end, -99)
-  p.recommended = H.UI.Button(p, "Use recommended", -408, 120, function()
+  end, -337)
+  p.recommended = H.UI.Button(p, "Use measured range", -160, 134, function()
     local radius = R.RecommendedRadius()
     if not radius then
       p.note:SetText("No recommendation yet. Open Routes > Calibrate range to collect sightings.")
@@ -380,7 +414,8 @@ function R.CreatePlanning(frame, beginEdit)
     p.settings:Set(mode, radius)
     frame.redraw()
     p.note:SetText(radius .. " yd  ·  " .. mode .. ". Save points to keep this path, or Recalculate first.")
-  end, -56)
+  end, -160)
+  Help(p.recommended, "Use the recommended detection range", "Use your calibrated range for this route. Exact switches to Balanced. Save points to keep the path or recalculate first.")
   local function Recalculate(reset)
     local mode, radius = p.settings:Get()
     local err = Validate(frame.route.map, mode, radius)
@@ -389,49 +424,54 @@ function R.CreatePlanning(frame, beginEdit)
     local preserve = not reset and manualBefore
     local ignore, anchors = frame.ignoreUnreachable, preserve and frame.manualAnchors or {}
     local points, problem, ignored
+    local draft = {map = frame.route.map, blocked = frame.route.blocked, ignoreUnreachable = ignore, manualPoints = preserve}
     if preserve then
-      points, problem, ignored = R.CoverAllPath(frame.route, frame.route.spawns, mode, radius,
+      draft.closed = frame.closed
+      points, problem, ignored = R.CoverAllPath(draft, frame.route.spawns, mode, radius,
         frame.points, ignore, nil, anchors)
     else
-      local candidate, selection
-      candidate, problem, selection = Calculate(frame.route.spawns, mode, radius, frame.route, ignore)
-      if candidate then points, problem, ignored = R.CoverAllPath(frame.route, frame.route.spawns,
-        mode, radius, candidate, ignore, selection, anchors) end
+      local planned
+      planned, problem = R.Plan(draft, frame.route.spawns, mode, radius)
+      if planned then points, ignored = planned.points, planned.ignoredSpawns end
     end
     if not points then p.note:SetText(problem); return end
     if not frame.undoStack then beginEdit() end
-    table.insert(frame.undoStack, {points = frame.points, mode = frame.mode, radius = frame.radius,
-      manualPoints = preserve, previousManualPoints = manualBefore,
+    table.insert(frame.undoStack, {points = frame.points, mode = frame.mode, radius = frame.radius, closed = frame.closed,
+      manualPoints = preserve, previousManualPoints = frame.manualPoints,
       previousAnchors = CopyAnchors(frame.manualAnchors),
       previousIgnoreUnreachable = frame.ignoreUnreachable,
       previousAppliedIgnoreUnreachable = frame.appliedIgnoreUnreachable,
       previousIgnoredSpawns = frame.ignoredSpawns})
-    if reset then frame.manualPoints, frame.manualAnchors = false, {} end
-    frame.points, frame.ignoredSpawns = points, ignored or {}
+    if not preserve then frame.manualPoints, frame.manualAnchors = false, {} end
+    frame.points, frame.ignoredSpawns, frame.closed = points, ignored or {}, draft.closed
     frame.mode, frame.radius = mode, radius
     frame.appliedIgnoreUnreachable = ignore
     p.baseline = nil
     p.ignore:SetText(ignore and "Ignore unreachable [x]" or "Ignore unreachable [ ]")
     frame.redraw()
   end
-  p.rebuild = H.UI.Button(p, "Recalculate", -148, 120, function() Recalculate(false) end, -56, "primary")
-  p.reset = H.UI.Button(p, "Reset points", -18, 120, function() Recalculate(true) end, -56)
-  p.default = H.UI.Button(p, "Set default", -278, 120, function()
+  p.rebuild = H.UI.Button(p, "Recalculate path", -18, 276, function() Recalculate(false) end, -248, "primary")
+  Help(p.rebuild, "Recalculate path", "Plan with this mode, range and blocks. Keep manual bends. Use Reset points to start without them.")
+  p.manual = Label(p, -282)
+  p.reset = H.UI.Button(frame.toolbar, "Reset points", -592, 116, function() Recalculate(true) end, -44)
+  Help(p.reset, "Rebuild without manual points", "Discard manual bends and plan from the selected nodes, current blocks, mode and range. Undo or cancel before saving to restore the old path.")
+  p.default = H.UI.Button(p, "Set default range", -18, 134, function()
     local _, radius = p.settings:Get()
     local err = Validate(frame.route.map, "Exact", radius)
     if err then p.note:SetText(err); return end
     H.settings().detectionYards = radius
     p.note:SetText(radius > 0 and "New routes will use Balanced with this detection distance." or "New routes will use Exact.")
-  end, -56)
+  end, -160)
+  Help(p.default, "Default detection range", "Set the range for new routes only. They start in Balanced mode, or Exact if the range is zero. This does not change saved routes.")
 end
 
 function R.ResetPlanning(frame)
   local p, route = frame.planning, frame.route
   local enabled = route.spawns ~= nil
-  local height = enabled and 681 or 478
-  frame:SetHeight(height)
-  frame:SetScale(math.min(1, UIParent:GetHeight() / height, UIParent:GetWidth() / frame:GetWidth()))
-  p:SetShown(enabled)
+  frame:SetWidth(enabled and not frame.readOnly and 1180 or 876)
+  frame:SetScale(math.min(1, UIParent:GetHeight() / frame:GetHeight(), UIParent:GetWidth() / frame:GetWidth()))
+  p:SetShown(enabled and not frame.readOnly)
+  p.reset:SetShown(enabled and not frame.readOnly)
   if enabled then
     if frame.ignoreUnreachable == nil then frame.ignoreUnreachable = route.ignoreUnreachable or H.settings().ignoreUnreachable or false end
     frame.ignoredSpawns = frame.ignoredSpawns or route.ignoredSpawns or {}
@@ -441,6 +481,6 @@ function R.ResetPlanning(frame)
     p.coverageTitle:SetTextColor(unpack(accent))
     p.baseline, p.show = nil, true
     p.toggle:SetText("Hide coverage")
-    p.settings:Set(route.mode, route.radius or DefaultRadius())
+    p.settings:Set(route.mode or "Exact", route.radius or DefaultRadius())
   end
 end

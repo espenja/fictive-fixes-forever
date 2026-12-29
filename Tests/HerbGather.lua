@@ -52,6 +52,50 @@ loot(crystal); m:OnMoney(nil,'You loot 1 Gold.')
 assert(not m.pendingHerbs and not m.log)
 H.SetMode('herbs')
 local plant = 'GameObject-0-1-2-3-176584-1'
+do
+  local R, settings, oldX = H.Routes, H.settings(), x
+  local function discoveries(map)
+    local yields, visits, last = {}, 0
+    assert(R.EachHerb(map, nil, function(e, point, log, visit)
+      assert(point.map==map and log.knowledge)
+      if last~=visit then visits, last = visits+1, visit end
+      yields[e.id] = (yields[e.id] or 0) + e.count
+    end))
+    return yields, visits
+  end
+  settings.askToStart = false
+  cast(11993,plant,{{herb,3}}); loot(herb); loot(herb,2); loot(herb,2); m:OnLootClosed()
+  cast(11993,mob,{{herb,1}}); loot(herb); m:OnLootClosed()
+  m:OnCast('UNIT_SPELLCAST_START','player','failed',11993)
+  window(plant,{{herb,1}}); loot(herb); m:OnCast('UNIT_SPELLCAST_INTERRUPTED','player','failed',11993)
+  settings.askToStart, settings.calm = nil, true
+  x=0.4
+  cast(2575,vein,{{ore,2}}); loot(ore,2); m:OnLootClosed()
+  cast(2575,vein,{{ore,1},{stone,1}}); loot(ore); loot(stone); m:OnLootClosed()
+  settings.calm = nil
+  x=nil
+  cast(2575,other,{{ore,1}}); loot(ore); m:OnLootClosed()
+  settings.insights = {positions=false}
+  x=0.6
+  cast(2575,other,{{ore,1}}); loot(ore); m:OnLootClosed()
+  settings.insights = nil
+  assert(not m.pendingHerbs and not m.log and #m.sessions==0 and not db.char.herbSessionActive)
+  local yields, visits = discoveries(17)
+  assert(visits==2 and yields[herb]==3 and yields[ore]==3 and yields[stone]==1,
+    'Learn confirmed gathers without prompts, merging split stacks and repeat strikes into visits')
+  local otherMap = discoveries(18)
+  assert(not next(otherMap), 'Other maps must not inherit these locations')
+  m:StartSession(); m:Pause()
+  cast(2575,other,{{ore,1}}); loot(ore); m:OnLootClosed()
+  assert(m.log.count==0 and #m.log.pickups==0 and discoveries(17)[ore]==4,
+    'Paused discoveries must not add playback events')
+  m:Pause()
+  cast(2575,other,{{ore,1}}); loot(ore); m:OnLootClosed()
+  assert(m.log.nodes==1 and m.log.actions==1 and m.log.count==1,
+    'The first strike after Resume belongs to the running session')
+  m:Reset()
+  x=oldX
+end
 local function autoLoot(spell, guid, rows)
   m:OnCast('UNIT_SPELLCAST_START','player','gather',spell)
   now = now + 4.9
@@ -392,8 +436,10 @@ do
   m:StartSession(); pendingStacks()
   settings.insights.record=true
   m:OnWorld(); confirm()
-  assert(m.quantity==3 and not m.history[1].serverAt and not m.history[1].location and not I.Bucket().herbs,
-    'Turning on Insights must not attach a later sample to an earlier gather')
+  local pickup = m.history[1]
+  local anchor = pickup.location or pickup.point and m.log.route[pickup.point]
+  assert(m.quantity==3 and not pickup.serverAt and not I.Bucket().herbs and anchor and anchor.x==x,
+    'A gather without Insights still has a route location, not a later Insights sample')
   m:Reset(); options.forgetResources.func()
   m:StartSession(); pendingStacks()
   local rejected, original = m.log.pickups[1], I.Bucket()
@@ -402,10 +448,20 @@ do
   pendingStacks(); m:OnDisable(); m:OnEnable(); confirm()
   assert(m.log.count==6 and m.quantity==0 and not catalog.Matches(unknown,'mining'), 'Disable discards unconfirmed items')
   m:Reset()
-  loaded=false
+  loaded, x = false, 0.67
   cast(2575,vein,{{ore,1},{unknown,1}}); loot(ore); loot(unknown); m:OnLootClosed()
-  m:StartSession(); confirm()
-  assert(m.log.count==1 and not catalog.Matches(unknown,'mining'), 'Do not move unresolved pre-start items into a session')
+  local originalX = x
+  m:StartSession(); x=0.76; confirm()
+  assert(m.log.count==1 and not m.history[2], 'Do not move unresolved pre-start items into a session')
+  local found, total = nil, 0
+  assert(R.EachHerb(17,nil,function(e,p,source,visit)
+    if p.x==originalX then
+      assert(source.knowledge and (not found or found==visit))
+      total, found = total + e.count, visit
+    end
+  end))
+  assert(total==2, 'Learn pre-start materials once at their original coordinates after accepting Start')
+  options.forgetResources.func()
   m:Reset()
   settings.insights, settings.pauseAFK, settings.autoResume = flags, pause, resume
   C_DateAndTime, GetServerTime, UnitIsAFK, x = calendar, server, afk, oldX

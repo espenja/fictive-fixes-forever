@@ -92,18 +92,17 @@ function R.Generate(map, selected, herbs, minVisits, recorded, mode, radius, ada
     return nil, "No connected trail in this zone."
   end
   profession = R.Profession(context, profession)
-  local resolved, err = R.ResolveRule(map, selected, herbs, rule, context, nil, profession)
+  local resolved, err = R.ResolveRule(map, nil, herbs, rule, context, nil, profession)
   if err then return nil, err end
-  local points, problem = H.MergeHerbStops(map, selected, resolved, minVisits or 1, nil, adaptive, context, profession)
+  local points, problem = H.MergeHerbStops(map, nil, resolved, minVisits or 1, nil, adaptive, context, profession)
   if problem then return nil, problem end
-  if not points then return nil, "Need two distinct resource locations. Try more sessions or fewer filters." end
+  if not points then return nil, "Need two distinct resource locations. Gather in this zone or loosen the filters." end
   local route = Draft(map, points, false, herbs, minVisits, profession)
   route.adaptive, route.rule = adaptive, rule
   route.blocked = context and context.blocked
   if context and context.ignoreUnreachable ~= nil then route.ignoreUnreachable = context.ignoreUnreachable end
   route.base = context and context.base
-  route.sources = SourceIDs(selected)
-  route.allSources = not selected
+  route.allSources = true
   local preserve = context and R.ManualPoints and R.ManualPoints(context)
   if preserve and R.PreserveManualPath then
     if not mode then mode, radius = R.DefaultPlan(map) end
@@ -160,7 +159,7 @@ function R.Duplicate(route, linked)
   local copy = Draft(route.map, CopyPoints(route.points), route.recorded, route.herbs, route.minVisits, R.Profession(route))
   if route.trailSites then copy.trailSites = CopyPoints(route.trailSites) end
   copy.parentID = linked and master.id or nil
-  copy.sources, copy.allSources = CopySet(master.sources), master.allSources
+  if route.recorded then copy.sources = CopySet(route.sources) else copy.allSources = true end
   copy.world, copy.mini, copy.closed = route.world, route.mini, route.closed
   copy.mode, copy.radius, copy.adaptive = route.mode, route.radius, route.adaptive
   copy.legacy, copy.opacity, copy.thickness = route.legacy, route.opacity, route.thickness
@@ -216,7 +215,7 @@ function R.UpdateDraft(route)
   if route.recorded then return nil, "Recorded trails cannot be recalculated." end
   local draft, err
   if route.parentID or route.rule or route.base then
-    draft, err = R.Propose(route, not route.parentID)
+    draft, err = R.Propose(route)
   else
     -- Keep untagged locations from older plans whose sessions predate saved discoveries.
     local points, problem = H.MergeHerbStops(route.map, nil, route.herbs, route.minVisits or 1, route.spawns, route.adaptive, route)
@@ -271,7 +270,7 @@ function R.Delete(route)
     if item == route then
       for _, child in ipairs(R.items) do
         if child.parentID == route.id then
-          child.parentID, child.sources, child.allSources = nil, CopySet(route.sources), route.allSources
+          child.parentID = nil
           child.familyExclusions = CopyExclusions(route.familyExclusions)
         end
       end
@@ -295,22 +294,32 @@ function R.TrashRecording(log)
   R.Changed()
 end
 
-function R.LoopDrafts(log, loops, legacy, mode)
-  local profession = legacy and "herbs" or R.Profession(nil, mode)
+-- Playback chooses the zones to show, not the pickups used to plan them.
+function R.LoopDrafts(log, mode)
   local drafts, errors = {}, {}
-  for map, indexes in pairs(loops) do
+  for _, point in ipairs(log.route) do
+    local map = point.map
+    if map and not drafts[map] and not errors[map] then
+      local route, err = R.Generate(map, nil, nil, 1, false, nil, nil, nil, nil, nil, mode)
+      if route then route.visibility = "always" end
+      drafts[map], errors[map] = route, err
+    end
+  end
+  return drafts, errors
+end
+
+local function MigrateLoops(log)
+  for map, indexes in pairs(log.loops) do
     local points = {}
     for i, index in ipairs(indexes) do
       local p = log.route[index]
-      points[i] = {map = map, x = p.x, y = p.y, profession = indexes.professions and indexes.professions[index] or profession}
+      points[i] = {map = map, x = p.x, y = p.y, profession = "herbs"}
     end
-    local route = Draft(map, points, false, nil, 1, profession)
-    route.name = H.FarmName(log)
-    route.sources = SourceIDs({[log] = true})
-    route.visibility = "always"
-    drafts[map], errors[map] = R.Plan(route, points, legacy and "Exact" or nil)
+    local route = Draft(map, points, false, nil, 1, "herbs")
+    route.name, route.allSources = H.FarmName(log), true
+    if log.follow == "loop" then route.visibility = "always" else route.visibility, route.enabled = "manual", false end
+    if R.Plan(route, points, "Exact") then Insert(route) end
   end
-  return drafts, errors
 end
 
 function R.SaveLoops(drafts)
@@ -343,10 +352,7 @@ function R.Load()
   -- Migrate each previously saved plan once, before recording retention runs.
   for _, log in ipairs(M.sessions) do
     if log.loops then
-      for _, route in pairs(R.LoopDrafts(log, log.loops, true)) do
-        if log.follow ~= "loop" then route.visibility, route.enabled = "manual", false end
-        Insert(route)
-      end
+      MigrateLoops(log)
       if log.follow == "loop" then log.follow = "pace" end
       log.loops = nil
     end

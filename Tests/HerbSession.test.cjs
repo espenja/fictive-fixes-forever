@@ -996,6 +996,8 @@ const luaSource = `
     assert(not log.route and not w.shown and log.value==70000)
     m:Reset()
 
+    -- Use a fresh zone catalog for the square geometry and overlay checks.
+    m:OnDisable(); addon.db.char={}; m:OnEnable()
     -- Collect the corners in crossing order, plus a repeat and a non-herb drop.
     local function gather(id,px,py)
       map,x,y=id,px,py
@@ -1363,7 +1365,8 @@ const luaSource = `
     assert(line.shown and ghost.shown and not farm.route)
     H.DeleteSession(#m.sessions)
     assert(line.shown and #firstRoute.points==4)
-    assert(update(firstRoute) and #firstRoute.spawns==5, 'Update adds the earlier deleted session to the four saved spots')
+    assert(R.MergeKnowledge(17,{{site=1,id=13463,profession='herbs',x=0.1,y=0.2}}))
+    assert(update(firstRoute) and #firstRoute.spawns==5, 'Update combines zone discoveries and deleted session sites')
     local lookup=R.SpawnLookup(17,firstRoute.spawns)
     assert(lookup({x=0.1,y=0.2}) and lookup({x=0.4,y=0.4}))
     R.Trash(firstRoute); R.Trash(otherRoute)
@@ -1374,11 +1377,15 @@ const luaSource = `
     local many={route={},pickups={}}
     for i=1,240 do
       many.route[i]={x=(i%20)/21,y=math.floor(i/20)/15,map=17}
-      many.pickups[i]={gathered=true,point=i}
+      many.pickups[i]={gathered=true,node=true,point=i,id=13463,count=1,name='Dreamfoil'}
     end
-    local long=H.BuildHerbLoops(many)[17]
+    m.sessions,R.db={many},{}
+    local long=R.LoopDrafts(many,'herbs')[17].points
     local seen={}
-    for _,idx in ipairs(long) do assert(not seen[idx]); seen[idx]=true end
+    for _,p in ipairs(long) do
+      local key=p.x..':'..p.y
+      assert(not seen[key]); seen[key]=true
+    end
     assert(#long==240,'Long routes must keep each distinct stop')
 
     local function source(offset, name)
@@ -1399,11 +1406,32 @@ const luaSource = `
     addon.db.char={herbSessions={a,b}}
     m:OnEnable()
     assert(#R.items==1 and R.items[1].name=='First farm' and R.items[1].closed and a.follow=='pace')
-    m:OnDisable(); m:OnEnable()
+    m:OnDisable()
+    assert(not ns.Work:Busy(R,'resourceCatalog') and not R.resourceCatalog)
+    do
+      local each, scans = R.EachHerb, 0
+      function R.EachHerb(...) scans=scans+1; return each(...) end
+      m:OnEnable()
+      assert(scans==0 and ns.Work:Busy(R,'resourceCatalog'), 'Defer the login scan until the worker runs')
+      profileStep=1
+      R.CreateWindow(nil,nil,true)
+      drainWork(R,'builder')
+      profileStep=0
+      assert(R.builder.herbs.stats[1].count==4 and scans==1, 'An early open must share the login scan')
+      R.CloseBuilder()
+      m:OnDisable(); m:OnEnable()
+      drainWork(R,'resourceCatalog')
+      assert(scans==2, 'Build the index even when no route window is open')
+      R.OpenDiscoveries(); drainWork(R.discoveries,'sites')
+      local expected = R.discoveries.zone.id==17 and 3 or 1
+      assert(R.discoveries.markers.used==expected and scans==2, 'First open should reuse the login index')
+      R.discoveries:Hide()
+      R.EachHerb=each
+    end
     assert(#R.items==1 and panel.stopGuide.shown,'Migrate each saved loop only once')
     panel.stopGuide.scripts.OnClick()
     local filters={[13463]=true}
-    assert(not R.Generate(17,{[a]=true},filters,2))
+    assert(#R.Generate(17,{[a]=true},filters,2).spawns==2, 'Generated routes use the zone, not a session subset')
     assert(not R.Generate(18,nil,nil,1))
     local combined=R.Generate(17,{[a]=true,[b]=true},filters,2)
     assert(#combined.points==2 and not combined.closed and combined.points[1].x==0.4)
@@ -1430,13 +1458,17 @@ const luaSource = `
     manager.rows[1].edit.scripts.OnClick()
     local edit=manager.editor
     edit.box:SetText('Dreamfoil north')
+    edit.hex:SetText('zzzzzz'); edit.save.scripts.OnClick()
+    assert(edit:IsShown() and edit.error.text:find('hex') and combined.name=='Dreamfoil only')
     edit.colors[4].scripts.OnClick(); edit.fade.scripts.OnClick(); edit.thicker.scripts.OnClick()
+    edit.hex:SetText('#CC00ff'); edit.hex.scripts.OnTextChanged(edit.hex,true)
+    assert(edit.color[1]==0.8 and edit.color[2]==0 and edit.color[3]==1)
     R.RefreshManager()
     edit.save.scripts.OnClick()
     manager.rows[1].update.scripts.OnClick()
     R.review.apply.scripts.OnClick()
     assert(addon.lastMessage=='Routes updated: 1. Skipped: 0.')
-    assert(combined.name=='Dreamfoil north' and combined.thickness==3 and combined.color[1]==0.8)
+    assert(combined.name=='Dreamfoil north' and combined.thickness==3 and combined.color[1]==0.8 and combined.color[2]==0)
     assert(math.abs(combined.opacity-0.8)<0.001 and #combined.points==4 and combined.closed)
     manager.rows[1].view.scripts.OnClick()
     R.ClosePreview()
@@ -1466,18 +1498,15 @@ const luaSource = `
     manager.create.scripts.OnClick()
     local builder=R.builder
     assert(builder:IsShown() and not manager:IsShown() and builder.zone.id==17)
-    builder.sessions.rows[1].scripts.OnClick()
-    builder.sessions.next.scripts.OnClick(); builder.sessions.rows[1].scripts.OnClick()
-    assert(builder.sessions.count==2 and builder.sessions.selected[m.sessions[7]] and builder.sessions.selected[m.sessions[1]])
+
     builder.herbs.rows[1].scripts.OnClick()
     builder.name:SetText('Selected route'); builder.visits:SetText('2')
     builder.preview.scripts.OnClick()
-    assert(#builder.draft.points==2 and #R.items==2)
+    assert(#builder.draft.spawns==4 and #R.items==2)
     R.ClosePreview()
     builder.save.scripts.OnClick()
     assert(manager:IsShown() and R.items[3].name=='Selected route' and R.items[3].minVisits==2)
-    manager.create.scripts.OnClick(); builder.sessions.rows[1].scripts.OnClick(); builder.mode.scripts.OnClick()
-    builder.save.scripts.OnClick()
+    R.Save(assert(R.Generate(17,{[m.sessions[7]]=true},nil,1,true)))
     assert(R.items[4].recorded and not R.items[4].closed)
     local routeCopiesOK, routeCopiesError = xpcall(${fixture('RouteCopies')}, debug.traceback, R, m, builder)
     assert(routeCopiesOK, routeCopiesError)

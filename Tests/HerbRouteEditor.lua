@@ -31,7 +31,7 @@ down(0.4,0.4)
 mapView.scripts.OnDragStart(mapView)
 position(0.5,0.5)
 editor.scripts.OnUpdate(editor)
-assert(editor.lines[1].ex==382.5 and editor.lines[2].sx==382.5)
+assert(editor.lines[1].ex==editor.map.width/2 and editor.lines[2].sx==editor.map.width/2)
 assert(firstRoute.points[1].x==0.4 and ghost.lines[1].sx==204 and line.shown)
 mapView.scripts.OnDragStop(mapView)
 assert(not editor.scripts.OnUpdate and not mapView.scripts.OnUpdate)
@@ -137,6 +137,25 @@ local function loop(map)
   local path={{map=map,x=0.2,y=0.5},{map=map,x=0.5,y=0.2},{map=map,x=0.8,y=0.5}}
   return assert(R.Plan({map=map,name='Test',color={1,1,1},opacity=1,thickness=2},path,'Exact',0))
 end
+do
+  local draft=loop(995)
+  draft.closed=false
+  draft.points={draft.points[1],draft.points[3]}
+  draft.manualPoints=true
+  draft.manualAnchors={draft.points[1]}
+  R.Preview(draft)
+  editor.planning.reset.scripts.OnClick()
+  assert(editor.closed and #editor.points==3 and not draft.closed and #draft.points==2,
+    'Reset must plan a new loop without inheriting or changing the saved open path')
+  editor.undo.scripts.OnClick()
+  assert(not editor.closed and #editor.points==2 and R.HasManualPreview(editor),
+    'Undo must restore the open path and its manual edits')
+  editor.planning.reset.scripts.OnClick()
+  editor.save.scripts.OnClick()
+  assert(draft.closed and not draft.manualPoints and not draft.manualAnchors and #draft.points==3,
+    'Save the rebuilt loop without old manual anchors')
+  R.ClosePreview()
+end
 local a,b=loop(991),loop(991)
 local recorded,clear,other=loop(991),loop(991),loop(992)
 recorded.recorded,recorded.closed,recorded.spawns=true,false,nil
@@ -156,17 +175,37 @@ b.manualPoints=nil -- Older saved routes only have the edit reason.
 recorded.manualPoints=true
 editor.edit.scripts.OnClick()
 local brush=editor.zoneBlocks.scripts.OnClick()
-assert(brush.id==991 and not brush.localOnly)
+assert(brush.id==991 and not brush.localOnly and brush.map==editor.map)
 local function stroke(x,y,y2,button)
-  local v=brush.map.view
-  mx,my=x*510,500-y*340
-  v.scripts.OnMouseDown(v,button or 'LeftButton')
-  my=500-y2*340
-  v.scripts.OnMouseUp()
+  down(x,y,button)
+  position(x,y2)
+  mapView.scripts.OnMouseUp(mapView,button or 'LeftButton')
 end
+local oldMouseButton = IsMouseButtonDown
+local pressed
+function IsMouseButtonDown(button) return button==pressed end
+local function release(button)
+  pressed=button
+  down(0.2,0.8,button)
+  if button=='LeftButton' then mapView.scripts.OnDragStart(mapView) end
+  position(0.3,0.8)
+  brush.scripts.OnUpdate(brush)
+  pressed=nil
+  position(0.6,0.8)
+  brush.scripts.OnUpdate(brush)
+  assert(not brush.scripts.OnUpdate and not brush.map.painting, 'Stop a stroke if the view misses mouse-up')
+end
+release('LeftButton')
+local row=math.floor(H*0.8)*W
+assert(brush.cells[row+math.floor(W*0.3)+1] and not brush.cells[row+math.floor(W*0.6)+1],
+  'Never extend the stroke to the cursor after release')
+release('RightButton')
+assert(not next(brush.cells))
+local radius=brush.radius
 brush.larger.scripts.OnClick()
+assert(brush.radius==radius+1,'Increase the brush radius one cell at a time')
 stroke(0.5,0.45,0.55)
-assert(brush.cells[H/2*W+W/2+9])
+assert(brush.cells[H/2*W+W/2+1+brush.radius])
 brush.save.scripts.OnClick()
 local review=R.review
 assert(review:IsShown() and #review.proposals==3 and review.proposals[1].route==a)
@@ -193,7 +232,18 @@ for i,p in ipairs(a.points) do
 end
 local previous=b.points
 brush=editor.routeBlocks.scripts.OnClick()
+assert(brush.map==editor.map and editor.sites[1].shown, 'Keep nodes visible while blocking the route')
+down(0.1,0.1)
+mapView.scripts.OnDragStart(mapView)
+position(0.2,0.1)
+mapView.scripts.OnDragStop(mapView)
+assert(not brush.scripts.OnUpdate and not brush.map.painting and next(brush.cells),
+  'A left drag must finish even when OnDragStop replaces OnMouseUp')
+brush.cancel.scripts.OnClick()
+assert(not a.blocked and not R.BlockEditorOpen(), 'Cancel must discard the pending mask')
+brush=editor.routeBlocks.scripts.OnClick()
 brush.smaller.scripts.OnClick()
+assert(brush.radius==radius)
 stroke(0.35,0.32,0.38)
 brush.save.scripts.OnClick()
 assert(a.blocked and not b.blocked and b.points==previous)
@@ -214,6 +264,7 @@ brush=editor.zoneBlocks.scripts.OnClick()
 stroke(0.6,0,1,'RightButton')
 brush.larger.scripts.OnClick()
 stroke(0.5,0.45,0.55,'RightButton')
+IsMouseButtonDown=oldMouseButton
 brush.save.scripts.OnClick()
 assert(not R.ZoneBlocks(991) and #loop(991).points==3 and not review:IsShown())
 assert(not b.needsDetour and R.LayerEnabled(b,991) and not R.ApplyDetour(stale))
@@ -245,10 +296,19 @@ editor.planning.reset.scripts.OnClick()
 editor.save.scripts.OnClick()
 assert(a.ignoreUnreachable == true,
   'Save points must persist Ignore unreachable after a successful recalculation')
+assert(not R.ManualPoints(a) and not a.manualAnchors, 'Saving a reset must clear manual bends')
 R.ClosePreview()
 R.Preview(a,true)
 assert(editor.ignoreUnreachable == true and editor.planning.ignore.text == 'Ignore unreachable [x]',
   'Restore the saved Ignore unreachable choice when reopening the route')
 R.ClosePreview()
+local standalone=R.EditBlocks(991,nil,false,function() error('Cancelled zone edit was saved') end)
+local zoneView=standalone.map.view
+mx,my=0.5*zoneView.width,500-0.5*zoneView.height
+zoneView.scripts.OnMouseDown(zoneView,'LeftButton')
+zoneView.scripts.OnDragStop(zoneView)
+assert(not standalone.scripts.OnUpdate and not standalone.map.painting and next(standalone.cells))
+standalone.cancel.scripts.OnClick()
+assert(not R.ZoneBlocks(991) and not R.BlockEditorOpen())
 while #R.items>count do table.remove(R.items) end
 GetCursorPosition, IsShiftKeyDown = cursor, shiftKey

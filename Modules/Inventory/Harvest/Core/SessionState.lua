@@ -99,8 +99,9 @@ local function SyncPause(reason)
   log.autoPause = reason
   local paused = M.inCity ~= false or log.paused or reason ~= nil
   if paused == M.paused then return end
+  -- Neither side of a pause can claim the other side's loot or mining visit.
+  H.ClearGather(true)
   if paused then
-    H.ClearGather(true)
     M.pausedAt, M.paused = GetTime(), true
     H.Routes.PauseTracking()
     H.SaveLog()

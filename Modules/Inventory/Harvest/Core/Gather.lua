@@ -45,13 +45,17 @@ local function FinishEarly(a, success)
   a.early = nil
 end
 
-function H.DiscardPendingGather()
-  wipe(pending)
-end
-
-function H.ClearGather(keepSession)
+function H.ClearGather(keepPending)
   FinishEarly(action, false)
-  if not keepSession or not M.log then H.DiscardPendingGather() end
+  if keepPending then
+    -- Finish classifying loot across zone changes, but don't offer to start
+    -- a session for a gather in the zone we just left.
+    for _, rows in pairs(pending) do
+      for _, row in ipairs(rows) do row.silent = true end
+    end
+  else
+    wipe(pending)
+  end
   action, previous = nil, nil
 end
 
@@ -74,7 +78,7 @@ function M:OnCast(event, unit, cast, spell)
   if Secret(unit) or unit ~= "player" or Secret(cast) then return end
   local success = event == "UNIT_SPELLCAST_SUCCEEDED"
   if success then H.Activity() else H.Insights.Cast(event, unit, cast, spell) end
-  if self.paused or self.inCity then return end
+  if self.inCity then return end
   local profession = H.GatherSpell(spell)
   if not profession then return end
   rejected = nil
@@ -261,8 +265,10 @@ local function Capture(a)
   if a.order then return end
   serial = serial + 1
   a.order, a.at = serial, GetTime()
-  if M.log and a.profession == "mining" then a.x, a.y, a.map = H.PlayerPosition() end
+  local passive = (not M.log or M.paused) and H.Insights.Enabled("positions")
+  if a.profession == "mining" or passive then a.x, a.y, a.map = H.PlayerPosition() end
   if SameVein(a, a.at, a.x, a.y, a.map) then
+    if passive then a.site = previous.site end
     a.visit = previous.visit
     -- Several strikes may all be waiting for item data. Share a visit only
     -- after one of their materials is confirmed.
@@ -271,10 +277,11 @@ local function Capture(a)
       a.vein = previous.vein
     end
   end
+  if passive and a.x and not a.site then a.site = {map = a.map, x = a.x, y = a.y} end
   previous = a
 end
 
-local function Tag(entry, a)
+local function Tag(entry, a, log)
   if not a.serial then
     Capture(a)
     a.serial, entry.firstAction = a.order, true
@@ -285,11 +292,13 @@ local function Tag(entry, a)
     end
   end
   entry.gathered, entry.profession, entry.action, entry.visit = true, a.profession, a.serial, a.visit
+  if not log and a.site then H.Routes.SaveGather(entry, a.site) end
 end
 
 function H.TagGather(entry, a, link)
   local id, profession = entry.id, a.profession
-  if not M.log and not M.pendingHerbs and not H.CanOfferStart(profession) then return end
+  local log = not M.paused and M.log or nil
+  if not log then entry.at = time() end
   local known = Resources.Kind(id, profession)
   if not known then
     if not a.guid or not (a.nodeProfession or a.primary) or Resources.Processed(id) then return end
@@ -297,19 +306,18 @@ function H.TagGather(entry, a, link)
     if learned == false then return end
     if learned == nil then
       Capture(a)
-      local runs = M.log and M.log.runs
+      local runs = log and log.runs
       local run = runs and runs[#runs]
-      if not M.log then entry.at = time() end
       local rows = pending[id] or {}
       pending[id] = rows
-      local row = {entry = entry, action = a, link = link, log = M.log, run = run and not run.done and run}
+      local row = {entry = entry, action = a, link = link, log = log, run = run and not run.done and run}
       rows[#rows + 1] = row
       if row.log then H.Insights.CapturePending(row) end
       if #rows == 1 then C_Item.RequestLoadItemDataByID(id) end
       return true
     end
   end
-  Tag(entry, a)
+  Tag(entry, a, log)
 end
 
 function H.RetryResource(id, success)
@@ -320,20 +328,20 @@ function H.RetryResource(id, success)
   local changed
   for _, row in ipairs(rows) do
     local entry, a = row.entry, row.action
-    local eligible = row.log == M.log and (M.log or M.pendingHerbs or H.CanOfferStart(a.profession))
+    local eligible = not row.log or row.log == M.log
     local learned = eligible and Resources.Learn(id, a.profession)
     if learned == nil then
       local waiting = pending[id] or {}
       pending[id] = waiting
       waiting[#waiting + 1] = row
     elseif learned then
-      Tag(entry, a)
+      Tag(entry, a, row.log)
       if row.log then
         -- All loot already owns this pickup. Keep its timestamp, zone and route point.
         entry.icon = select(5, C_Item.GetItemInfoInstant(id))
         H.PromoteGather(row)
         changed = true
-      else
+      elseif not M.log and not row.silent then
         H.ReceiveLoot(entry, row.link)
       end
     end
