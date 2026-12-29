@@ -229,9 +229,9 @@ local function AddSamples(zone, points, stats, sites, map, herbs, kinds)
   end
 end
 
-local function Adapt(zone, points, stats, map, selected, herbs, kinds)
+local function Adapt(zone, points, stats, map, herbs, kinds)
   for _, log in ipairs(H.module.sessions) do
-    if (not selected or selected[log]) and log.sites then
+    if log.sites then
       AddSamples(zone, points, stats, log.sites, map, herbs, kinds)
     end
   end
@@ -280,34 +280,21 @@ local function Mark(kinds, stop, profession)
   kinds[stop] = previous and previous ~= profession and "both" or profession
 end
 
--- A saved site proves a location and profession, not another visit or a specific yield.
-local function AddRouteSites(map, context, profession, zone, points, kinds, check)
-  local function Include(sites, fallback)
-    if not sites then return end
-    for _, p in ipairs(sites) do
-      if check then check() end
-      local kind = p.profession or fallback or "herbs"
-      if (profession == "both" or kind == "both" or profession == kind) and not R.IsExcluded(context, p) then
-        local index = #points + 1
-        points[index] = p
-        local added, stop = AddStop(zone, points, index)
-        if not added then points[index] = nil end
-        if kinds then Mark(kinds, stop, profession == "both" and kind or profession) end
-      end
-    end
-  end
-  if R.db.recoveredSites then Include(R.db.recoveredSites[map]) end
-  if not context or not context.base then return end
-  for _, route in ipairs(R.items) do
+-- Recovery preserves locations, not item identities or extra visits.
+local function AddRecovered(sites, context, profession, zone, points, kinds, check)
+  for _, p in ipairs(sites) do
     if check then check() end
-    if route.map == map and not route.trashed then
-      Include(H.Storage.Rows(route, route.recorded and "trailSites" or "spawns", check), route.profession)
+    if (profession == "both" or profession == p.profession) and not R.IsExcluded(context, p) then
+      local index = #points + 1
+      points[index] = p
+      local added, stop = AddStop(zone, points, index)
+      if not added then points[index] = nil end
+      if kinds then Mark(kinds, stop, p.profession) end
     end
   end
 end
 
--- Count one visit even when several casts and stacks match the filter.
-local function Collect(map, selected, herbs, minVisits, existing, adaptive, context, profession, cache, check)
+local function Collect(map, herbs, minVisits, existing, adaptive, context, profession, cache, check)
   local zone = NewZone(map)
   local points, visits, lastVisit = {}, {}, nil
   local kinds = not cache and {}
@@ -346,13 +333,14 @@ local function Collect(map, selected, herbs, minVisits, existing, adaptive, cont
       if not herbs or herbs[cache[i]] then Include(cache[i+1], cache[i+2], cache[i+3]) end
     end
   else
-    local _, err = R.EachHerb(map, selected, function(e, p, log, visit)
+    local _, err = R.EachHerb(map, function(e, p, log, visit)
       if (not herbs or herbs[e.id]) and not R.IsExcluded(context, p) then Include(p, log, visit, e) end
     end, profession, check)
     if err then return nil, err end
   end
-  if not selected and not herbs and (context and context.base or R.db and R.db.recoveredSites) then
-    AddRouteSites(map, context, profession, zone, points, kinds, check)
+  local recovered = not herbs and R.db and R.db.recoveredSites
+  if recovered and recovered[map] then
+    AddRecovered(recovered[map], context, profession, zone, points, kinds, check)
   end
   if cache then
     cache.visits, cache.stops = visits, zone.stops
@@ -380,16 +368,16 @@ local function SameFilter(a, b)
   return true
 end
 
-function R.CountStops(map, selected, herbs, minVisits, context, profession, cache, check)
+function R.CountStops(map, herbs, minVisits, context, profession, cache, check)
   if not cache then
-    local zone, err = Collect(map, selected, herbs, minVisits, nil, false, context, R.Profession(context, profession), nil, check)
+    local zone, err = Collect(map, herbs, minVisits, nil, false, context, R.Profession(context, profession), nil, check)
     if not zone then return nil, err end
     return #zone.stops
   end
   -- Changing the minimum only filters the existing groups. A different set of
   -- yields can move the first point in each group, so rebuild those groups.
   if not cache.visits or not SameFilter(cache.herbs, herbs) then
-    Collect(map, selected, herbs, minVisits, nil, false, context, profession, cache, check)
+    Collect(map, herbs, minVisits, nil, false, context, profession, cache, check)
     cache.herbs = herbs and {}
     if herbs then for id in pairs(herbs) do cache.herbs[id] = true end end
   end
@@ -401,13 +389,13 @@ function R.CountStops(map, selected, herbs, minVisits, context, profession, cach
   return count
 end
 
-function H.MergeHerbStops(map, selected, herbs, minVisits, existing, adaptive, context, profession)
+function H.MergeHerbStops(map, herbs, minVisits, existing, adaptive, context, profession)
   profession = R.Profession(context, profession)
-  local zone, points, stats, kinds = Collect(map, selected, herbs, minVisits, existing, adaptive, context, profession)
+  local zone, points, stats, kinds = Collect(map, herbs, minVisits, existing, adaptive, context, profession)
   if not zone then return nil, points end
   local stops = zone.stops
   if #stops < 2 then return end
-  local first = stats and Adapt(zone, points, stats, map, selected, herbs, kinds)
+  local first = stats and Adapt(zone, points, stats, map, herbs, kinds)
   local n = #stops
   -- Keep database order stable. Plan the loop only after choosing reachable sites.
   local result, offset = {}, 0

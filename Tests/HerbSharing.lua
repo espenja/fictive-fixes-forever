@@ -20,7 +20,7 @@ R.db.knowledge = {[13]={start=1230,data='broken'}}
 
 local failed, why=R.ExportRoute(plan)
 assert(not failed and why:find('#13',1,true))
-assert(not R.Propose(plan) and not R.Generate(17,nil,nil,1,false,'Exact',0), 'Never rebuild from incomplete discoveries')
+assert(not R.Propose(plan) and not R.Generate(17,nil,1,'Exact',0), 'Never rebuild from incomplete discoveries')
 plan.sources=nil
 failed, why=R.ExportRoute(plan)
 assert(not failed and why:find('#13',1,true))
@@ -128,7 +128,7 @@ frame.save.scripts.OnClick()
 assert(#R.items==2 and not R.items[2].enabled and R.items[2].profession=='both')
 assert(not R.ImportRoute(combined,discoveries,true), 'Repeated mixed imports must not duplicate discoveries')
 local first, found = nil, {}
-R.EachHerb(17, nil, function(e, p, source, visit)
+R.EachHerb(17, function(e, p, source, visit)
   assert(source.imported and p.x==0.1 and not found[e.id])
   assert(not first or first==visit, 'Two materials at one mining site describe one discovery')
   first, found[e.id] = visit, true

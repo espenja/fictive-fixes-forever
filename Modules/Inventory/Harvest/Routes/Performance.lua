@@ -99,7 +99,7 @@ function R.EndRunTracking(route)
   if not run or (route and run.route ~= route) then return end
   local finished = run
   run = nil
-  R.ResumeBase(finished.route)
+  R.ResumeSiteUpdates(finished.route)
   if finished.seconds <= 0 then return end
   -- Keep totals separate from the route: copies, revisions and exports must not inherit them.
   local db, id, revision = R.db, finished.route.id, finished.revision

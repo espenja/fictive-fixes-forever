@@ -56,11 +56,11 @@ do
   assert(s.laps==1 and s.lapSeconds==4 and not R.ActiveRun())
   a.base,a.profession,a.spawns=true,'both',a.points
   assert(R.StartRunTracking(a))
-  R.QueueBaseSite(a,{map=17,x=0.6,y=0.6},'herbs','new')
-  drainWork(a,'baseSites')
+  R.QueueSiteUpdate(a,{map=17,x=0.6,y=0.6},'herbs','new')
+  drainWork(a,'siteUpdates')
   assert(R.ActiveRun().route==a and #a.spawns==4)
   R.EndRunTracking(a)
-  drainWork(a,'baseSites')
+  drainWork(a,'siteUpdates')
   assert(#a.spawns==5 and a.revision==2,'Apply discoveries after the run finishes')
   R.SetQuickChoice(17,'all')
   b.revision = 2

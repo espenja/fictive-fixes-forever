@@ -59,7 +59,7 @@ function R.Touch(route)
   R.EndRunTracking(route)
   route.updated, route.tag = time(), nil
   route.revision = (route.revision or 1) + 1
-  R.ResumeBase(route)
+  R.ResumeSiteUpdates(route)
   if not route.parentID then
     for _, child in ipairs(R.items) do
       if child.parentID == route.id then child.pendingUpdate = true end
@@ -73,9 +73,9 @@ function R.LinkedCopy(route)
 end
 
 -- Review builds private drafts. A failed plan never replaces a route with too few stops.
-function R.Propose(route)
-  local draft, err = R.Generate(route.map, nil, route.herbs, route.minVisits or 1,
-    false, route.mode, route.radius, route.adaptive, route, route.rule)
+function R.Propose(route, existing)
+  local draft, err = R.Generate(route.map, route.herbs, route.minVisits or 1,
+    route.mode, route.radius, route, route.rule, nil, existing)
   if not draft then return nil, err end
   draft.name = route.name
   return draft
@@ -159,7 +159,7 @@ function R.RecordDiscovery(summary, e, p, kind, status, newItem)
   local affected = false
   for _, route in ipairs(R.items) do
     if Relevant(route, p.map, kind) and (not route.herbs or route.rule or route.herbs[e.id])
-        and not R.IsExcluded(route, p) and not (status and R.QueueBaseSite(route, p, kind, status)) then
+        and not R.IsExcluded(route, p) and not (status and R.QueueSiteUpdate(route, p, kind, status)) then
       affected, summary.affected[route] = true, true
       route.pendingUpdate = true
     end

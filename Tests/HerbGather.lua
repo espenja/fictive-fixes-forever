@@ -56,7 +56,7 @@ do
   local R, settings, oldX = H.Routes, H.settings(), x
   local function discoveries(map)
     local yields, visits, last = {}, 0
-    assert(R.EachHerb(map, nil, function(e, point, log, visit)
+    assert(R.EachHerb(map, function(e, point, log, visit)
       assert(point.map==map and log.knowledge)
       if last~=visit then visits, last = visits+1, visit end
       yields[e.id] = (yields[e.id] or 0) + e.count
@@ -454,7 +454,7 @@ do
   m:StartSession(); x=0.76; confirm()
   assert(m.log.count==1 and not m.history[2], 'Do not move unresolved pre-start items into a session')
   local found, total = nil, 0
-  assert(R.EachHerb(17,nil,function(e,p,source,visit)
+  assert(R.EachHerb(17,function(e,p,source,visit)
     if p.x==originalX then
       assert(source.knowledge and (not found or found==visit))
       total, found = total + e.count, visit

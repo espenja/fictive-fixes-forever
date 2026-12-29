@@ -8,11 +8,11 @@ local second = {start=1000, pickups={herb(0.8)}}
 m.sessions = {first}
 R.db = {items={},serial=0}
 R.items = R.db.items
-local master=R.Save(assert(R.Generate(17,{[first]=true},nil,1,false,'Exact',0)))
+local master=R.Save(assert(R.Generate(17,nil,1,'Exact',0)))
 local child=R.LinkedCopy(master)
 local separate=R.Duplicate(child)
 assert(child.parentID==master.id and not separate.parentID and not child.enabled)
-assert(not child.sources and child.allSources)
+assert(not child.sources and not child.base)
 child.herbs={[13463]=true}
 local tools=R.ShowTools(child)
 assert(tools.source.text:find('Master:') and tools.herbs.text:find('Dreamfoil') and not tools.herbs.text:find('Icecap'))
@@ -62,7 +62,7 @@ do
   R.items, m.sessions = {}, {live}
   R.db = {items=R.items,serial=0}
   H.settings = function() return {calm=true} end
-  local base=R.Save(assert(R.Generate(17,nil,nil,1,false,'Exact',0,false,{base=true,profession='both'})))
+  local base=R.Save(assert(R.Generate(17,nil,1,'Exact',0,{base=true,profession='both'})))
   local filtered=R.Duplicate(base)
   filtered.herbs={[13463]=true}
   local bend={map=17,x=0.2,y=0.3}
@@ -77,7 +77,7 @@ do
   end
   local function finish()
     drainWork(R,'discovery')
-    drainWork(base,'baseSites')
+    drainWork(base,'siteUpdates')
   end
   gather(0.5); gather(0.50001); gather(0.7,18)
   assert(#base.spawns==2,'Do not plan on the loot event')
@@ -125,14 +125,13 @@ mixed.pickups[#mixed.pickups+1]=drop
 m.sessions={mixed}
 R.db={items={},serial=0}
 R.items=R.db.items
-local chosen={[mixed]=true}
 mixed.route={}
 for i,e in ipairs(mixed.pickups) do mixed.route[i],e.point=e.location,i end
-local trail=assert(R.Generate(17,chosen,nil,1,true))
+local trail=R.RecordedTrail(mixed,17)
 assert(#trail.trailSites==3 and trail.trailSites[1].profession=='both' and not trail.spawns)
 local loop=R.LoopDrafts(mixed,'mining')[17]
 assert(loop.profession=='mining' and #loop.spawns==2 and loop.spawns[1].profession=='mining')
-local combined=R.Save(assert(R.Generate(17,chosen,nil,1,false,'Exact',0)))
+local combined=R.Save(assert(R.Generate(17,nil,1,'Exact',0)))
 assert(combined.profession=='both' and #combined.spawns==3 and combined.spawns[1].profession=='both')
 assert(not combined.points[1].profession, 'A waypoint is not a resource site')
 local minerals=R.LinkedCopy(combined)
@@ -140,10 +139,10 @@ local old=R.Duplicate(combined)
 old.profession=nil
 local oldDraft=assert(R.Propose(old))
 assert(oldDraft.profession=='herbs' and #oldDraft.spawns==2 and oldDraft.spawns[1].profession=='herbs')
-local mine=assert(R.Generate(17,chosen,{[12363]=true},1,false,'Exact',0,false,minerals,nil,'mining'))
+local mine=assert(R.Generate(17,{[12363]=true},1,'Exact',0,minerals,nil,'mining'))
 assert(#mine.spawns==2 and mine.spawns[1].profession=='mining')
 assert(R.ApplyFilters(minerals,mine) and minerals.profession=='mining' and combined.profession=='both')
-assert(not R.Generate(17,chosen,nil,2,false,'Exact',0,false,minerals), 'Repeated casts are not visits')
+assert(not R.Generate(17,nil,2,'Exact',0,minerals), 'Repeated casts are not visits')
 local detached=R.KeepKnowledge(mixed)
 m.sessions={}
 local retained=R.Sources(17)[1]

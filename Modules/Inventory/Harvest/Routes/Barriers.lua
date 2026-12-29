@@ -314,7 +314,7 @@ function R.SaveBlocks(map, route, localOnly, cells)
       local entry = (mask or original or changed) and R.BlockReview(item, original, changed)
       item.needsDetour = entry and true or nil
       if not entry then
-        R.ResumeBase(item)
+        R.ResumeSiteUpdates(item)
       elseif not manual and entry.draft and R.ApplyDetour(entry, true) then
         updated = true
       elseif original and not R.BlockReview(item) then

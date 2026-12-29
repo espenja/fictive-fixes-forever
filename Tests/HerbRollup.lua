@@ -102,7 +102,7 @@ do
   assert(S.Rollup(log, now, forever, true) and #log.sites == 1)
   local rolled = I.SiteRows({})[1]
   assert(rolled.detail == raw.detail and rolled.right == raw.right)
-  local route = H.MergeHerbStops(17, nil, nil, 1, nil, true)
+  local route = H.MergeHerbStops(17, nil, 1, nil, true)
   assert(#route == 2 and route[1].x ~= 0.1 and route[2].x ~= 0.1, 'Direct gathers cannot rescue an unreliable stop')
   local later = {sites = {Pass(7), Pass(8, true)}}
   assert(S.Rollup(later, now, days))

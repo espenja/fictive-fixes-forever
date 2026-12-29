@@ -175,11 +175,11 @@ function R.SaveGather(e, site)
   R.Discover(page.log, row)
 end
 
-function R.Sources(map, ids, check)
+function R.Sources(map, check)
   if not R.db or not R.db.knowledge then return H.module.sessions end
   local list, problem = {}
   for id, saved in pairs(R.db.knowledge) do
-    if (not ids or ids[id]) and (not map or not saved.maps or saved.maps[map]) then
+    if not map or not saved.maps or saved.maps[map] then
       local log, err = Load(id, saved, check)
       if log then list[#list + 1] = log else problem = problem or err end
     end
@@ -232,17 +232,12 @@ function R.WalkGathered(log, map, callback, profession, check)
   end
 end
 
-function R.EachHerb(map, selected, callback, profession, check)
-  local ids
-  if selected and R.db and R.db.knowledge then
-    ids = {}
-    for log in pairs(selected) do if log.knowledge then ids[log.routeSourceID] = true end end
-  end
-  local sources, err = R.Sources(map, ids, check)
+function R.EachHerb(map, callback, profession, check)
+  local sources, err = R.Sources(map, check)
   if err then return nil, err end
   for _, log in ipairs(sources) do
     if check then check() end
-    if not selected or selected[log] then R.WalkGathered(log, map, callback, profession, check) end
+    R.WalkGathered(log, map, callback, profession, check)
   end
   return true
 end
@@ -272,7 +267,7 @@ function R.MergeKnowledge(map, rows)
     if R.AddStop(grid, grid.points, index) then return true end
     grid.points[index] = nil
   end
-  local ok, err = R.EachHerb(map, nil, function(e, point, log) Include(e.id, point, H.Origin(e, log)) end)
+  local ok, err = R.EachHerb(map, function(e, point, log) Include(e.id, point, H.Origin(e, log)) end)
   if not ok then return nil, err end
   local now, lastSite, lastKind = time()
   for _, row in ipairs(rows) do
@@ -303,7 +298,7 @@ function R.RecoverRouteSites(check)
     local points = Grid(p.map, kind).points
     points[#points + 1] = p
   end
-  local ok, err = R.EachHerb(nil, nil, function(e, p, log)
+  local ok, err = R.EachHerb(nil, function(e, p, log)
     Known(p, H.Origin(e, log))
   end, nil, check)
   if not ok then return err end

@@ -249,7 +249,7 @@ local function Edit(frame, editing)
   end
   if not editing then
     R.ResetPlanning(frame)
-    R.ResumeBase(frame.route)
+    R.ResumeSiteUpdates(frame.route)
   end
   frame.edit:SetShown(not editing)
   frame.save:SetShown(editing)
@@ -351,7 +351,7 @@ local function CreatePreview()
     if frame.brush then frame.brush:Hide() end
     local route = frame.route
     frame.route, frame.points, frame.undoStack, frame.original, frame.map.dragPoint = nil, nil, nil, nil, nil
-    if route then R.ResumeBase(route) end
+    if route then R.ResumeSiteUpdates(route) end
     frame.onSave = nil
     frame.planning.settings.radius:ClearFocus()
     H.HideCorridor(frame.map)

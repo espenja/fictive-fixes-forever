@@ -179,7 +179,7 @@ function R.IndexImportedSites(rows)
     if zones then Include(p, e.id, e.profession) end
     if e.node then
       for _, route in ipairs(R.items) do
-        if route.base and route.map == p.map and not route.trashed then R.QueueBaseSite(route, p, e.profession) end
+        if route.map == p.map and not route.trashed then R.QueueSiteUpdate(route, p, e.profession) end
       end
     end
   end

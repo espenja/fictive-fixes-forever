@@ -17,7 +17,7 @@ function R.ResourceCatalog(check)
   end
   local maps, lastLog, lastVisit, source, number = {}, nil, nil, nil, 0
   local revision = R.knowledgeRevision
-  local _, err = R.EachHerb(nil, nil, function(entry, point, log, visit)
+  local _, err = R.EachHerb(nil, function(entry, point, log, visit)
     if lastLog ~= log then
       lastLog, source = log, {imported = log.imported}
     end
@@ -42,7 +42,7 @@ local function Observe(rows, id, point, log, visit)
   rows[i+1], rows[i+2], rows[i+3], rows[i+4] = id, point, log, visit
 end
 
-function R.HerbStats(map, selected, route, profession, observations, check, browse, events, all)
+function R.HerbStats(map, route, profession, observations, check, browse, events, all)
   local rows, groups = {}, {}
   local function Include(id, point, log, visit, name, kind, count, at)
     if all and not R.IsExcluded(nil, point) then Observe(all, id, point, log, visit) end
@@ -52,7 +52,7 @@ function R.HerbStats(map, selected, route, profession, observations, check, brow
     local group = groups[id]
     if not group then
       local row = {id = id, name = name, price = H.Price(id) or false,
-        locations = 0, count = 0, sessions = 0, visits = 0}
+        locations = 0, count = 0, visits = 0}
       group = {zone = R.NewZone(map), points = {}, row = row}
       if browse then row.sites = group.points end
       rows[#rows + 1], groups[id] = row, group
@@ -65,7 +65,6 @@ function R.HerbStats(map, selected, route, profession, observations, check, brow
       if browse and at and (not row.last or at >= row.last) then
         row.last, row.latest = at, point
       end
-      if group.log ~= log then group.log, row.sessions = log, row.sessions + 1 end
       if group.visit ~= visit then group.visit, row.visits = visit, row.visits + 1 end
     end
     local index = row.locations + 1
@@ -79,7 +78,7 @@ function R.HerbStats(map, selected, route, profession, observations, check, brow
       if check then check() end
     end
   else
-    local _, err = R.EachHerb(map, selected, function(entry, point, log, visit)
+    local _, err = R.EachHerb(map, function(entry, point, log, visit)
       Include(entry.id, point, log, visit, entry.name, H.Origin(entry, log), entry.count, entry.at)
     end, profession, check)
     if err then return nil, err end
@@ -94,7 +93,7 @@ local function ByPrice(a, b)
 end
 
 -- All active rules must match. Pins add resources without taking a place in the top N.
-function R.ResolveRule(map, selected, herbs, rule, route, rows, profession)
+function R.ResolveRule(map, herbs, rule, route, rows, profession)
   if not rule then return herbs end
   local result, ranked = {}, rule.top and {}
   for id in pairs(herbs or {}) do result[id] = true end
@@ -113,7 +112,7 @@ function R.ResolveRule(map, selected, herbs, rule, route, rows, profession)
   local priced = rule.minUnit or rule.minNode or rule.top
   if not rows then
     local err
-    rows, err = R.HerbStats(map, selected, route, profession)
+    rows, err = R.HerbStats(map, route, profession)
     if err then return nil, err end
   end
   for _, row in ipairs(rows) do

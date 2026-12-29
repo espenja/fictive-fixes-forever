@@ -51,12 +51,12 @@ local function CheckResource(known, id, profession)
 end
 
 local function Discoveries(route, spawns, out, profession)
-  local herbs, err = R.ResolveRule(route.map, nil, route.herbs, route.rule, route)
+  local herbs, err = R.ResolveRule(route.map, route.herbs, route.rule, route)
   if err then return nil, err end
   local lookup = R.SpawnLookup(route.map, spawns)
   local seen, count = {}, 0
   local known = {herbs = {}, mining = {}}
-  local _, readError = R.EachHerb(route.map, nil, function(entry, point, log)
+  local _, readError = R.EachHerb(route.map, function(entry, point, log)
     if herbs and not herbs[entry.id] or R.IsExcluded(route, point) then return end
     local origin = H.Origin(entry, log)
     local index = lookup(point, origin)
@@ -186,7 +186,7 @@ local function Decode(text)
   local draft = {map = map, name = R.ZoneName(map) .. " (imported)", recorded = recorded,
     points = Points(n, recorded), closed = not recorded and n > 2, world = true, mini = true,
     visibility = "manual", enabled = false, color = {1, 0.78, 0.18}, opacity = 0.9, thickness = 2,
-    minVisits = 1, allSources = true, profession = profession}
+    minVisits = 1, profession = profession}
   if not recorded then
     draft.mode, draft.radius, draft.spawns = modes[mode], radius, Points(stops, false, true)
   end

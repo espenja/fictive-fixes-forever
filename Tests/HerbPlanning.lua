@@ -197,7 +197,7 @@ R.ClosePreview()
 local original=combined.spawns[1].x
 combined.points[1].x=0.001
 assert(update(combined) and combined.spawns[1].x==original and combined.mode=='Exact')
-local generated=R.Generate(17,nil,nil,1)
+local generated=R.Generate(17,nil,1)
 assert(generated.mode=='Balanced' and generated.radius==80)
 assert(R.MeasureCoverage(generated.spawns,generated.points,3000,2000,60)==#generated.spawns)
 local duplicatePlan=R.Duplicate(generated)

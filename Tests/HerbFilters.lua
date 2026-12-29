@@ -12,16 +12,16 @@ local first = {start=100, knowledge=true, routeSourceID=1, pickups={
 local second = {start=200, knowledge=true, routeSourceID=2, pickups={pickup(dream,0.10001,3),pickup(ice,0.8,1)}}
 m.sessions, R.db, R.items = {first,second}, {sourceSerial=2}, {}
 local rows = R.HerbStats(17)
-assert(rows[1].id==dream and rows[1].locations==2 and rows[1].sessions==2)
+assert(rows[1].id==dream and rows[1].locations==2)
 assert(rows[1].count==9 and rows[1].visits==3, 'Extra stacks add quantity, not visits')
-local selected = {[first]=true}
-local subset = R.HerbStats(17,selected,{exclusions={{map=17,x=0.1,y=0.5}}})
-assert(subset[1].locations==1 and subset[1].count==1 and subset[2].sessions==1)
+local subset = R.HerbStats(17,{exclusions={{map=17,x=0.1,y=0.5}}})
+assert(subset[1].locations==1 and subset[1].count==1 and subset[2].locations==2,
+  'Exclude the shared Dreamfoil site across the zone and retain both Icecap sites')
 
 -- The higher unit price and the higher yield per gathering cast can favor different herbs.
 rows[1].price, rows[2].price = 4000, 9000
 local function resolve(rule,pins)
-  return R.ResolveRule(17,nil,pins,rule,nil,rows)
+  return R.ResolveRule(17,pins,rule,nil,rows)
 end
 local chosen = resolve({minNode=12000})
 assert(chosen[dream] and not chosen[ice])
@@ -128,9 +128,9 @@ b.herbs.all.scripts.OnClick()
 assert(walks==0 and b.summary.text:find('Locations: 1/4'))
 R.EachHerb, R.CountStops = each, count
 assert(b.herbs.stats[1].count==9 and b.summary.text:find('Resources: 2/2'))
-local parent = R.Generate(17,selected,nil,1,false,'Exact',0)
+local parent = R.Generate(17,nil,1,'Exact',0)
 parent.id, R.items[1] = 3, parent
-local linked = R.Generate(17,selected,pins,1,false,'Exact',0,false,nil,{minUnit=5050})
+local linked = R.Generate(17,pins,1,'Exact',0,nil,{minUnit=5050})
 linked.parentID = 3
 R.CreateWindow(linked,{box=b.name})
 assert(b.herbs.stats[2].locations==2, 'Include the whole zone even when the master used a single recording')
@@ -146,11 +146,11 @@ b.save.scripts.OnClick()
 assert(not pending and not b.draft and linked.minVisits==1, 'Never apply a preview from before the last edit')
 R.CloseBuilder()
 
--- Only the master can expand the source set inherited by a linked route.
+-- Family review skips dependent copies if the master cannot be rebuilt.
 linked.id, R.items[2] = 4, linked
 parent.minVisits=99
 local plans = R.ReviewPlans(parent,true,true)
-assert(not plans[1].draft and not plans[2].draft and R.Propose(linked,true))
+assert(not plans[1].draft and not plans[2].draft and R.Propose(linked))
 local changed, skipped = R.ApplyProposals(plans)
 assert(changed==0 and skipped==2 and not linked.versions)
 parent.minVisits=1
@@ -197,13 +197,13 @@ b.professionButton.scripts.OnClick(); b.professionButton.scripts.OnClick()
 assert(b.herbs.selected[dream] and b.summary.text:find('Locations: 0/2'))
 local imports={{site=1,x=0.75,y=0.4,id=10620,profession='mining'},
   {site=1,x=0.75,y=0.4,id=12363,profession='mining'}}
-assert(R.MergeKnowledge(17,imports) and not R.MergeKnowledge(17,imports))
+assert(R.MergeKnowledge(18,imports) and not R.MergeKnowledge(18,imports))
 local imported=R.Sources()[1]
 assert(imported.imported and imported.pickups[1].node and not imported.pickups[2].node)
-local importedRows=R.HerbStats(17,{[imported]=true},nil,'mining')
+local importedRows=R.HerbStats(18,nil,'mining')
 assert(#importedRows==2 and importedRows[1].locations==1 and importedRows[1].visits==0 and importedRows[1].count==0)
 importedRows[1].price=10000
-assert(not next(R.ResolveRule(17,nil,nil,{minNode=1},nil,importedRows)))
+assert(not next(R.ResolveRule(18,nil,{minNode=1},nil,importedRows)))
 b.visits:SetText('3'); b.visits.scripts.OnTextChanged()
 R.CloseBuilder()
 assert(not pending)
@@ -220,16 +220,26 @@ do
     {map=17,trashed=true,spawns={site(0.45)}},
     {map=18,spawns={site(0.2,'herbs',18),site(0.4,'herbs',18)}}}
   R.CreateWindow()
-  if b.zone.id~=17 then b.nextZone.scripts.OnClick() end
+  assert(#b.zones==1 and b.summary.text:find('Locations: 4/4'), 'Saved paths are not a second catalog')
   b.herbs.rows[1].scripts.OnClick()
-  b.base.scripts.OnClick()
-  assert(b.summary.text:find('Locations: 7/7') and b.summary.text:find('Resources: 2/2'))
+  assert(not b.autoAdd.shown, 'Item filters require manual review')
+  b.herbs.all.scripts.OnClick()
+  b.autoAdd.scripts.OnClick()
+  assert(b.summary.text:find('Locations: 4/4') and b.autoAdd.shown, 'Auto-add must not change route sources')
+  R.CloseBuilder()
+  R.OpenDiscoveries()
+  R.discoveries.recover.scripts.OnClick(); drainWork(R.discoveries,'recover'); drainWork(R.discoveries,'sites')
+  R.discoveries:Hide()
+  R.CreateWindow()
+  if b.zone.id~=17 then b.nextZone.scripts.OnClick() end
+  b.autoAdd.scripts.OnClick()
+  assert(b.summary.text:find('Locations: 8/8') and b.summary.text:find('Resources: 2/2'))
   b.preview.scripts.OnClick()
   local base=assert(b.draft)
-  assert(base.base and base.allSources and #base.spawns==7 and #base.points==7)
+  assert(base.base and #base.spawns==8 and base.mode==R.DefaultPlan(17),'Auto-add should use the normal default planning mode')
   local known=R.SpawnLookup(17,base.spawns)
   assert(known(site(0.1),'mining') and known(site(0.1),'herbs') and known(site(0.9),'mining'))
-  assert(known(site(0.6)) and not known(site(0.55)) and not known(site(0.65)) and not known(site(0.45)))
+  assert(known(site(0.6)) and not known(site(0.55)) and not known(site(0.65)) and known(site(0.45)))
   R.ClosePreview()
   b.nextZone.scripts.OnClick()
   assert(b.zone.id==18 and b.summary.text:find('Locations: 2/2'))
@@ -241,20 +251,28 @@ do
   R.CreateWindow(copy,{box=b.name})
   b.professionButton.scripts.OnClick(); b.professionButton.scripts.OnClick()
   b.preview.scripts.OnClick()
-  assert(b.draft.profession=='mining' and #b.draft.spawns==2 and #base.spawns==7)
+  assert(b.draft.profession=='mining' and #b.draft.spawns==2 and #base.spawns==8 and not b.draft.base)
   R.ClosePreview(); R.CloseBuilder()
   copy.ignoreUnreachable = true
-  local filtered=assert(R.Generate(17,nil,{[dream]=true},1,false,'Exact',0,false,copy))
-  assert(#filtered.spawns==2 and #base.spawns==7 and filtered.ignoreUnreachable,
+  local filtered=assert(R.Generate(17,{[dream]=true},1,'Exact',0,copy))
+  assert(#filtered.spawns==2 and #base.spawns==8 and filtered.ignoreUnreachable,
     'Carry the saved Ignore unreachable setting into filter-edit drafts')
-  assert(R.CountStops(17,nil,nil,2,base)==1, 'Copies must not add visits')
-  assert(R.CountStops(17,selected,nil,1,base)==3, 'An explicit session must not include unrelated sites')
+  assert(R.CountStops(17,nil,2,base)==1, 'Copies must not add visits')
+  R.CreateWindow(base,{box=b.name})
+  assert(b.autoAdd.shown and b.autoEnabled, 'Legacy base routes retain automatic additions')
+  b.autoAdd.scripts.OnClick(); b.preview.scripts.OnClick()
+  assert(not b.draft.base and base.base,'Changing automatic updates must wait for Save filters')
+  R.ClosePreview(); R.CloseBuilder()
+  base.mode,base.radius='Exact',0
   local anchor={map=17,x=0.2,y=0.3}
   table.insert(base.points,2,anchor)
   base.manualPoints=true
   table.insert(R.items[1].spawns,site(0.25))
   local updated=assert(R.UpdateDraft(base))
-  assert(#updated.spawns==8 and #base.spawns==7)
+  assert(#updated.spawns==8 and #base.spawns==8,'A different route cannot add a site to the zone')
+  assert(R.MergeKnowledge(17,{{site=1,x=0.25,y=0.5,id=13463,profession='herbs'}}))
+  updated=assert(R.UpdateDraft(base))
+  assert(#updated.spawns==9 and #base.spawns==8)
   local kept=false
   for _,p in ipairs(updated.points) do if p.x==anchor.x and p.y==anchor.y then kept=true end end
   assert(kept and updated.manualPoints,'Keep saved manual bends in Review update')
@@ -344,11 +362,11 @@ do
   b.nextZone.scripts.OnClick()
   assert(b.zone.id==18 and b.summary.text:find('Locations: 1/1'))
   R.CloseBuilder()
-  local plan=assert(R.Generate(17,nil,nil,1,false,'Exact',0))
+  local plan=assert(R.Generate(17,nil,1,'Exact',0))
   local lookup=R.SpawnLookup(17,plan.spawns)
   assert(#plan.spawns==4 and lookup(site(0.9)) and lookup(site(0.1),'mining') and not lookup(site(0.55)))
-  assert(#R.Generate(17,nil,nil,1,false,'Exact',0,false,nil,nil,'mining').spawns==2)
-  assert(not R.Generate(17,nil,{[dream]=true},1,false,'Exact',0) and not R.Generate(17,nil,nil,2,false,'Exact',0),
+  assert(#R.Generate(17,nil,1,'Exact',0,nil,nil,'mining').spawns==2)
+  assert(not R.Generate(17,{[dream]=true},1,'Exact',0) and not R.Generate(17,nil,2,'Exact',0),
     'Location-only records must not supply item identity or extra visits')
 end
 m.sessions, R.db, R.items = sessions, db, items

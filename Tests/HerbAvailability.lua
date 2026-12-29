@@ -88,7 +88,7 @@ do
   m.sessions = {routeLog}
   H.Price = function(id) return id == 13467 and 10000 or 100 end
   local function generate(adaptive)
-    return H.MergeHerbStops(17, nil, nil, 1, nil, adaptive)
+    return H.MergeHerbStops(17, nil, 1, nil, adaptive)
   end
   local function passes(index, hits, n)
     local e = routeLog.pickups[index]
@@ -110,7 +110,7 @@ do
   routeLog.sites = {}
   for i = 1, 4 do passes(i, 0, 5) end
   assert(#generate(true) == 2, 'Never prune below two eligible stops')
-  assert(not H.MergeHerbStops(17, nil, nil, 2, nil, true), 'Do not relax the minimum gather count')
+  assert(not H.MergeHerbStops(17, nil, 2, nil, true), 'Do not relax the minimum gather count')
   I.ResetSites()
   m.mode = oldMode
   m.sessions, m.log = sessions, current

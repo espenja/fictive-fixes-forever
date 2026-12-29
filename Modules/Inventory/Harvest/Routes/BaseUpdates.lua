@@ -3,9 +3,15 @@ local _, addonTable = ...
 local H, Work = addonTable.Harvest, addonTable.Work
 local R = H.Routes
 
+-- Keep the original saved flag for existing routes, revisions and backups.
+-- It controls automatic additions only, never which sites are read.
+function R.CanAutoAdd(route, profession, herbs, rule, visits)
+  return profession == "both" and not herbs and not rule and visits == 1
+    and not (route and (route.parentID or route.adaptive or route.recorded))
+end
+
 local function Automatic(route)
-  return route.base and route.profession == "both" and not route.parentID and not route.recorded
-    and not route.herbs and not route.rule and not route.adaptive and (route.minVisits or 1) == 1
+  return route.base and R.CanAutoAdd(route, route.profession, route.herbs, route.rule, route.minVisits or 1)
 end
 
 local function Busy(route)
@@ -86,9 +92,9 @@ local function Extend(route, additions, check)
   return sites, points, route.ignoredSpawns
 end
 
-function R.ResumeBase(route)
-  if not route.newSites or Busy(route) or Work:Busy(route, "baseSites") then return end
-  Work:Run(route, "baseSites", function(check)
+function R.ResumeSiteUpdates(route)
+  if not route.newSites or Busy(route) or Work:Busy(route, "siteUpdates") then return end
+  Work:Run(route, "siteUpdates", function(check)
     while route.newSites and not Busy(route) do
       if route.trashed or not Automatic(route) then route.newSites = nil; return end
       local batch, revision = route.newSites, route.revision
@@ -113,16 +119,16 @@ function R.ResumeBase(route)
     end
   end, nil, function(message)
     route.pendingUpdate = true
-    addonTable.Addon:Print("Cannot update base route: " .. message)
+    addonTable.Addon:Print("Cannot add sites to route: " .. message)
   end)
 end
 
-function R.QueueBaseSite(route, p, kind, status)
+function R.QueueSiteUpdate(route, p, kind, status)
   if not Automatic(route) then return false end
   if status == "known" then return true end
   local list = route.newSites or {}
   route.newSites = list
   list[#list + 1] = {map = p.map, x = p.x, y = p.y, profession = kind}
-  R.ResumeBase(route)
+  R.ResumeSiteUpdates(route)
   return true
 end

@@ -239,6 +239,78 @@ doesn't establish unlimited supply and won't cap inventory valuations.
 
 Harvest
 -------
+### How Harvest works
+
+Open `/fffroutes` to browse discoveries or plan a route. Use `/fffharvest`
+to record a run. A gather can add a site to your map and count toward a
+session, but you don't need a session to discover sites.
+
+```text
+HARVEST
+|
++-- Gather herbs or ore
+|   |
+|   +-- Saving coordinates and have a map position?
+|   |   +-- Yes --> New site? --> Yes: add the location to its zone
+|   |   |                     `-> No:  update the visit and yield totals
+|   |   |           Both appear in Zone discoveries below.
+|   |   `-- No  --> No map location saved for this gather
+|   |
+|   `-- Recording a session?  /fffharvest
+|       +-- No or paused --> Zone discoveries still work
+|       `-- Yes --> Tracker: loot, value, time and progress toward goals
+|                   |
+|                   +-- Pause / Resume --> Keep the same run
+|                   `-- Stop --> History
+|                                +-- Reports: yields, gold/hour and activity
+|                                `-- Playback (if you recorded a trail)
+|                                    +-- Replay the path you actually took
+|                                    `-- Plan a loop for a zone you visited
+|                                        using the whole zone, not one run
+|
+`-- Routes  /fffroutes
+    |
+    +-- Zone discoveries: one shared list of sites per zone
+    |   |
+    |   +-- Browse --> Pick a zone, profession or resource
+    |   |              See sites on the map, quantities and visits
+    |   +-- Routes > Import --> Optionally merge shared discoveries here
+    |   `-- Recover route sites --> Check saved routes, Trash and versions
+    |                               Keep missing sites without inventing loot
+    |
+    +-- Create route --> Start with the zone's discoveries
+    |   |
+    |   +-- Filter --> Profession, resources, minimum visits or value rules
+    |   +-- Skip sites inside zone blocks and this route's blocks
+    |   |
+    |   `-- Preview --> How close do you want to get to each site?
+    |       |
+    |       +-- Exact --------> Visit each required location
+    |       +-- Conservative -> Use 50% of the detection range
+    |       +-- Balanced -----> Use 75% of the detection range
+    |       +-- Aggressive ---> Use 95% of the detection range
+    |       `-- Custom -------> Use the full range you enter
+    |
+    |       Check coverage along the entire path, including the return leg.
+    |       Adjust points or blocks, then save the route.
+    |
+    `-- Saved routes
+        |
+        +-- Show --> World map and minimap, including during combat
+        +-- Edit --> Appearance, filters, waypoints or blocked areas
+        +-- Copy --> Independent route or linked family member
+        +-- Update when you discover new sites
+        |   +-- Review update --> Preview changes before applying them
+        |   `-- Auto-add sites --> Update eligible unfiltered loops
+        `-- Trash --> Restore or permanently delete the route
+                      Zone discoveries stay intact.
+```
+
+Before deleting older routes, use **Zone discoveries > Recover route sites**
+to keep locations that exist only in those routes.
+
+### Tracker and sessions
+
 Press Escape to close the front Harvest dialog. In a text field, Escape may
 first cancel the edit or release focus. The tracker stays visible.
 
@@ -512,20 +584,21 @@ Saved routes
   a six-digit RGB color such as #39B8FF. Duplicate makes an
   independent copy with Manual visibility switched off.
 
-  For one map of all known sites, choose Create route, select a zone and
-  turn on Base route. Preview and save the loop. It combines zone discoveries
-  with sites from every route outside Trash in that zone.
-  It merges sites within 15 yards and ignores travel points. Unfiltered base
-  routes add new gathering sites automatically, even in Calm mode. Harvest
-  waits for point edits, filter edits and tracked runs to finish. It keeps
-  manual bends and checks new legs against blocked areas. If no path is
-  available, the saved path stays unchanged. Use Review update after fixing
-  the blocks. Filtered, adaptive and linked routes still use manual review.
-  Duplicate the base before filtering it.
+  Every new loop uses Zone discoveries. Other routes do not supply sites.
+  To include sites found only in older routes, use Recover route sites first.
+  Existing routes keep their paths. Review update keeps an independent route's
+  old qualifying stops when no resource rule is active.
 
-  Sites known only from routes count as locations, not extra visits. You can
-  filter them by profession. Selecting specific yields requires
-  matching discoveries, so sites without that information drop out.
+  Auto-add sites replaces Base route. In Create route or Edit filters, choose
+  All resources, leave filters empty and set minimum visits to 1. Turn on
+  Auto-add sites to add new discoveries automatically, even in Calm mode.
+  Existing Base routes keep this setting. It doesn't change the planning mode.
+  Leave it off to review changes yourself. Filtered, adaptive and linked routes
+  use manual review.
+
+  Automatic updates wait for point edits, filter edits and tracked runs to
+  finish. They keep manual bends and respect blocks. If no path is available,
+  the saved path stays unchanged. Use Review update after fixing the blocks.
 
   To make a specialized loop, click Duplicate. On the copy choose Edit > Edit
   filters. Select resources and set minimum visits. Use Preview to change
