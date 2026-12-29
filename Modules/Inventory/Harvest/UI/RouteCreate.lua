@@ -9,11 +9,6 @@ local sorts = {"Name", "Value", "Frequency", "Locations"}
 local sortFields = {nil, "price", "visits", "locations"}
 local ruleFields = {"minUnit", "minNode", "top", "low"}
 
-local function ByName(a, b)
-  if a.name == b.name then return a.id < b.id end
-  return a.name < b.name
-end
-
 -- Reading a pickup is cheap. Keep the worker's time limit, but count a batch
 -- of these small operations as one step toward its per-frame work limit.
 local function ScanBudget(check)
@@ -53,7 +48,7 @@ local function Zones(route, check)
   if R.db.recoveredSites then
     for map in pairs(R.db.recoveredSites) do if not route or route.map == map then Include(map) end end
   end
-  Work:Sort(zones, ByName, check)
+  Work:Sort(zones, R.ByName, check)
   return zones, err
 end
 
@@ -95,7 +90,7 @@ local function ShowHerbs(b, deferDraw)
   local field = sortFields[b.sortIndex]
   if field then
     table.sort(items, function(a, c)
-      if a[field] == c[field] then return ByName(a, c) end
+      if a[field] == c[field] then return R.ByName(a, c) end
       return (a[field] or -1) > (c[field] or -1)
     end)
   end
@@ -328,14 +323,6 @@ local function Build(b, preview)
   end
 end
 
-local function Line(parent, x, y, width, font)
-  local label = H.Label(parent, font or "GameFontHighlight", "TOPLEFT", x, y)
-  label:SetWidth(width)
-  label:SetJustifyH("LEFT")
-  label:SetWordWrap(false)
-  return label
-end
-
 local function SelectHerbs(b, action)
   local list = b.herbs
   local selected = {}
@@ -387,9 +374,9 @@ local function CreateList(b, selectSite)
     row.icon:SetSize(30, 30)
     row.icon:SetPoint("LEFT", 5, 0)
     row.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-    row.label = Line(row, 43, -5, 310)
-    row.detail = Line(row, 43, -21, width - 48, "GameFontHighlightSmall")
-    row.price = Line(row, 359, -5, 139)
+    row.label = H.UI.Line(row, "TOPLEFT", 43, -5, 310)
+    row.detail = H.UI.Line(row, "TOPLEFT", 43, -21, width - 48, "GameFontHighlightSmall")
+    row.price = H.UI.Line(row, "TOPLEFT", 359, -5, 139)
     row.price:SetJustifyH("RIGHT")
     row:SetScript("OnClick", function()
       local item = list.items[(list.page - 1) * PAGE + i]
@@ -466,7 +453,7 @@ local function CreateBuilder()
   b.close = H.UI.Button(b, "x", -10, 24, Back, -9)
   H.Label(b, "GameFontNormal", "TOPLEFT", 16, -49, "Zone")
   b.previousZone = H.UI.Button(b, "<", -804, 30, function() ChooseZone(b, -1) end, -44)
-  b.zoneLabel = Line(b, 99, -49, 268)
+  b.zoneLabel = H.UI.Line(b, "TOPLEFT", 99, -49, 268)
   b.nextZone = H.UI.Button(b, ">", -492, 30, function() ChooseZone(b, 1) end, -44)
   b.blocks = H.UI.Button(b, "Zone blocks", -370, 112, function()
     if b.zone then R.EditBlocks(b.zone.id, nil, false, function() b.draft = nil end) end
@@ -475,7 +462,7 @@ local function CreateBuilder()
   b.name = H.UI.Input(b, 648, -44, 232)
   b.herbs = CreateList(b)
   b.rules = CreateRules(b)
-  b.summary = Line(b, 16, -474, 864)
+  b.summary = H.UI.Line(b, "TOPLEFT", 16, -474, 864)
   b.status = H.Label(b, "GameFontNormal", "TOPLEFT", 16, -495)
   b.status:SetWidth(864)
   b.status:SetJustifyH("LEFT")
@@ -627,7 +614,7 @@ local function CreateDiscoveries()
   H.UI.Window(b)
   b.onEscape = Back
   b.close = H.UI.Button(b, "Back to routes", -16, 132, Back, -9)
-  b.recovery = Line(b, 207, -15, 628, "GameFontHighlightSmall")
+  b.recovery = H.UI.Line(b, "TOPLEFT", 207, -15, 628, "GameFontHighlightSmall")
   b.recover = H.UI.Button(b, "Recover route sites", -158, 174, function()
     if Work:Busy(b, "recover") then return end
     b.recovery:SetText("Checking all zones, including Trash and saved versions…")
@@ -639,7 +626,7 @@ local function CreateDiscoveries()
   end, -9)
   H.UI.Section(b, -40, 38)
   b.previousZone = H.UI.Button(b, "<", -1132, 30, function() ReadDiscoveries(b, -1) end, -47)
-  b.zoneLabel = Line(b, 55, -53, 275)
+  b.zoneLabel = H.UI.Line(b, "TOPLEFT", 55, -53, 275)
   b.nextZone = H.UI.Button(b, ">", -818, 30, function() ReadDiscoveries(b, 1) end, -47)
   b.professionButton = H.UI.Button(b, "", -656, 148, function()
     b.profession = nextProfession[b.profession]
@@ -648,8 +635,8 @@ local function CreateDiscoveries()
   end, -47)
   H.Label(b, "GameFontHighlightSmall", "TOPLEFT", 532, -54, "H: herbs     M: minerals     +: both     ·     Scroll to zoom. Drag to pan.")
   b.herbs = CreateList(b, function(item) DisplaySites(b, item) end)
-  b.summary = Line(b, 16, -463, 506, "GameFontNormal")
-  b.latest = Line(b, 16, -486, 506)
+  b.summary = H.UI.Line(b, "TOPLEFT", 16, -463, 506, "GameFontNormal")
+  b.latest = H.UI.Line(b, "TOPLEFT", 16, -486, 506)
   H.Label(b, "GameFontHighlightSmall", "TOPLEFT", 16, -512, "Includes sites inside blocks. Route filters do not change this list.")
   b.map = H.CreateRouteMap(b, 630, 420)
   b.map.view:SetPoint("TOPLEFT", 532, -90)

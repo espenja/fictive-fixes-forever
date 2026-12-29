@@ -3,7 +3,7 @@ local _, addonTable = ...
 local H, targets = addonTable.Harvest, addonTable.HerbTargets
 local R = H.Routes
 
-local function ByName(a, b)
+function R.ByName(a, b)
   if a.name == b.name then return a.id < b.id end
   return a.name < b.name
 end
@@ -83,12 +83,12 @@ function R.HerbStats(map, route, profession, observations, check, browse, events
     end, profession, check)
     if err then return nil, err end
   end
-  addonTable.Work:Sort(rows, ByName, check)
+  addonTable.Work:Sort(rows, R.ByName, check)
   return rows
 end
 
 local function ByPrice(a, b)
-  if a.price == b.price then return ByName(a, b) end
+  if a.price == b.price then return R.ByName(a, b) end
   return a.price > b.price
 end
 

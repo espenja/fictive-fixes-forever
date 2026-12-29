@@ -16,6 +16,7 @@ const script = `
   ${loadModule("Items", "../Core")}
   ${loadModule("Pricing", "Economy")}
   ${loadModule("AlchemyCatalog")}
+  ${loadModule("PanelWidgets")}
   ${loadModule("AlchemyProfits")}
 
   local auctions = {

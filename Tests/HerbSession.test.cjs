@@ -7,7 +7,7 @@ const modules = path.join(__dirname, '../Modules');
 const inventory = path.join(modules, 'Inventory');
 const files = fs.readFileSync(path.join(inventory, 'Harvest', 'Harvest.xml'), 'utf8');
 // HerbPanel supplies the shared crafting targets used by Harvest goals.
-const scripts = ['../../Core/Work.lua', '../../Core/Items.lua', '../Economy/Pricing.lua', '../Economy/Inventory.lua', '../Economy/Resources.lua', 'AlchemyCatalog.lua', 'HerbPanel.lua', ...Array.from(files.matchAll(/<Script file="([^"]+\.lua)"/g),
+const scripts = ['../../Core/Work.lua', '../../Core/Items.lua', '../Economy/Pricing.lua', '../Economy/Inventory.lua', '../Economy/Resources.lua', 'AlchemyCatalog.lua', 'PanelWidgets.lua', 'HerbPanel.lua', ...Array.from(files.matchAll(/<Script file="([^"]+\.lua)"/g),
   ([, relative]) => 'Harvest/' + relative.replaceAll('\\', '/')), '../../Core/Database.lua', '../../Core/DataWindow.lua'];
 const loadHerbs = scripts.map(file => {
   const source = fs.readFileSync(path.join(inventory, file), 'utf8');

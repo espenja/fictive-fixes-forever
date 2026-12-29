@@ -78,14 +78,6 @@ function R.ReadRevision(version)
   return nil, "Cannot read this version. The saved route has not changed."
 end
 
-local function CopyAnchors(points)
-  local copy = {}
-  for i, point in ipairs(points or {}) do
-    copy[i] = {map = point.map, x = point.x, y = point.y}
-  end
-  return copy
-end
-
 local function CountPoint(counts, point, delta)
   local map = point.map or false
   local byMap = counts[map]
@@ -122,7 +114,7 @@ local function MarkAddedPoints(before, after, changed)
 end
 
 function R.ManualAnchors(route, points)
-  if route.manualAnchors then return CopyAnchors(route.manualAnchors) end
+  if route.manualAnchors then return R.CopyCoordinates(route.manualAnchors) end
   if not R.ManualPoints(route) then return {} end
   points = points or S.Rows(route, "points") or route.points or {}
   local versions, changed, foundEdit = route.versions or {}, {}, false
@@ -139,7 +131,7 @@ function R.ManualAnchors(route, points)
       end
     end
   end
-  if not foundEdit or not complete then return CopyAnchors(points) end
+  if not foundEdit or not complete then return R.CopyCoordinates(points) end
 
   local anchors, emitted = {}, {}
   for _, point in ipairs(points) do

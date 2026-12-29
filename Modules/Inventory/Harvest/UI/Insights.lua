@@ -139,14 +139,6 @@ local function Filter(w, key, title, x, y, values, labels)
   control.button:SetScript("OnMouseWheel", function(_, delta) Next(delta > 0 and -1 or 1) end)
 end
 
-local function Line(parent, anchor, x, y, width, font)
-  local label = H.Label(parent,font,anchor,x,y)
-  label:SetWidth(width)
-  label:SetJustifyH(x<0 and "RIGHT" or "LEFT")
-  label:SetWordWrap(false)
-  return label
-end
-
 local function Refresh(w)
   w.confirm = false
   Prepare(w, true)
@@ -234,7 +226,7 @@ local function Create()
   Filter(w, "sub", "Area", -395, -109)
   Filter(w, "route", "Route", -205, -109)
   Filter(w, "herb", "Yield", -15, -109)
-  w.description = Line(w, "TOPLEFT", 16, -149, 752, "GameFontHighlightSmall")
+  w.description = H.UI.Line(w, "TOPLEFT", 16, -149, 752, "GameFontHighlightSmall")
   w.empty = H.Label(w, "GameFontNormal", "CENTER", 0, -30, emptyText)
   for i = 1, rowsPerPage do
     local row = CreateFrame("Frame", nil, w)
@@ -243,9 +235,9 @@ local function Create()
     local bg = row:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
     bg:SetColorTexture(1, 1, 1, i%2 == 0 and 0.04 or 0.08)
-    row.left = Line(row, "TOPLEFT", 9, -5, 480, "GameFontHighlight")
-    row.right = Line(row, "TOPRIGHT", -9, -5, 248, "GameFontNormal")
-    row.detail = Line(row, "TOPLEFT", 9, -24, 734, "GameFontHighlightSmall")
+    row.left = H.UI.Line(row, "TOPLEFT", 9, -5, 480, "GameFontHighlight")
+    row.right = H.UI.Line(row, "TOPRIGHT", -9, -5, 248, "GameFontNormal")
+    row.detail = H.UI.Line(row, "TOPLEFT", 9, -24, 734, "GameFontHighlightSmall")
     w.rows[i] = row
   end
   local function Page(delta)

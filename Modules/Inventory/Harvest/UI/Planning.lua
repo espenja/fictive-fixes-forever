@@ -38,14 +38,6 @@ local function Calculate(spawns, mode, radius, route, ignore)
   return R.OptimizeCoverage(spawns, width, height, mode == "Exact" and 0 or radius * fraction[mode], route, ignore)
 end
 
-local function CopyAnchors(anchors)
-  local copy = {}
-  for i, anchor in ipairs(anchors or {}) do
-    copy[i] = {map = anchor.map, x = anchor.x, y = anchor.y}
-  end
-  return copy
-end
-
 local function IsAnchor(point, anchors)
   for _, anchor in ipairs(anchors or {}) do
     if point.map == anchor.map and point.x == anchor.x and point.y == anchor.y then return true end
@@ -443,7 +435,7 @@ function R.CreatePlanning(frame, beginEdit)
     if not frame.undoStack then beginEdit() end
     table.insert(frame.undoStack, {points = frame.points, mode = frame.mode, radius = frame.radius, closed = frame.closed,
       manualPoints = preserve, previousManualPoints = frame.manualPoints,
-      previousAnchors = CopyAnchors(frame.manualAnchors),
+      previousAnchors = R.CopyCoordinates(frame.manualAnchors),
       previousIgnoreUnreachable = frame.ignoreUnreachable,
       previousAppliedIgnoreUnreachable = frame.appliedIgnoreUnreachable,
       previousIgnoredSpawns = frame.ignoredSpawns})

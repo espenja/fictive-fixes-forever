@@ -13,7 +13,7 @@ local PANEL_WIDTH = 1180
 local PANEL_HEIGHT = 620
 local PANEL_MIN_WIDTH = 900
 local PANEL_MIN_HEIGHT = 260
-local RESIZE_HANDLE_SIZE = 14
+local RESIZE_HANDLE_SIZE = addonTable.PanelWidgets.gripSize
 local SCROLLBAR_SPACE = 26
 local RECIPE_ROW_HEIGHT = 26
 local WRAPPED_RECIPE_ROW_HEIGHT = 36
@@ -59,22 +59,16 @@ local function CreateText(parent, template)
   return text
 end
 
+local Widgets = addonTable.PanelWidgets
+local HideTooltip = Widgets.HideTooltip
+local layout = {
+  width = PANEL_WIDTH, height = PANEL_HEIGHT, headerHeight = HEADER_HEIGHT,
+  minWidth = PANEL_MIN_WIDTH, minHeight = PANEL_MIN_HEIGHT,
+  point = "CENTER", x = 0, y = 0,
+}
+
 local function CreateTextButton(parent, width, text)
-  local button = CreateFrame("Button", nil, parent)
-  button:SetSize(width, 18)
-  button.label = CreateText(button, "GameFontHighlightSmall")
-  button.label:SetPoint("CENTER", button, "CENTER", 0, 0)
-  button.label:SetJustifyH("CENTER")
-  button.label:SetText(text)
-  button.label:SetTextColor(0.9, 0.9, 0.9)
-  button:SetScript("OnEnter", function(self)
-    if self:IsEnabled() then self.label:SetTextColor(1, 0.82, 0.2) end
-  end)
-  button:SetScript("OnLeave", function(self)
-    local color = self:IsEnabled() and 0.9 or 0.5
-    self.label:SetTextColor(color, color, color)
-  end)
-  return button
+  return Widgets.TextButton(parent, width, text, 18, CreateText)
 end
 
 local function FormatMoney(value)
@@ -395,10 +389,6 @@ local function ShowRecipeTooltip(row)
   PositionRecipeTooltip(row)
 end
 
-local function HideTooltip(row)
-  if GameTooltip and GameTooltip:IsOwned(row) then GameTooltip:Hide() end
-end
-
 local function SetFavoriteButton(row, settings)
   local favorites = settings.favorites[row.favoriteKind]
   if favorites[row.favoriteID] then
@@ -685,50 +675,8 @@ local function UpdateSortIndicator(header, settings, sortKey)
   end
 end
 
-local function RestorePanelLayout(panel, settings)
-  local position, size = settings.position, settings.panelSize
-  panel:ClearAllPoints()
-  panel:SetScale(settings.panelScale)
-  panel:SetSize(size and size.width or PANEL_WIDTH, size and size.height or PANEL_HEIGHT)
-  panel:SetPoint(position.point or "CENTER", UIParent, position.relativePoint or "CENTER", position.x or 0, position.y or 0)
-end
-
 function Module:CreatePanel()
-  local settings = GetSettings()
-  local panel = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
-  RestorePanelLayout(panel, settings)
-  panel:SetClampedToScreen(true)
-  panel:SetFrameStrata("MEDIUM")
-  panel:SetMovable(true)
-  panel:SetResizable(true)
-  if panel.SetResizeBounds then
-    panel:SetResizeBounds(PANEL_MIN_WIDTH, PANEL_MIN_HEIGHT)
-  elseif panel.SetMinResize then
-    panel:SetMinResize(PANEL_MIN_WIDTH, PANEL_MIN_HEIGHT)
-  end
-  panel:EnableMouse(true)
-  panel:SetBackdrop({bgFile = "Interface\\Buttons\\WHITE8X8"})
-  panel:SetBackdropColor(0, 0, 0, 1)
-  panel:SetToplevel(true)
-
-  local header = CreateFrame("Frame", nil, panel)
-  header:SetHeight(HEADER_HEIGHT)
-  header:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, 0)
-  header:SetPoint("TOPRIGHT", panel, "TOPRIGHT", 0, 0)
-  header:EnableMouse(true)
-  header:RegisterForDrag("LeftButton")
-  header:SetScript("OnDragStart", function() panel:StartMoving() end)
-  header:SetScript("OnDragStop", function()
-    panel:StopMovingOrSizing()
-    local point, _, relativePoint, x, y = panel:GetPoint(1)
-    local current = GetSettings()
-    current.position = {
-      point = point or "CENTER",
-      relativePoint = relativePoint or "CENTER",
-      x = x or 0,
-      y = y or 0,
-    }
-  end)
+  local panel, header, settings = Widgets.CreatePanel(GetSettings, layout)
 
   local title = CreateText(header, "GameFontNormal")
   title:SetPoint("LEFT", header, "LEFT", 8, 0)
@@ -844,41 +792,15 @@ function Module:CreatePanel()
     if self.entries and panel:IsShown() and not self.layingOut then PaintRows(self) end
   end)
 
-  local resizeHandle = CreateFrame("Frame", nil, panel)
-  resizeHandle:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -2, 2)
-  resizeHandle:SetSize(RESIZE_HANDLE_SIZE, RESIZE_HANDLE_SIZE)
-  resizeHandle:SetFrameLevel(panel:GetFrameLevel() + 6)
-  resizeHandle:EnableMouse(true)
-  local resizeGrip = resizeHandle:CreateTexture(nil, "ARTWORK")
-  resizeGrip:SetAllPoints()
-  resizeGrip:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
-  resizeHandle:SetScript("OnEnter", function()
-    resizeGrip:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
-  end)
-  resizeHandle:SetScript("OnLeave", function()
-    resizeGrip:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
-  end)
+  local resizeHandle = Widgets.ResizeHandle(panel)
   resizeHandle:SetScript("OnMouseDown", function(_, button)
     if button ~= "LeftButton" then return end
     resizing = true
-    local left = panel:GetLeft() - UIParent:GetLeft()
-    local top = panel:GetTop() - UIParent:GetTop()
-    panel:ClearAllPoints()
-    panel:SetPoint("TOPLEFT", UIParent, "TOPLEFT", left, top)
-    panel:StartSizing("BOTTOMRIGHT")
+    Widgets.StartResize(panel)
   end)
   resizeHandle:SetScript("OnMouseUp", function(_, button)
     if button ~= "LeftButton" or not resizing then return end
-    panel:StopMovingOrSizing()
-    local width, height = panel:GetSize()
-    local current = GetSettings()
-    current.panelSize = {width = width, height = height}
-    current.position = {
-      point = "TOPLEFT",
-      relativePoint = "TOPLEFT",
-      x = panel:GetLeft() - UIParent:GetLeft(),
-      y = panel:GetTop() - UIParent:GetTop(),
-    }
+    Widgets.SaveResize(panel, GetSettings())
     resizing = false
     LayoutRows(self)
   end)
@@ -981,7 +903,7 @@ end
 function Module:OnProfileChanged()
   if self.panel then
     self.panel:Hide()
-    RestorePanelLayout(self.panel, GetSettings())
+    Widgets.Restore(self.panel, GetSettings(), layout)
   end
   self:RefreshPanel()
 end
@@ -1002,7 +924,7 @@ function Module:OnInitialize()
 end
 
 function Module:OnEnable()
-  if self.panel then RestorePanelLayout(self.panel, GetSettings()) end
+  if self.panel then Widgets.Restore(self.panel, GetSettings(), layout) end
   Addon:RegisterChatCommand("fffalchemy", function() self:OpenPanel() end)
   self:RegisterEvent("ADDON_LOADED", "OnAddonLoaded")
   self.db.RegisterCallback(self, "OnProfileChanged", "OnProfileChanged")

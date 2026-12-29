@@ -27,6 +27,15 @@ local function CopySet(set)
   return result
 end
 
+-- Planning and undo snapshots need coordinates only, not resource tags or gaps.
+function R.CopyCoordinates(points)
+  local copy = {}
+  if points then
+    for i, p in ipairs(points) do copy[i] = {map = p.map, x = p.x, y = p.y} end
+  end
+  return copy
+end
+
 local function CopyPoints(points)
   local result = {}
   for i, p in ipairs(points) do
@@ -182,7 +191,7 @@ function R.ApplyFilters(route, draft, style, reason, deferRefresh)
   route.blocked, route.needsDetour = draft.blocked, nil
   route.base = draft.base
   route.manualPoints = R.ManualPoints(draft)
-  route.manualAnchors = draft.manualAnchors and CopyPoints(draft.manualAnchors)
+  route.manualAnchors = draft.manualAnchors and R.CopyCoordinates(draft.manualAnchors)
   route.recorded, route.legacy, route.pendingUpdate = false, nil, nil
   R.Touch(route)
   if not deferRefresh then H.Storage.Optimize(); R.Changed() end

@@ -4,14 +4,6 @@ local H = addonTable.Harvest
 local R = H.Routes
 local preview
 
-local function CopyAnchors(anchors)
-  local copy = {}
-  for i, anchor in ipairs(anchors or {}) do
-    copy[i] = {map = anchor.map, x = anchor.x, y = anchor.y}
-  end
-  return copy
-end
-
 local function SamePoint(a, b)
   return a and b and a.map == b.map and a.x == b.x and a.y == b.y
 end
@@ -129,7 +121,7 @@ local function FinishDrag(frame)
   frame.map.coords:SetText("")
   local p, old = frame.points[i], frame.original
   if p.x ~= old.x or p.y ~= old.y then
-    table.insert(frame.undoStack, {index = i, old = old, previousAnchors = CopyAnchors(frame.manualAnchors)})
+    table.insert(frame.undoStack, {index = i, old = old, previousAnchors = R.CopyCoordinates(frame.manualAnchors)})
     RemoveAnchor(frame.manualAnchors, old)
     AddAnchor(frame.manualAnchors, p)
     frame.undo:Show()
@@ -162,7 +154,7 @@ local function MouseDown(frame, button)
   if not i then return end
   local p = points[i]
   if insert then
-    table.insert(frame.undoStack, {index = i, inserted = true, previousAnchors = CopyAnchors(frame.manualAnchors)})
+    table.insert(frame.undoStack, {index = i, inserted = true, previousAnchors = R.CopyCoordinates(frame.manualAnchors)})
     local anchor = {map = p.map, x = x / map:GetWidth(), y = y / map:GetHeight()}
     table.insert(points, i, anchor)
     AddAnchor(frame.manualAnchors, anchor)
@@ -170,7 +162,7 @@ local function MouseDown(frame, button)
     if #points <= 2 then frame.summary:SetText("Keep at least two points."); return end
     local following = points[i + 1]
     table.insert(frame.undoStack, {index = i, removed = p, following = following,
-      previousAnchors = CopyAnchors(frame.manualAnchors)})
+      previousAnchors = R.CopyCoordinates(frame.manualAnchors)})
     RemoveAnchor(frame.manualAnchors, p)
     -- Removing the first point of a recorded segment must not bridge a loading screen.
     if following and (p.gap or i == 1) then
@@ -335,7 +327,7 @@ local function CreatePreview()
     route.ignoreUnreachable = frame.ignoreUnreachable
     route.ignoredSpawns = #frame.ignoredSpawns > 0 and frame.ignoredSpawns or nil
     route.manualPoints = Manual(frame)
-    route.manualAnchors = route.manualPoints and CopyAnchors(frame.manualAnchors) or nil
+    route.manualAnchors = route.manualPoints and R.CopyCoordinates(frame.manualAnchors) or nil
     route.points, route.needsDetour = points, nil
     route.closed = frame.closed
     Edit(frame, false)

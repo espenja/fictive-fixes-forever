@@ -99,12 +99,6 @@ function R.MeasureCoverage(spawns, points, w, h, radius, flags, closed)
   return count, length
 end
 
-local function Copy(spawns)
-  local points = {}
-  for i, p in ipairs(spawns) do points[i] = {x = p.x, y = p.y, map = p.map} end
-  return points
-end
-
 -- The first and last stops in a loop may sit next to each other. Also try
 -- the direction of greatest spread, which follows a tilted band of spawns.
 local function Heading(spawns, w, h)
@@ -359,7 +353,7 @@ end
 function R.SelectCoverageSpawns(spawns, w, h, radius, route, ignore)
   local zone, own = route and R.ZoneBlocks(route.map), route and route.blocked
   if not (zone and next(zone) or own and next(own)) then
-    return {active = spawns, anchors = Copy(spawns)}
+    return {active = spawns, anchors = R.CopyCoordinates(spawns)}
   end
   local targets, original = Targets(spawns, route)
   if #targets == 0 then return nil, "All known locations are inside blocked areas. Erase some blocks to plan a path." end
@@ -551,7 +545,7 @@ function R.OptimizeCoverage(spawns, w, h, radius, route, ignore)
     targets = {}
     for i, anchor in ipairs(anchors) do targets[i] = sites[anchor] end
   end
-  points = Copy(anchors)
+  points = R.CopyCoordinates(anchors)
   Pull(targets, anchors, points, w, h, radius, barriers)
   Simplify(targets, points, w, h, Tolerance(w, h, radius) ^ 2, barriers)
   points = R.UncrossLoop(points, barriers)
@@ -559,7 +553,7 @@ function R.OptimizeCoverage(spawns, w, h, radius, route, ignore)
   if count < n or length <= 0 then
     -- A removed turn may have relied on an edge that was later uncrossed.
     -- Keep the shifted turns in this case, not the original resource sites.
-    points = Copy(anchors)
+    points = R.CopyCoordinates(anchors)
     Pull(targets, anchors, points, w, h, radius, barriers)
     points = R.UncrossLoop(points, barriers)
   end

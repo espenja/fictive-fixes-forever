@@ -4,17 +4,9 @@ local H = addonTable.Harvest
 local R, UI = H.Routes, H.UI
 local PAGE = 6
 
-local function Label(w, x, y, width, text, font)
-  local label = H.Label(w, font or "GameFontHighlightSmall", "TOPLEFT", x, y, text)
-  label:SetWidth(width)
-  label:SetJustifyH("LEFT")
-  label:SetWordWrap(false)
-  return label
-end
-
 local function Dialog(width, height)
   local w = UI.Dialog(width, height)
-  w.title = Label(w, 14, -15, width - 54, nil, "GameFontNormal")
+  w.title = UI.Line(w, "TOPLEFT", 14, -15, width - 54, "GameFontNormal")
   UI.Window(w)
   UI.Button(w, "x", -9, 24, function() w:Hide() end, -9)
   w.rows = {}
@@ -85,7 +77,7 @@ end
 local function CreateQuick()
   local w = Dialog(428, 326)
   w.items = {}
-  w.status = Label(w, 14, -40, 400)
+  w.status = UI.Line(w, "TOPLEFT", 14, -40, 400, "GameFontHighlightSmall")
   for i = 1, PAGE do
     local row = CreateFrame("Frame", nil, w)
     row:SetSize(404, 23)
@@ -95,7 +87,7 @@ local function CreateQuick()
       R.SetQuickChoice(w.map, row.route)
       w:Hide()
     end, 0)
-    row.name = Label(row.select, 7, -6, 227)
+    row.name = UI.Line(row.select, "TOPLEFT", 7, -6, 227, "GameFontHighlightSmall")
     row.run = UI.Button(row, "", -81, 78, function() DrawQuick(w, ToggleRun(row.route)) end, 0)
     row.stats = UI.Button(row, "Compare", 0, 78, function()
       w:Hide()
@@ -111,7 +103,7 @@ local function CreateQuick()
   w.all = UI.Button(w, "Show all routes", -286, 130, function() Choose("all") end, -231)
   w.none = UI.Button(w, "Hide all routes", -149, 130, function() Choose("none") end, -231)
   w.restore = UI.Button(w, "Restore settings", -12, 130, function() Choose(nil) end, -231)
-  Label(w, 14, -263, 402, "Temporary choices keep your saved map settings. Switching ends a run.")
+  UI.Line(w, "TOPLEFT", 14, -263, 402, "GameFontHighlightSmall", "Temporary choices keep your saved map settings. Switching ends a run.")
   w.manage = UI.Button(w, "Manage routes", -286, 130, function() w:Hide(); R.Open() end, -289, "primary")
   Pager(w, -289, DrawQuick)
   return w
@@ -186,7 +178,7 @@ end
 local function CreatePerformance()
   local w = Dialog(816, 557)
   w.items = {}
-  w.status = Label(w, 15, -45, 465)
+  w.status = UI.Line(w, "TOPLEFT", 15, -45, 465, "GameFontHighlightSmall")
   w.mode = UI.Button(w, "", -132, 190, function()
     w.view = w.view == "herbs" and "mining" or w.view == "mining" and "both" or "herbs"
     DrawPerformance(w)
@@ -195,24 +187,24 @@ local function CreatePerformance()
   local headings = {"Revision / measured sample", "Gold/hr", "Nodes/hr", "Laps", "Avg lap", "Dry time", "Est. travel"}
   local positions = {16, 269, 369, 450, 508, 611, 708, 804}
   for i, heading in ipairs(headings) do
-    Label(w, positions[i], -76, positions[i + 1] - positions[i], heading, "GameFontNormalSmall")
+    UI.Line(w, "TOPLEFT", positions[i], -76, positions[i + 1] - positions[i], "GameFontNormalSmall", heading)
   end
   for i = 1, PAGE do
     local row = CreateFrame("Frame", nil, w)
     row:SetPoint("TOPLEFT", 0, -95 - (i - 1) * 58)
     row:SetSize(816, 57)
     if i % 2 == 1 then UI.Section(row, 0, 57) end
-    row.name = Label(row, 16, -5, 245)
-    row.sample = Label(row, 16, -22, 249, nil, "GameFontDisableSmall")
-    row.perNode = Label(row, 16, -39, 500)
+    row.name = UI.Line(row, "TOPLEFT", 16, -5, 245, "GameFontHighlightSmall")
+    row.sample = UI.Line(row, "TOPLEFT", 16, -22, 249, "GameFontDisableSmall")
+    row.perNode = UI.Line(row, "TOPLEFT", 16, -39, 500, "GameFontHighlightSmall")
     for col, key in ipairs({"gold", "rate", "laps", "lap", "dry", "travel"}) do
-      row[key] = Label(row, positions[col + 1], -13, positions[col + 2] - positions[col + 1])
+      row[key] = UI.Line(row, "TOPLEFT", positions[col + 1], -13, positions[col + 2] - positions[col + 1], "GameFontHighlightSmall")
     end
     w.rows[i] = row
   end
-  Label(w, 16, -451, 790, "Rates use tracked time and prices at pickup. Small samples may mislead. Older runs lack material counts.")
-  Label(w, 16, -471, 790, "Dry time counts seconds beyond 90 without a selected node. Laps follow the saved path from the first waypoint.")
-  Label(w, 16, -491, 790, "Estimated travel uses the current path, not measured lap times. Pauses and lost positions interrupt laps.")
+  UI.Line(w, "TOPLEFT", 16, -451, 790, "GameFontHighlightSmall", "Rates use tracked time and prices at pickup. Small samples may mislead. Older runs lack material counts.")
+  UI.Line(w, "TOPLEFT", 16, -471, 790, "GameFontHighlightSmall", "Dry time counts seconds beyond 90 without a selected node. Laps follow the saved path from the first waypoint.")
+  UI.Line(w, "TOPLEFT", 16, -491, 790, "GameFontHighlightSmall", "Estimated travel uses the current path, not measured lap times. Pauses and lost positions interrupt laps.")
   w.refresh = UI.Button(w, "Refresh", -690, 112, function() DrawPerformance(w) end, -521)
   Pager(w, -521, DrawPerformance)
   return w

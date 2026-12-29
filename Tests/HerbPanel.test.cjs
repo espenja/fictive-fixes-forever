@@ -6,6 +6,7 @@ const { lua, lauxlib, lualib, to_luastring, to_jsstring } = require(process.argv
 const itemsSource = fs.readFileSync(path.join(__dirname, "..", "Core", "Items.lua"), "utf8");
 const modulePath = path.join(__dirname, "..", "Modules", "Inventory", "HerbPanel.lua");
 const moduleSource = fs.readFileSync(modulePath, "utf8");
+const widgetsSource = fs.readFileSync(path.join(__dirname, "..", "Modules", "Inventory", "PanelWidgets.lua"), "utf8");
 const catalogSource = fs.readFileSync(path.join(__dirname, "..", "Modules", "Inventory", "AlchemyCatalog.lua"), "utf8");
 const resourcesSource = fs.readFileSync(path.join(__dirname, "..", "Modules", "Economy", "Resources.lua"), "utf8");
 const pricingSource = fs.readFileSync(path.join(__dirname, "..", "Modules", "Economy", "Pricing.lua"), "utf8");
@@ -27,6 +28,7 @@ function run(settings, assertions, label) {
     assert(load(${JSON.stringify(inventorySource)}, "@Modules/Economy/Inventory.lua"))("FictiveFixesForever", addonTable)
     assert(load(${JSON.stringify(resourcesSource)}, "@Modules/Economy/Resources.lua"))("FictiveFixesForever", addonTable)
     assert(load(${JSON.stringify(catalogSource)}, "@Modules/Inventory/AlchemyCatalog.lua"))("FictiveFixesForever", addonTable)
+    assert(load(${JSON.stringify(widgetsSource)}, "@Modules/Inventory/PanelWidgets.lua"))("FictiveFixesForever", addonTable)
     assert(load(${JSON.stringify(moduleSource)}, "@Modules/Inventory/HerbPanel.lua"))("FictiveFixesForever", addonTable)
     ${assertions}
   `;

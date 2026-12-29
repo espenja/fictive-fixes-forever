@@ -56,6 +56,14 @@ local function Surface(owner, shade, title, preview)
   Paint(surface, H.Theme())
 end
 
+function UI.Line(parent, point, x, y, width, font, text)
+  local label = H.Label(parent, font or "GameFontHighlight", point, x, y, text)
+  label:SetWidth(width)
+  label:SetWordWrap(false)
+  label:SetJustifyH(point == "TOPRIGHT" and "RIGHT" or "LEFT")
+  return label
+end
+
 function UI.Window(frame)
   Surface(frame, "window", frame.title)
 end
