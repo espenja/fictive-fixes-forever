@@ -4,6 +4,7 @@ local Module = addonTable.Addon:GetModule("BiS")
 local BiS = addonTable.BiS
 local Catalog, Widgets = BiS.Catalog, BiS.Widgets
 local LABEL_FONT_SIZE, LABEL_MARGIN = 13, 8
+local LABEL_MAX_WIDTH, STAR_SIZE, STAR_GAP = 25, 24, 1
 local TREES = {
   DRUID = {"druid-balance", "druid-feral-dps", "druid-restoration"},
   PALADIN = {"paladin-holy", "paladin-protection", "paladin-retribution"},
@@ -38,10 +39,13 @@ local function ActiveCatalog(module)
   return key and Catalog.GetCatalog(key)
 end
 
-local function SetLabel(name, rank, link)
+local function SetLabel(name, rank, link, raidBiS)
   local label = labels[name]
   if not link then
-    if label then label:Hide() end
+    if label then
+      label:Hide()
+      if label.raidBiSStar then label.raidBiSStar:Hide() end
+    end
     return
   end
   if not label then
@@ -49,6 +53,7 @@ local function SetLabel(name, rank, link)
     if not button then return end
     label = button:CreateFontString(nil, "OVERLAY")
     label:SetFont(STANDARD_TEXT_FONT, LABEL_FONT_SIZE, "OUTLINE")
+    label.button = button
     if BOTTOM_SLOTS[name] then label:SetPoint("BOTTOM", button, "TOP", 0, LABEL_MARGIN)
     elseif LEFT_SLOTS[name] then label:SetPoint("LEFT", button, "RIGHT", LABEL_MARGIN, 0)
     else label:SetPoint("RIGHT", button, "LEFT", -LABEL_MARGIN, 0) end
@@ -57,11 +62,32 @@ local function SetLabel(name, rank, link)
   local text = rank == 1 and "BiS" or rank == math.huge and "Listed" or rank and ("#" .. rank) or "Unlisted"
   label:SetText(text)
   label:SetTextColor(unpack(Widgets.EquippedRankColor(rank) or Widgets.COLOR.muted))
+  if raidBiS then
+    if not label.raidBiSStar then
+      label.raidBiSStar = label.button:CreateTexture(nil, "OVERLAY")
+      label.raidBiSStar:SetAtlas("PetJournal-FavoritesIcon")
+      label.raidBiSStar:SetSize(STAR_SIZE, STAR_SIZE)
+      if BOTTOM_SLOTS[name] then
+        label.raidBiSStar:SetPoint("BOTTOM", label, "TOP", 0, STAR_GAP)
+      elseif LEFT_SLOTS[name] then
+        label.raidBiSStar:SetPoint("LEFT", label.button, "RIGHT", LABEL_MARGIN + LABEL_MAX_WIDTH + STAR_GAP, 0)
+      else
+        label.raidBiSStar:SetPoint("RIGHT", label.button, "LEFT", -(LABEL_MARGIN + LABEL_MAX_WIDTH + STAR_GAP), 0)
+      end
+      label.raidBiSStar:SetVertexColor(1, 0.94, 0.42)
+    end
+    label.raidBiSStar:Show()
+  elseif label.raidBiSStar then
+    label.raidBiSStar:Hide()
+  end
   label:Show()
 end
 
 function Module:ClearCharacterRanks()
-  for _, label in pairs(labels) do label:Hide() end
+  for _, label in pairs(labels) do
+    label:Hide()
+    if label.raidBiSStar then label.raidBiSStar:Hide() end
+  end
 end
 
 local function RefreshOnShow()
@@ -91,8 +117,8 @@ function Module:RefreshCharacterRanks()
       local guideSlot = slot
       if slot == "1H Weapons" and BiS.Equipped("2H Weapons", 1) then guideSlot = "2H Weapons" end
       for lane, name in ipairs(names) do
-        local rank, link = self:EquippedSlotRank(catalog, guideSlot, lane)
-        SetLabel(name, rank, link)
+        local rank, link, raidBiS = self:EquippedSlotRank(catalog, guideSlot, lane)
+        SetLabel(name, rank, link, raidBiS)
       end
     end
   end

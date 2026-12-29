@@ -19,6 +19,46 @@ for mode,radius in pairs({Conservative=50,Balanced=75,Aggressive=95,Custom=100})
   assert(n==#zigzag and yards<exact and #draft.points<#zigzag,mode)
   assert(zigzag[1].x==200/3000 and zigzag[2].y==765/2000)
 end
+
+do
+  local zones = R.db.zoneBlocks
+  R.db.zoneBlocks = zones or {}
+  local old = R.db.zoneBlocks[17]
+  local function cell(p)
+    return math.floor(p.y*R.gridHeight)*R.gridWidth+math.floor(p.x*R.gridWidth)+1
+  end
+  local blockedSite, localSite = point(1500,1000), point(1250,1200)
+  R.db.zoneBlocks[17] = {[cell(blockedSite)] = true}
+  local crossing={map=17}
+  assert(R.ClearPath(crossing,{point(1490,1000),point(1510,1000)}),
+    'A short barrier must remain traversable around its free edge')
+  local restricted={map=17,blocked={[cell(localSite)]=true}}
+  local sites={point(1450,1000),blockedSite,point(1550,1000),point(1530,1080),
+    point(1700,1000),point(1450,1200),localSite,point(1300,1200)}
+  local planned,problem=R.Plan(restricted,sites,'Balanced',200)
+  assert(planned,problem)
+  assert(R.MeasureCoverage(sites,restricted.points,3000,2000,150)==#sites,
+    'Keep full detection-range coverage after global and route-only detours')
+  assert(R.ClearPath(restricted,restricted.points)==restricted.points,
+    'Keep every planned leg clear of both masks')
+
+  local wallWithGap={}
+  for row=0,R.gridHeight-1 do
+    if row~=math.floor(R.gridHeight/8) then wallWithGap[row*R.gridWidth+math.floor(R.gridWidth/2)+1]=true end
+  end
+  R.db.zoneBlocks[17]=wallWithGap
+  local open={map=17,closed=false}
+  local around=R.ClearPath(open,{point(1000,1000),point(2000,1000)})
+  assert(around and R.ClearPath(open,around)==around,'Route through a narrow opening in a drawn barrier')
+
+  local wall={}
+  for row=0,R.gridHeight-1 do wall[row*R.gridWidth+math.floor(R.gridWidth/2)+1]=true end
+  R.db.zoneBlocks[17]=wall
+  assert(not R.Plan({map=17},{point(1490,1000),point(1510,1000)},'Exact',0),
+    'Reject a path split by a continuous wall')
+  R.db.zoneBlocks[17]=old
+  if not zones then R.db.zoneBlocks=nil end
+end
 assert(not R.Plan(draft,zigzag,'Custom',0) and not R.Plan(draft,zigzag,'Balanced',501))
 assert(not R.Plan(draft,zigzag,'Aggressive',-1) and not R.Plan(draft,zigzag,'Custom',2.5))
 local screen=R.Preview(draft)

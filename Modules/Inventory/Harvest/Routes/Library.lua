@@ -40,6 +40,7 @@ local function Draft(map, points, recorded, herbs, minVisits, profession)
     profession = profession or "both",
     closed = not recorded and #points > 2, herbs = CopySet(herbs), minVisits = minVisits or 1,
     world = true, mini = true, visibility = "zone", enabled = true,
+    ignoreUnreachable = H.settings().ignoreUnreachable or false,
     color = {1, 0.78, 0.18}, opacity = 0.9, thickness = 2}
 end
 
@@ -99,6 +100,7 @@ function R.Generate(map, selected, herbs, minVisits, recorded, mode, radius, ada
   local route = Draft(map, points, false, herbs, minVisits, profession)
   route.adaptive, route.rule = adaptive, rule
   route.blocked = context and context.blocked
+  if context and context.ignoreUnreachable ~= nil then route.ignoreUnreachable = context.ignoreUnreachable end
   route.base = context and context.base
   route.sources = SourceIDs(selected)
   route.allSources = not selected
@@ -106,10 +108,15 @@ function R.Generate(map, selected, herbs, minVisits, recorded, mode, radius, ada
   if preserve and R.PreserveManualPath then
     if not mode then mode, radius = R.DefaultPlan(map) end
     radius = radius or H.settings().detectionYards or 0
-    local path, problem = R.PreserveManualPath(context, points, mode, radius, H.Storage.Rows(context, "points"))
+    local source = H.Storage.Rows(context, "points") or context.points
+    route.manualAnchors = R.ManualAnchors(context, source)
+    local path, problem, ignored = R.PreserveManualPath(context, points, mode, radius,
+      source, route.ignoreUnreachable, route.manualAnchors)
     if not path then return nil, problem end
     route.mode, route.radius, route.spawns = mode, radius, points
-    route.points, route.closed, route.manualPoints = path, #path > 2, true
+    route.closed = R.PathClosed(context, H.Storage.Rows(context, "points") or context.points)
+    route.ignoredSpawns = ignored
+    route.points, route.closed, route.manualPoints = path, route.closed, true
     return route
   end
   return R.Plan(route, points, mode, radius)
@@ -135,7 +142,7 @@ function R.Save(draft)
   local points, problem = R.ClearPath(draft, draft.points)
   if not points then return nil, problem end
   draft.points = points
-  if not draft.recorded then draft.closed = #points > 2 end
+  if not draft.recorded then draft.closed = R.PathClosed(draft, points) end
   Insert(draft)
   R.Changed()
   return draft
@@ -161,6 +168,12 @@ function R.Duplicate(route, linked)
   copy.blocked = CopySet(route.blocked)
   copy.base = route.base
   copy.manualPoints = R.ManualPoints(route)
+  copy.manualAnchors = R.ManualPoints(route) and R.ManualAnchors(route, copy.points) or nil
+  copy.ignoreUnreachable = route.ignoreUnreachable
+  if route.ignoredSpawns then
+    copy.ignoredSpawns = {}
+    for i, index in ipairs(route.ignoredSpawns) do copy.ignoredSpawns[i] = index end
+  end
   if not linked then copy.familyExclusions = CopyExclusions(master.familyExclusions) end
   if route.rule then
     copy.rule = {}
@@ -187,10 +200,12 @@ function R.ApplyFilters(route, draft, style, reason, deferRefresh)
   route.name, route.herbs, route.minVisits = draft.name, draft.herbs, draft.minVisits
   route.sources, route.allSources = draft.sources, draft.allSources
   route.adaptive, route.mode, route.radius = draft.adaptive, draft.mode, draft.radius
-  route.points, route.spawns, route.closed = points, draft.spawns, #points > 2
+  route.points, route.spawns, route.closed = points, draft.spawns, R.PathClosed(draft, points)
+  route.ignoreUnreachable, route.ignoredSpawns = draft.ignoreUnreachable, draft.ignoredSpawns
   route.blocked, route.needsDetour = draft.blocked, nil
   route.base = draft.base
   route.manualPoints = R.ManualPoints(draft)
+  route.manualAnchors = draft.manualAnchors and CopyPoints(draft.manualAnchors)
   route.recorded, route.legacy, route.pendingUpdate = false, nil, nil
   R.Touch(route)
   if not deferRefresh then H.Storage.Optimize(); R.Changed() end
@@ -209,19 +224,25 @@ function R.UpdateDraft(route)
     if not points then return nil, "No matching recorded resources in this zone." end
     draft = Draft(route.map, points, false, route.herbs, route.minVisits, R.Profession(route))
     draft.adaptive, draft.allSources = route.adaptive, true
-    draft.blocked = route.blocked
+    draft.closed = R.PathClosed(route, H.Storage.Rows(route, "points") or route.points)
+    draft.blocked, draft.ignoreUnreachable = route.blocked, route.ignoreUnreachable
     if R.ManualPoints(route) and R.PreserveManualPath then
-      local path
-      path, err = R.PreserveManualPath(route, points, route.mode, route.radius, H.Storage.Rows(route, "points"))
+      local path, ignored
+      local source = H.Storage.Rows(route, "points") or route.points
+      draft.manualAnchors = R.ManualAnchors(route, source)
+      path, err, ignored = R.PreserveManualPath(route, points, route.mode, route.radius,
+        source, route.ignoreUnreachable, draft.manualAnchors)
       if path then
         draft.mode, draft.radius, draft.spawns = route.mode, route.radius, points
-        draft.points, draft.closed, draft.manualPoints = path, #path > 2, true
+        draft.ignoredSpawns = ignored
+        draft.points, draft.closed, draft.manualPoints = path, draft.closed, true
       else return nil, err end
     else
       draft, err = R.Plan(draft, points, route.mode, route.radius)
     end
   end
   if not draft then return nil, err end
+  draft.ignoreUnreachable = route.ignoreUnreachable
   draft.name = route.name
   if R.ManualPoints(route) then draft.manualPoints = true end
   return draft
@@ -237,7 +258,7 @@ end
 function R.Restore(route)
   local points, problem = R.ClearPath(route, route.points)
   if not points then return nil, problem end
-  route.points, route.closed = points, not route.recorded and #points > 2
+  route.points, route.closed = points, R.PathClosed(route, route.points)
   route.trashed, route.needsDetour = nil, nil
   R.ResumeBase(route)
   R.Changed()
@@ -296,7 +317,7 @@ function R.SaveLoops(drafts)
   for _, route in pairs(drafts) do
     local points, err = R.ClearPath(route, route.points)
     if not points then return nil, err end
-    route.points, route.closed = points, #points > 2
+    route.points, route.closed = points, route.closed
   end
   for _, route in pairs(drafts) do Insert(route) end
   R.Changed()

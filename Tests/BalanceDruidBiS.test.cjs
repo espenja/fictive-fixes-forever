@@ -766,6 +766,7 @@ try {
       end
       function frame:SetTextColor(r, g, b) self.TextColor = {r, g, b} end
       function frame:SetVertexColor(...) self.tint = {...} end
+      function frame:SetAtlas(atlas) self.atlas = atlas end
       function frame:GetRight() return self:GetLeft() + self:GetWidth() end
       frame.Raise, frame.SetAltArrowKeyMode = noop, noop
       function frame:SetParent(parent)
@@ -1319,7 +1320,7 @@ try {
       PaperDollFrame = CreateFrame("Frame", nil, CharacterFrame)
       CharacterFrame:SetSize(500, 500)
       PaperDollFrame:SetSize(500, 500)
-      for _, name in ipairs({"HeadSlot", "MainHandSlot", "Finger0Slot", "Finger1Slot", "ShirtSlot"}) do
+      for _, name in ipairs({"HeadSlot", "MainHandSlot", "Finger0Slot", "Finger1Slot", "HandsSlot", "FeetSlot", "ShirtSlot"}) do
         local slot = CreateFrame("Button", "Character" .. name, PaperDollFrame)
         slot:SetSize(32, 32)
         slot:SetPoint("CENTER")
@@ -1328,23 +1329,50 @@ try {
       inventory.HeadSlot = MakeLink(278457, "Starsong Circlet")
       inventory.MainHandSlot = MakeLink(20069, "Ironbark Staff")
       inventory.Finger0Slot = MakeLink(22339, "Rune Band of Wizardry")
+      inventory.HandsSlot = MakeLink(281003, "Grovekeeper Grips")
+      inventory.FeetSlot = MakeLink(278966, "Footpads of Secret Trysts")
       events.PLAYER_LOGIN(Module)
       assert(not CharacterHeadSlot.regions[1], "Do not build rank labels while the character frame is closed")
       CharacterFrame:Show()
       local head = assert(CharacterHeadSlot.regions[1])
       local weapon = assert(CharacterMainHandSlot.regions[1])
       local ring = assert(CharacterFinger0Slot.regions[1])
+      local hands = assert(CharacterHandsSlot.regions[1])
+      local feet = assert(CharacterFeetSlot.regions[1])
       assert(head:IsShown() and head.Text == "BiS" and weapon:IsShown() and weapon.Text:match("^#%d+$"))
+      assert(head.raidBiSStar and head.raidBiSStar:IsShown(), "Show a star for a raid-tier BiS item")
+      assert(tonumber(weapon.Text:match("^#(%d+)$")) > 1 and weapon.raidBiSStar and weapon.raidBiSStar:IsShown(),
+        "Show the star for an item ranked below first on the raid-tier list")
+      assert(hands.raidBiSStar and hands.raidBiSStar:IsShown() and feet.raidBiSStar and feet.raidBiSStar:IsShown(),
+        "Show stars for the reported T1 #7 gloves and T1 #3 boots")
+      assert(hands.raidBiSStar:GetWidth() == 30 and hands.raidBiSStar:GetHeight() == 30,
+        "Render raid stars at 2.5 times their previous 12-pixel size")
+      local headSide, headRelative, headAnchor, headX = head.raidBiSStar:GetPoint()
+      local handsSide, handsRelative, handsAnchor, handsX = hands.raidBiSStar:GetPoint()
+      local feetSide, feetRelative, feetAnchor, feetX = feet.raidBiSStar:GetPoint()
+      assert(headSide == "LEFT" and headRelative == CharacterHeadSlot and headAnchor == "RIGHT"
+        and handsSide == "RIGHT" and handsRelative == CharacterHandsSlot and handsAnchor == "LEFT"
+        and feetSide == "RIGHT" and feetRelative == CharacterFeetSlot and feetAnchor == "LEFT"
+        and handsX == feetX,
+        "Align side-column stars in fixed columns outside the ranks")
+      local weaponSide, weaponRelative, weaponAnchor = weapon.raidBiSStar:GetPoint()
+      assert(weaponSide == "BOTTOM" and weaponRelative == weapon and weaponAnchor == "TOP",
+        "Place bottom-slot stars above the rank text, in its row")
       assert(head.fontSize == 13 and weapon.fontSize == 13 and ring.fontSize == 13)
       assert(select(4, head:GetPoint()) == 8 and select(4, ring:GetPoint()) == -8 and select(5, weapon:GetPoint()) == 8,
         "Keep a gap on the inside of both gear columns and above the weapon slots")
       assert(table.concat(head.TextColor, ",") == "0.56,0.89,0.69")
-      assert(ring.Text == "BiS" and not CharacterFinger1Slot.regions[1] and not CharacterShirtSlot.regions[1],
-        "Rank each occupied ring independently; skip empty and cosmetic slots")
+      assert(ring.Text == "BiS" and ring.raidBiSStar and ring.raidBiSStar:IsShown()
+        and not CharacterFinger1Slot.regions[1] and not CharacterShirtSlot.regions[1],
+        "Star an item included in the raid-tier list; skip empty and cosmetic slots")
       inventory.HeadSlot = MakeLink(278615, "Crown of the Hollow Queen")
       events.PLAYER_EQUIPMENT_CHANGED(Module)
-      assert(head.Text == "#2" and table.concat(head.TextColor, ",") == "0.8,0.56,1",
-        "Equipment changes refresh both the rank and its color")
+      assert(head.Text == "#2" and table.concat(head.TextColor, ",") == "0.8,0.56,1"
+        and head.raidBiSStar:IsShown(), "Star a #2 item in the raid-tier list")
+      inventory.HeadSlot = MakeLink(226786, "Feralheart Headdress")
+      events.PLAYER_EQUIPMENT_CHANGED(Module)
+      assert(head.Text == "#2" and not head.raidBiSStar:IsShown(),
+        "Do not star an item ranked only in the pre-raid list")
       for _, pick in ipairs({
         {278280, "Tempestwing Circlet", "#4", "1,0.72,0.3"},
         {10250, "Master's Hat of Magic", "#6", "0.92,0.26,0.28"},
@@ -1377,8 +1405,11 @@ try {
       PaperDollFrame:Hide()
       assert(not head:IsVisible(), "Other character tabs do not show gear ranks")
       inventory.HeadSlot, inventory.MainHandSlot, inventory.Finger0Slot = nil, nil, nil
+      inventory.HandsSlot, inventory.FeetSlot = nil, nil
       PaperDollFrame:Show()
-      assert(not head:IsShown() and not weapon:IsShown() and not ring:IsShown(), "Reopening clears removed gear")
+      assert(not head:IsShown() and not head.raidBiSStar:IsShown() and not weapon:IsShown() and not ring:IsShown()
+        and not hands:IsShown() and not hands.raidBiSStar:IsShown() and not feet:IsShown() and not feet.raidBiSStar:IsShown(),
+        "Reopening clears removed gear and its stars")
       PaperDollFrame:Hide()
       C_SpecializationInfo = nil
     end

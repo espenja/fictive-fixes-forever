@@ -212,8 +212,10 @@ do
   b.preview.scripts.OnClick()
   assert(b.draft.profession=='mining' and #b.draft.spawns==2 and #base.spawns==7)
   R.ClosePreview(); R.CloseBuilder()
+  copy.ignoreUnreachable = true
   local filtered=assert(R.Generate(17,nil,{[dream]=true},1,false,'Exact',0,false,copy))
-  assert(#filtered.spawns==2 and #base.spawns==7)
+  assert(#filtered.spawns==2 and #base.spawns==7 and filtered.ignoreUnreachable,
+    'Carry the saved Ignore unreachable setting into filter-edit drafts')
   assert(R.CountStops(17,nil,nil,2,base)==1, 'Copies must not add visits')
   assert(R.CountStops(17,selected,nil,1,base)==3, 'An explicit session must not include unrelated sites')
   local anchor={map=17,x=0.2,y=0.3}

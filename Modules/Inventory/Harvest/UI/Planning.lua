@@ -12,6 +12,11 @@ H.module.options.args.routes.args.detectionYards = {type = "range", name = "Gath
   desc = "Both professions use this observed distance, not the minimap size. Zero keeps new routes exact.",
   order = 7, min = 0, max = limit, step = 1, get = DefaultRadius,
   set = function(_, value) H.settings().detectionYards = value end}
+H.module.options.args.routes.args.ignoreUnreachable = {type = "toggle", name = "Ignore unreachable herb locations",
+  desc = "When planning around blocked areas, route through the walkable component that can cover the most locations. Ignore nodes in disconnected areas.",
+  order = 8, width = "full",
+  get = function() return H.settings().ignoreUnreachable or false end,
+  set = function(_, value) H.settings().ignoreUnreachable = value end}
 
 function R.DefaultPlan(map)
   local radius = DefaultRadius()
@@ -28,24 +33,73 @@ local function Validate(map, mode, radius)
   end
 end
 
-local function Calculate(spawns, mode, radius)
+local function Calculate(spawns, mode, radius, route, ignore)
   local width, height = H.MapYards(spawns[1].map)
-  return R.OptimizeCoverage(spawns, width, height, mode == "Exact" and 0 or radius * fraction[mode])
+  return R.OptimizeCoverage(spawns, width, height, mode == "Exact" and 0 or radius * fraction[mode], route, ignore)
 end
 
--- Keep saved/manual bends and insert only stops the edited path no longer covers.
-function R.PreserveManualPath(route, spawns, mode, radius, source)
+local function CopyAnchors(anchors)
+  local copy = {}
+  for i, anchor in ipairs(anchors or {}) do
+    copy[i] = {map = anchor.map, x = anchor.x, y = anchor.y}
+  end
+  return copy
+end
+
+local function IsAnchor(point, anchors)
+  for _, anchor in ipairs(anchors or {}) do
+    if point.map == anchor.map and point.x == anchor.x and point.y == anchor.y then return true end
+  end
+  return false
+end
+
+local function SimplifyClearCoverage(route, spawns, points, width, height, radius, anchors)
+  local manual = R.ManualPoints(route)
+  if route.recorded or not manual or anchors == nil or #points <= 2 then return points end
+  local closed, flags, checks = R.PathClosed(route, points), {}, 0
+  local first, last = closed and 1 or 2, closed and #points or #points - 1
+  local minimum = closed and 3 or 2
+  for i = last, first, -1 do
+    local previous = points[i - 1] or (closed and points[#points])
+    local following = points[i + 1] or (closed and points[1])
+    if #points > minimum and not IsAnchor(points[i], anchors)
+        and previous and following and R.ClearSegment(route, previous, following) then
+      checks = checks + 1
+      local removed = table.remove(points, i)
+      if R.MeasureCoverage(spawns, points, width, height, radius, flags, closed) ~= #spawns then
+        table.insert(points, i, removed)
+      end
+      if checks >= 256 then break end
+    end
+  end
+  return points
+end
+-- Keep saved bends, detour every leg, then restore full discovery-range coverage.
+function R.CoverAllPath(route, spawns, mode, radius, source, ignore, selection, anchors)
   if not spawns or #spawns == 0 then return nil, "No known locations to cover." end
   if not mode then mode, radius = R.DefaultPlan(route.map) end
   radius = radius or H.settings().detectionYards or 0
+  if ignore == nil then ignore = route.ignoreUnreachable or H.settings().ignoreUnreachable end
   local width, height = H.MapYards(route.map)
-  if not width then return nil, "Map scale unavailable. Manual points were kept." end
+  if not width then
+    if mode ~= "Exact" then return nil, "Cannot verify coverage because this map has no yard scale." end
+    width, height = 1, 1
+  end
+  if not selection then
+    local problem
+    selection, problem = R.SelectCoverageSpawns(spawns, width, height,
+      mode == "Exact" and 0 or radius * fraction[mode], route, ignore)
+    if not selection then return nil, problem end
+  end
+  local active, stops = selection.active, selection.anchors
+  if #active == 0 then return nil, "No known locations are reachable outside the blocked areas." end
   local points = {}
   source = source or H.Storage.Rows(route, "points") or route.points
   for i, p in ipairs(source) do
     points[i] = {map = p.map, x = p.x, y = p.y, gap = p.gap}
   end
-  if #points < 2 then return nil, "Keep at least two manual points before recalculating." end
+  if #points == 1 then points[2] = {map = points[1].map, x = points[1].x, y = points[1].y} end
+  if #points < 2 then return nil, "Need at least two route points to cover locations." end
   local reach = mode == "Exact" and 0 or radius * fraction[mode]
   local function Distance(p, q)
     local dx, dy = (p.x - q.x) * width, (p.y - q.y) * height
@@ -53,13 +107,19 @@ function R.PreserveManualPath(route, spawns, mode, radius, source)
   end
   local flags, maxInsertions = {}, #spawns * 2
   for _ = 1, maxInsertions do
-    local count = R.MeasureCoverage(spawns, points, width, height, reach, flags)
-    if count == #spawns then return R.ClearPath(route, points) end
-    local site
-    for i, covered in ipairs(flags) do if not covered then site = spawns[i]; break end end
+    local safe, problem = R.ClearPath(route, points)
+    if not safe then return nil, problem end
+    points = safe
+    local count = R.MeasureCoverage(active, points, width, height, reach, flags, R.PathClosed(route, points))
+    if count == #active then
+      points = SimplifyClearCoverage(route, active, points, width, height, reach, anchors)
+      return points, nil, selection.ignored
+    end
+    local site, siteIndex
+    for i, covered in ipairs(flags) do if not covered then site, siteIndex = active[i], i; break end end
     if not site then break end
 
-    local closed = route.closed and #points > 2
+    local closed = R.PathClosed(route, points)
     local legs = closed and #points or #points - 1
     local best, added = 1, math.huge
     for i = 1, legs do
@@ -67,9 +127,15 @@ function R.PreserveManualPath(route, spawns, mode, radius, source)
       local extra = Distance(a, site) + Distance(site, b) - Distance(a, b)
       if extra < added then best, added = i, extra end
     end
-    table.insert(points, best + 1, {map = route.map, x = site.x, y = site.y})
+    local stop = stops[siteIndex]
+    if not stop then return nil, "No clear route can reach every location within this detection range." end
+    table.insert(points, best + 1, stop)
   end
-  return nil, "Cannot preserve these manual points and cover every known location. Adjust the points or filters."
+  return nil, "No safe route covers every known location at this detection range. Adjust blocks, range or points."
+end
+
+function R.PreserveManualPath(route, spawns, mode, radius, source, ignore, anchors)
+  return R.CoverAllPath(route, spawns, mode, radius, source, ignore, nil, anchors)
 end
 
 function R.Plan(route, spawns, mode, radius)
@@ -77,20 +143,27 @@ function R.Plan(route, spawns, mode, radius)
   radius = radius or DefaultRadius()
   local err = Validate(route.map, mode, radius)
   if err then return nil, err end
-  local points, problem = R.ClearPath(route, Calculate(spawns, mode, radius))
+  local ignore = route.ignoreUnreachable
+  if ignore == nil then ignore = H.settings().ignoreUnreachable or false end
+  local candidate, problem, selection = Calculate(spawns, mode, radius, route, ignore)
+  if not candidate then return nil, problem end
+  route.closed = #candidate > 2
+  local points, ignored
+  points, problem, ignored = R.CoverAllPath(route, spawns, mode, radius, candidate, ignore, selection)
   if not points then return nil, problem end
   route.mode, route.radius, route.spawns = mode, radius, spawns
-  route.points, route.closed = points, #points > 2
+  route.ignoreUnreachable, route.ignoredSpawns = ignore, ignored
+  route.points, route.closed = points, R.PathClosed(route, points)
   return route
 end
 
 function R.Metrics(route)
   local width, height = H.MapYards(route.map)
   if not width then return end
-  local points, spawns = route.points, route.spawns
+  local points, spawns = route.points, R.CoverageLocations(route)
   if spawns and #spawns > 0 then
     local range = (route.radius or 0) * (fraction[route.mode] or 1)
-    local hits, yards = R.MeasureCoverage(spawns, points, width, height, range)
+    local hits, yards = R.MeasureCoverage(spawns, points, width, height, range, nil, route.closed)
     return yards, 100 * hits / #spawns, yards / 14
   end
   local yards = 0
@@ -209,17 +282,42 @@ function R.DrawCoverage(frame)
     return
   end
   local range = radius * fraction[mode]
-  local spawns, points = route.spawns, frame.points
-  local count, distance = R.MeasureCoverage(spawns, points, width, height, range, p.flags)
+  local allSpawns, points = route.spawns, frame.points
+  local spawns, indexes, ignored = R.CoverageLocations(route, frame.ignoredSpawns)
+  if #spawns == 0 then
+    H.HideCorridor(frame.map)
+    DrawSites(frame)
+    p.count:SetText("All known locations are currently ignored.")
+    p.exact:SetText(""); p.current:SetText(""); p.saved:SetText("")
+    return
+  end
+  local activeFlags = indexes and {} or p.flags
+  local count, distance = R.MeasureCoverage(spawns, points, width, height, range, activeFlags, R.PathClosed(route, points))
+  if indexes then
+    for i = 1, #allSpawns do p.flags[i] = nil end
+    for i, index in ipairs(indexes) do p.flags[index] = activeFlags[i] end
+    for _, index in ipairs(ignored or {}) do p.flags[index] = true end
+    p.drawFlags = activeFlags
+  else
+    p.drawFlags = p.flags
+  end
   if not p.baseline then
     local _, exact = R.MeasureCoverage(spawns, spawns, width, height, 0)
     p.baseline = exact
   end
   local baseline = p.baseline
-  p.count:SetText(("%d known   ·   |cff6aff90%d covered|r   ·   |cffff7060%d missed|r   ·   %.1f%%"):format(
-    #spawns, count, #spawns - count, count * 100 / #spawns))
+  local percent = count * 100 / #spawns
+  local ignoredCount = ignored and #ignored or 0
+  if ignoredCount > 0 then
+    p.note:SetText(("Ignored %d unreachable locations. Coverage shows reachable locations only."):format(ignoredCount))
+    p.count:SetText(("%d known · |cff6aff90%d covered|r · |cffff7060%d missed|r · %d ignored · %.1f%% of reachable"):format(
+      #allSpawns, count, #spawns - count, ignoredCount, percent))
+  else
+    p.count:SetText(("%d known   ·   |cff6aff90%d covered|r   ·   |cffff7060%d missed|r   ·   %.1f%%"):format(
+      #spawns, count, #spawns - count, percent))
+  end
   p.exact:SetText(("Exact: %d points  ·  %s  ·  100%%"):format(#spawns, Travel(baseline)))
-  p.current:SetText(("Preview: %d points  ·  %s  ·  %.1f%%"):format(#points, Travel(distance), count * 100 / #spawns))
+  p.current:SetText(("Preview: %d points  ·  %s  ·  %.1f%%"):format(#points, Travel(distance), percent))
   local delta = baseline - distance
   if baseline <= 0 then
     p.saved:SetText("")
@@ -228,7 +326,7 @@ function R.DrawCoverage(frame)
   else
     p.saved:SetText(("%.1f%% %s"):format(math.abs(delta) * 100 / baseline, delta > 0 and "shorter" or "longer"))
   end
-  if p.show then H.DrawCorridor(frame.map, spawns, points, width, height, range, p.flags)
+  if p.show then H.DrawCorridor(frame.map, spawns, points, width, height, range, p.drawFlags)
   else H.HideCorridor(frame.map) end
   DrawSites(frame, p.show and p.flags or nil)
 end
@@ -242,6 +340,17 @@ function R.CreatePlanning(frame, beginEdit)
   p.settingsTitle = H.UI.Section(p, 0, 87, "ROUTE SETTINGS")
   p.settings = R.PlanControls(p, -25, function() R.DrawCoverage(frame) end)
   p.coverageTitle = H.UI.Section(p, -94, 86, "COVERAGE")
+  p.ignore = H.UI.Button(p, "Ignore unreachable [ ]", -338, 190, function()
+    if not frame.undoStack then beginEdit() end
+    table.insert(frame.undoStack, {ignoreOnly = true, previousIgnoreUnreachable = frame.ignoreUnreachable,
+      previousIgnoredSpawns = frame.ignoredSpawns})
+    frame.undo:Show()
+    frame.ignoreUnreachable = not frame.ignoreUnreachable
+    p.ignore:SetText(frame.ignoreUnreachable and "Ignore unreachable [x]" or "Ignore unreachable [ ]")
+    p.note:SetText(frame.ignoreUnreachable
+      and "Recalculate to skip disconnected areas and cover the largest walkable region, then save points to keep this setting."
+      or "Recalculate to require coverage of every known location, then save points to keep this setting.")
+  end, -78)
   p.count = H.Label(p, "GameFontHighlight", "TOPLEFT", 18, -119)
   p.exact = H.Label(p, "GameFontHighlightSmall", "TOPLEFT", 18, -141)
   p.current = H.Label(p, "GameFontHighlightSmall", "TOPLEFT", 18, -160)
@@ -253,7 +362,7 @@ function R.CreatePlanning(frame, beginEdit)
     p.toggle:SetText(p.show and "Hide coverage" or "Show coverage")
     R.DrawCoverage(frame)
   end, -99)
-  p.recommended = H.UI.Button(p, "Use recommended", -367, 161, function()
+  p.recommended = H.UI.Button(p, "Use recommended", -408, 120, function()
     local radius = R.RecommendedRadius()
     if not radius then
       p.note:SetText("No recommendation yet. Open Routes > Calibrate range to collect sightings.")
@@ -272,25 +381,42 @@ function R.CreatePlanning(frame, beginEdit)
     frame.redraw()
     p.note:SetText(radius .. " yd  ·  " .. mode .. ". Save points to keep this path, or Recalculate first.")
   end, -56)
-  p.rebuild = H.UI.Button(p, "Recalculate", -18, 154, function()
+  local function Recalculate(reset)
     local mode, radius = p.settings:Get()
-    if Validate(frame.route.map, mode, radius) then return end
-    local preserve = R.ManualPoints(frame.route) or R.HasManualPreview(frame)
-    local points, problem
+    local err = Validate(frame.route.map, mode, radius)
+    if err then p.note:SetText(err); return end
+    local manualBefore = R.HasManualPreview(frame)
+    local preserve = not reset and manualBefore
+    local ignore, anchors = frame.ignoreUnreachable, preserve and frame.manualAnchors or {}
+    local points, problem, ignored
     if preserve then
-      points, problem = R.PreserveManualPath(frame.route, frame.route.spawns, mode, radius, frame.points)
+      points, problem, ignored = R.CoverAllPath(frame.route, frame.route.spawns, mode, radius,
+        frame.points, ignore, nil, anchors)
     else
-      points, problem = R.ClearPath(frame.route, Calculate(frame.route.spawns, mode, radius))
+      local candidate, selection
+      candidate, problem, selection = Calculate(frame.route.spawns, mode, radius, frame.route, ignore)
+      if candidate then points, problem, ignored = R.CoverAllPath(frame.route, frame.route.spawns,
+        mode, radius, candidate, ignore, selection, anchors) end
     end
     if not points then p.note:SetText(problem); return end
     if not frame.undoStack then beginEdit() end
     table.insert(frame.undoStack, {points = frame.points, mode = frame.mode, radius = frame.radius,
-      manualPoints = preserve and true or R.HasManualPreview(frame)})
-    frame.points = points
+      manualPoints = preserve, previousManualPoints = manualBefore,
+      previousAnchors = CopyAnchors(frame.manualAnchors),
+      previousIgnoreUnreachable = frame.ignoreUnreachable,
+      previousAppliedIgnoreUnreachable = frame.appliedIgnoreUnreachable,
+      previousIgnoredSpawns = frame.ignoredSpawns})
+    if reset then frame.manualPoints, frame.manualAnchors = false, {} end
+    frame.points, frame.ignoredSpawns = points, ignored or {}
     frame.mode, frame.radius = mode, radius
+    frame.appliedIgnoreUnreachable = ignore
+    p.baseline = nil
+    p.ignore:SetText(ignore and "Ignore unreachable [x]" or "Ignore unreachable [ ]")
     frame.redraw()
-  end, -56, "primary")
-  p.default = H.UI.Button(p, "Set default range", -198, 161, function()
+  end
+  p.rebuild = H.UI.Button(p, "Recalculate", -148, 120, function() Recalculate(false) end, -56, "primary")
+  p.reset = H.UI.Button(p, "Reset points", -18, 120, function() Recalculate(true) end, -56)
+  p.default = H.UI.Button(p, "Set default", -278, 120, function()
     local _, radius = p.settings:Get()
     local err = Validate(frame.route.map, "Exact", radius)
     if err then p.note:SetText(err); return end
@@ -307,6 +433,9 @@ function R.ResetPlanning(frame)
   frame:SetScale(math.min(1, UIParent:GetHeight() / height, UIParent:GetWidth() / frame:GetWidth()))
   p:SetShown(enabled)
   if enabled then
+    if frame.ignoreUnreachable == nil then frame.ignoreUnreachable = route.ignoreUnreachable or H.settings().ignoreUnreachable or false end
+    frame.ignoredSpawns = frame.ignoredSpawns or route.ignoredSpawns or {}
+    p.ignore:SetText(frame.ignoreUnreachable and "Ignore unreachable [x]" or "Ignore unreachable [ ]")
     local accent = H.Theme().accent
     p.settingsTitle:SetTextColor(unpack(accent))
     p.coverageTitle:SetTextColor(unpack(accent))

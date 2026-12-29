@@ -4,7 +4,8 @@ local H = addonTable.Harvest
 local R, S = H.Routes, H.Storage
 local LIMIT, BYTES = 5, 256 * 1024
 local fields = {"name", "profession", "herbs", "minVisits", "sources", "allSources", "base", "rule", "exclusions",
-  "adaptive", "mode", "radius", "closed", "recorded", "legacy", "color", "opacity", "thickness", "manualPoints"}
+  "adaptive", "mode", "radius", "closed", "recorded", "legacy", "color", "opacity", "thickness", "manualPoints",
+  "ignoreUnreachable", "ignoredSpawns", "manualAnchors"}
 
 -- The storage worker already compressed most saved geometry. Reuse its immutable
 -- strings without keeping the archive table or loading the points into memory.
@@ -77,6 +78,79 @@ function R.ReadRevision(version)
   return nil, "Cannot read this version. The saved route has not changed."
 end
 
+local function CopyAnchors(points)
+  local copy = {}
+  for i, point in ipairs(points or {}) do
+    copy[i] = {map = point.map, x = point.x, y = point.y}
+  end
+  return copy
+end
+
+local function CountPoint(counts, point, delta)
+  local map = point.map or false
+  local byMap = counts[map]
+  if not byMap then byMap = {}; counts[map] = byMap end
+  local byX = byMap[point.x]
+  if not byX then byX = {}; byMap[point.x] = byX end
+  byX[point.y] = (byX[point.y] or 0) + delta
+end
+
+local function MarkPoint(points, point)
+  local byMap = points[point.map or false]
+  if not byMap then byMap = {}; points[point.map or false] = byMap end
+  local byX = byMap[point.x]
+  if not byX then byX = {}; byMap[point.x] = byX end
+  byX[point.y] = true
+end
+
+local function HasPoint(points, point)
+  local byMap = points[point.map or false]
+  local byX = byMap and byMap[point.x]
+  return byX and byX[point.y]
+end
+
+local function MarkAddedPoints(before, after, changed)
+  local counts = {}
+  for _, point in ipairs(before) do CountPoint(counts, point, 1) end
+  for _, point in ipairs(after) do
+    local byMap = counts[point.map or false]
+    local byX = byMap and byMap[point.x]
+    local count = byX and byX[point.y] or 0
+    if count > 0 then byX[point.y] = count - 1
+    else MarkPoint(changed, point) end
+  end
+end
+
+function R.ManualAnchors(route, points)
+  if route.manualAnchors then return CopyAnchors(route.manualAnchors) end
+  if not R.ManualPoints(route) then return {} end
+  points = points or S.Rows(route, "points") or route.points or {}
+  local versions, changed, foundEdit = route.versions or {}, {}, false
+  local complete = true
+  for i, version in ipairs(versions) do
+    if version.reason == "Edit waypoints" then
+      foundEdit = true
+      local before = R.ReadRevision(version)
+      local after = i == 1 and points or (R.ReadRevision(versions[i - 1]))
+      if before and before.points and (i == 1 or after and after.points) then
+        MarkAddedPoints(before.points, i == 1 and points or after.points, changed)
+      else
+        complete = false
+      end
+    end
+  end
+  if not foundEdit or not complete then return CopyAnchors(points) end
+
+  local anchors, emitted = {}, {}
+  for _, point in ipairs(points) do
+    if HasPoint(changed, point) and not HasPoint(emitted, point) then
+      MarkPoint(emitted, point)
+      anchors[#anchors + 1] = {map = point.map, x = point.x, y = point.y}
+    end
+  end
+  return anchors
+end
+
 function R.RestoreRevision(route, version)
   local draft, err = R.ReadRevision(version)
   if not draft then return nil, err end
@@ -87,7 +161,7 @@ function R.RestoreRevision(route, version)
   if not saved then return nil, problem end
   for _, key in ipairs(fields) do route[key] = draft[key] end
   route.points, route.spawns, route.trailSites = points, draft.spawns, draft.trailSites
-  route.closed, route.needsDetour = not route.recorded and #points > 2, nil
+  route.closed, route.needsDetour = R.PathClosed(draft, points), nil
   R.Touch(route)
   S.Optimize()
   R.Changed()

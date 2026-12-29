@@ -307,6 +307,11 @@ local function ValidatePlan(draft, check)
   assert(not draft.spawns or #draft.spawns > 0, invalid)
   assert(not draft.radius or draft.radius <= 500, invalid)
   assert(not draft.mode or draft.mode == "Exact" or draft.radius and draft.radius > 0, invalid)
+  assert(not draft.ignoredSpawns or draft.ignoreUnreachable and draft.spawns, invalid)
+  assert(not draft.manualAnchors or draft.manualPoints, invalid)
+  if draft.ignoredSpawns then
+    for _, index in ipairs(draft.ignoredSpawns) do assert(index >= 1 and index <= #draft.spawns, invalid) end
+  end
   for _, key in ipairs({"points", "spawns", "trailSites", "exclusions", "familyExclusions"}) do
     if draft[key] then
       for i, p in ipairs(draft[key]) do
@@ -319,7 +324,8 @@ end
 local planFields = "map name points color opacity thickness"
 local draft = Record({map=Map, name=Text, profession=Mode, herbs=set, minVisits=ID, sources=set,
   allSources=Bool, base=Bool, rule=rule, exclusions=exclusions, adaptive=Bool, mode=modes, radius=Integer,
-  closed=Bool, recorded=Bool, legacy=Bool, manualPoints=Bool, color=Array(Unit), opacity=Unit, thickness=Number,
+  closed=Bool, recorded=Bool, legacy=Bool, manualPoints=Bool, ignoreUnreachable=Bool,
+  ignoredSpawns=Array(Integer), manualAnchors=Array(point), color=Array(Unit), opacity=Unit, thickness=Number,
   points=Array(point), spawns=Array(point), trailSites=Array(point)}, planFields, ValidatePlan)
 local revision = Record({revision=ID, at=Stamp, reason=Text, draft=draft}, "revision at reason draft")
 local route = Record(Extend(draft, {id=ID, parentID=ID, revision=ID, updated=Stamp, world=Bool,
@@ -765,7 +771,7 @@ local function MergeRoutes(state, data, sources, check)
           if R.ZoneBlocks(item.map) then
             local points, err = R.ClearPath(item, item.points)
             assert(points, err)
-            item.points, item.closed = points, not item.recorded and #points > 2
+            item.points, item.closed = points, R.PathClosed(item, item.points)
           end
           if item.versions then PackVersions(item, check) end
           state.addRoutes[#state.addRoutes+1] = item

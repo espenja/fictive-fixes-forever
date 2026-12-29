@@ -197,7 +197,9 @@ end
 
 function Module:EquippedSlotRank(catalog, label, lane, view)
   local entry, link = FindWorn(catalog, label, lane)
-  return EquippedRank(entry, lane, view), link
+  local rank = EquippedRank(entry, lane, view)
+  local raidBiS = entry and (WOWHEAD_BIS[entry.wowhead] or entry.order.t1Rank ~= nil) or false
+  return rank, link, raidBiS
 end
 
 function Module:SlotRank(catalog, label, view)

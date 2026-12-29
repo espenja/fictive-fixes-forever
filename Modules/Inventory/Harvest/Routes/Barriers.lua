@@ -55,49 +55,107 @@ local function Cell(p)
   return min(HEIGHT - 1, floor(p.y * HEIGHT)) * W + min(W - 1, floor(p.x * W)) + 1
 end
 
--- Search only obstructed legs. Orthogonal steps cannot cut blocked corners.
+-- Search blocked legs with A*. Manhattan distance matches the four-way grid.
 local function Detour(zone, own, a, b, out, map)
   if Clear(zone, own, a, b) then return true end
   local start, goal = Cell(a), Cell(b)
-  -- A step toward the goal keeps the estimated length; a step away adds two.
-  -- Search the shorter paths first rather than flooding the finer grid.
-  local current, later, parent = {start}, {}, {[start] = start}
-  local cost, level = {[start] = 0}, 0
   local gx, gy = (goal - 1) % W, floor((goal - 1) / W)
-  local function Visit(from, key, closer)
-    local score = closer and level or level + 1
-    if cost[key] and cost[key] <= score or zone and zone[key] or own and own[key] then return end
-    local queue = closer and current or later
-    cost[key], parent[key], queue[#queue + 1] = score, from, key
-  end
-  while #current > 0 do
-    local key = table.remove(current)
-    if key == goal then break end
-    if cost[key] == level then
-      local x, y = (key - 1) % W, floor((key - 1) / W)
-      if x > 0 then Visit(key, key - 1, x > gx) end
-      if x < W - 1 then Visit(key, key + 1, x < gx) end
-      if y > 0 then Visit(key, key - W, y > gy) end
-      if y < HEIGHT - 1 then Visit(key, key + W, y < gy) end
+  local heap, cost, parent = {}, {[start] = 0}, {[start] = start}
+
+  local function Push(key, distance, estimate)
+    local entry = {key = key, distance = distance, estimate = estimate}
+    local index = #heap + 1
+    while index > 1 do
+      local parentIndex = floor(index / 2)
+      if heap[parentIndex].estimate <= estimate then break end
+      heap[index], index = heap[parentIndex], parentIndex
     end
-    if #current == 0 then current, later, level = later, current, level + 1 end
+    heap[index] = entry
+  end
+  local function Pop()
+    local first, last = heap[1], heap[#heap]
+    heap[#heap] = nil
+    if #heap > 0 then
+      local index = 1
+      while true do
+        local child = index * 2
+        if child > #heap then break end
+        if child < #heap and heap[child + 1].estimate < heap[child].estimate then child = child + 1 end
+        if heap[child].estimate >= last.estimate then break end
+        heap[index], index = heap[child], child
+      end
+      heap[index] = last
+    end
+    return first
+  end
+  local function Visit(from, key, x, y, distance)
+    if zone and zone[key] or own and own[key] then return end
+    local nextDistance = distance + 1
+    if cost[key] and cost[key] <= nextDistance then return end
+    cost[key], parent[key] = nextDistance, from
+    local heuristic = math.abs(x - gx) + math.abs(y - gy)
+    Push(key, nextDistance, nextDistance + heuristic)
+  end
+
+  Push(start, 0, math.abs((start - 1) % W - gx) + math.abs(floor((start - 1) / W) - gy))
+  while #heap > 0 do
+    local entry = Pop()
+    local key = entry.key
+    if entry.distance == cost[key] then
+      if key == goal then break end
+      local x, y = (key - 1) % W, floor((key - 1) / W)
+      if x > 0 then Visit(key, key - 1, x - 1, y, entry.distance) end
+      if x < W - 1 then Visit(key, key + 1, x + 1, y, entry.distance) end
+      if y > 0 then Visit(key, key - W, x, y - 1, entry.distance) end
+      if y < HEIGHT - 1 then Visit(key, key + W, x, y + 1, entry.distance) end
+    end
   end
   if not parent[goal] then return false end
-  local path, key = {}, goal
+
+  local cells, key = {}, goal
   while true do
-    path[#path + 1] = {map = map, x = ((key - 1) % W + 0.5) / W, y = (floor((key - 1) / W) + 0.5) / HEIGHT}
+    cells[#cells + 1] = key
     if key == start then break end
     key = parent[key]
   end
-  path[0] = b
-  local last = a
-  for i = #path - 1, 0, -1 do
-    if not Clear(zone, own, last, path[i]) then
-      last = path[i + 1]
-      out[#out + 1] = last
-    end
+  for i = 1, floor(#cells / 2) do
+    cells[i], cells[#cells - i + 1] = cells[#cells - i + 1], cells[i]
   end
-  return true
+  local function Point(cell)
+    return {map = map, x = ((cell - 1) % W + 0.5) / W, y = (floor((cell - 1) / W) + 0.5) / HEIGHT}
+  end
+  local anchor, firstCell, candidate = a, 1, {map = map}
+  while firstCell <= #cells do
+    if Clear(zone, own, anchor, b) then return true end
+    local farthest, chosen = min(#cells, firstCell + 256)
+    local function Visible(i)
+      candidate.x = ((cells[i] - 1) % W + 0.5) / W
+      candidate.y = (floor((cells[i] - 1) / W) + 0.5) / HEIGHT
+      return Clear(zone, own, anchor, candidate)
+    end
+    for i = farthest, firstCell, -4 do
+      if Visible(i) then chosen = i; break end
+    end
+    if chosen then
+      for i = min(farthest, chosen + 3), chosen + 1, -1 do
+        if Visible(i) then chosen = i; break end
+      end
+    else
+      for i = farthest, firstCell, -1 do
+        if Visible(i) then chosen = i; break end
+      end
+    end
+    if not chosen then return false end
+    anchor = Point(cells[chosen])
+    out[#out + 1] = anchor
+    firstCell = chosen + 1
+  end
+  return Clear(zone, own, anchor, b)
+end
+
+function R.PathClosed(route, points)
+  if route and route.closed ~= nil then return not route.recorded and route.closed end
+  return route and not route.recorded and #(points or route.points or {}) > 2 or false
 end
 
 local function Avoid(route, points, zone, own)
@@ -112,7 +170,7 @@ local function Avoid(route, points, zone, own)
     end
   end
   if #out < 2 then return nil, failure end
-  if not route.recorded and #out > 2 and not Detour(zone, own, previous, out[1], out, route.map) then return nil, failure end
+  if R.PathClosed(route, points) and not Detour(zone, own, previous, out[1], out, route.map) then return nil, failure end
   if #out == #points then
     local same = true
     for i, p in ipairs(out) do if points[i] ~= p then same = false; break end end
@@ -121,6 +179,9 @@ local function Avoid(route, points, zone, own)
   return out
 end
 
+function R.ClearSegment(route, a, b)
+  return Clear(R.ZoneBlocks(route.map), route.blocked, a, b)
+end
 function R.ClearPath(route, points)
   return Avoid(route, points, R.ZoneBlocks(route.map), route.blocked)
 end
@@ -159,7 +220,7 @@ function R.BlockReview(route, original)
   local draft
   if points then
     draft = {points = points, map = route.map, name = route.name, recorded = route.recorded,
-      closed = not route.recorded and #points > 2, spawns = route.spawns, trailSites = route.trailSites,
+      closed = R.PathClosed(route, original or route.points), spawns = route.spawns, trailSites = route.trailSites,
       mode = route.mode, radius = route.radius, profession = route.profession,
       color = route.color, opacity = route.opacity, thickness = route.thickness}
   end
@@ -185,7 +246,7 @@ function R.SaveBlocks(map, route, localOnly, cells)
   if localOnly then
     local points, err = Avoid(route, route.points, R.ZoneBlocks(map), mask)
     if not points then return nil, err end
-    route.points, route.closed = points, not route.recorded and #points > 2
+    route.points, route.closed = points, R.PathClosed(route, route.points)
     route.blocked, route.needsDetour = mask, nil
     if route.id then R.Touch(route) end
     H.Storage.Optimize()
@@ -224,7 +285,7 @@ function R.SaveBlocks(map, route, localOnly, cells)
   -- Unsaved previews can change immediately. Save checks the path again.
   if route and not route.id then
     local points = R.ClearPath(route, route.points)
-    if points then route.points, route.closed = points, not route.recorded and #points > 2 end
+    if points then route.points, route.closed = points, R.PathClosed(route, route.points) end
   end
   R.Changed()
   return true, nil, reviews

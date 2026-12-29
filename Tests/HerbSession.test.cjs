@@ -25,7 +25,7 @@ const insightCases = ['Encounters', 'Background', 'Intelligence', 'Availability'
   'Codec', 'Rollup', 'StorageStats', 'Storage', 'Families', 'Revisions', 'Filters', 'Performance', 'Sharing', 'Maps', 'Transfer'].map(name =>
   `${fixture(name, 'local H,I,R,m,addon,options=...\n')}(H,H.Insights,H.Routes,m,addon,options,function(step) profileStep = step end)`
 ).join('\n');
-const status = lauxlib.luaL_dostring(state, to_luastring(`
+const luaSource = `
   unpack = table.unpack
   local deflate=assert(load(${JSON.stringify(deflate)}, '@LibDeflate.lua'))()
   function LibStub(name) assert(name=='LibDeflate'); return deflate end
@@ -1479,7 +1479,8 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
     manager.create.scripts.OnClick(); builder.sessions.rows[1].scripts.OnClick(); builder.mode.scripts.OnClick()
     builder.save.scripts.OnClick()
     assert(R.items[4].recorded and not R.items[4].closed)
-    assert(xpcall(${fixture('RouteCopies')}, debug.traceback, R, m, builder))
+    local routeCopiesOK, routeCopiesError = xpcall(${fixture('RouteCopies')}, debug.traceback, R, m, builder)
+    assert(routeCopiesOK, routeCopiesError)
     R.Duplicate(combined); R.Duplicate(combined)
     manager.next.scripts.OnClick()
     assert(manager.page==2 and manager.rows[1].route==R.items[1])
@@ -1602,6 +1603,12 @@ const status = lauxlib.luaL_dostring(state, to_luastring(`
     end, debug.traceback))
     assert(xpcall(${fixture('Database')}, debug.traceback, ns))
   end
-`));
-if (status !== lua.LUA_OK) throw new Error(to_jsstring(lua.lua_tostring(state, -1)));
+`;
+const status = lauxlib.luaL_dostring(state, to_luastring(luaSource));
+if (status !== lua.LUA_OK) {
+  const error = to_jsstring(lua.lua_tostring(state, -1));
+  const line = Number(error.match(/:(\d+):/)?.[1]);
+  if (line) console.error(luaSource.split('\n').slice(line - 4, line + 3).join('\n'));
+  throw new Error(error);
+}
 console.log('Herb session: tracking, playback, routes, coverage, encounters, insights and adaptive routes passed in Fengari.');

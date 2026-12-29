@@ -142,8 +142,59 @@ function H.TrimMapSites(pool, count)
   pool.used = count
 end
 
+local function FileTileSize(size)
+  local file = 16
+  while file < size do file = file * 2 end
+  return file
+end
+
+local function ExplorationArt(frame, mapID, layer)
+  local api = C_MapExplorationInfo
+  if not api or not api.GetExploredMapTextures then return end
+  local overlays = api.GetExploredMapTextures(mapID)
+  if not overlays then return end
+  local tileW, tileH = layer.tileWidth, layer.tileHeight
+  local canvasW, canvasH = layer.layerWidth, layer.layerHeight
+  local screenW, screenH = frame:GetWidth(), frame:GetHeight()
+  local used = 0
+  for _, info in ipairs(overlays) do
+    if not info.isShownByMouseOver and info.fileDataIDs then
+      local cols = math.ceil(info.textureWidth / tileW)
+      local rows = math.ceil(info.textureHeight / tileH)
+      for row = 1, rows do
+        local pixelH = math.min(tileH, info.textureHeight - (row - 1) * tileH)
+        local fileH = row < rows and tileH or FileTileSize(pixelH)
+        for col = 1, cols do
+          local pixelW = math.min(tileW, info.textureWidth - (col - 1) * tileW)
+          local fileW = col < cols and tileW or FileTileSize(pixelW)
+          local file = info.fileDataIDs[(row - 1) * cols + col]
+          if file and file ~= 0 then
+            used = used + 1
+            local tile = frame.exploredTiles[used]
+            if not tile then
+              tile = frame:CreateTexture(nil, "BACKGROUND", nil, info.isDrawOnTopLayer and 3 or 2)
+              frame.exploredTiles[used] = tile
+            end
+            tile:SetTexture(file)
+            tile:SetTexCoord(0, pixelW / fileW, 0, pixelH / fileH)
+            tile:SetPoint("TOPLEFT", frame, "TOPLEFT",
+              screenW * (info.offsetX + (col - 1) * tileW) / canvasW,
+              -screenH * (info.offsetY + (row - 1) * tileH) / canvasH)
+            tile:SetSize(screenW * pixelW / canvasW, screenH * pixelH / canvasH)
+            tile:Show()
+          end
+        end
+      end
+    end
+  end
+  for i = used + 1, frame.exploredCount or 0 do frame.exploredTiles[i]:Hide() end
+  frame.exploredCount = used
+end
+
 local function MapArt(frame, mapID)
   for _, tile in ipairs(frame.tiles) do tile:Hide() end
+  for i = 1, frame.exploredCount or 0 do frame.exploredTiles[i]:Hide() end
+  frame.exploredCount = 0
   if not C_Map.GetMapArtLayers or not C_Map.GetMapArtLayerTextures then return end
   local layers = C_Map.GetMapArtLayers(mapID)
   local layer = layers and layers[1]
@@ -165,7 +216,7 @@ local function MapArt(frame, mapID)
     local tile = frame.tiles[i]
     if not tile then
       tile = frame:CreateTexture(nil, "BACKGROUND", nil, 1)
-      tile:SetAlpha(0.72)
+      tile:SetAlpha(1)
       frame.tiles[i] = tile
     end
     tile:SetTexture(files[i])
@@ -174,6 +225,7 @@ local function MapArt(frame, mapID)
     tile:SetSize(width * dx / w, height * dy / h)
     tile:Show()
   end
+  ExplorationArt(frame, mapID, layer)
   return true
 end
 
@@ -401,7 +453,7 @@ function H.CreateRouteMap(parent)
   local frame = CreateFrame("Frame", nil, view)
   frame.view = view
   Navigation(frame, parent)
-  frame.tiles, frame.lines, frame.partial, frame.pins = {}, {}, {}, {}
+  frame.tiles, frame.exploredTiles, frame.lines, frame.partial, frame.pins = {}, {}, {}, {}, {}
   frame.lineCount, frame.pinCount = 0, 0
   local bg = frame:CreateTexture(nil, "BACKGROUND")
   bg:SetAllPoints()
@@ -412,6 +464,10 @@ function H.CreateRouteMap(parent)
   frame.zone = H.Label(labels, "GameFontNormal", "TOPLEFT", 8, -8)
   frame.coords = H.Label(labels, "GameFontHighlightSmall", "TOPLEFT", 8, -24)
   frame.missingArt = H.Label(labels, "GameFontNormalSmall", "BOTTOMLEFT", 8, 8, "Map art unavailable. Showing recorded coordinates only.")
+  frame:RegisterEvent("MAP_EXPLORATION_UPDATED")
+  frame:SetScript("OnEvent", function(self)
+    if self.mapID and self.artLevel then self.missingArt:SetShown(not MapArt(self, self.mapID)) end
+  end)
   frame.empty = H.Label(labels, "GameFontHighlight", "CENTER", 0, 0, "No positions recorded for this session.")
   frame.start = H.Label(frame, "GameFontNormalSmall", "CENTER", 0, 0, "|cff57ff93Start|r")
   frame.finish = H.Label(frame, "GameFontNormalSmall", "CENTER", 0, 0, "|cffffaa65Finish|r")

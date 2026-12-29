@@ -87,7 +87,7 @@ function R.ResumeBase(route)
           return
         end
         route.newSites = nil
-        route.points, route.spawns, route.closed = points, sites, #points > 2
+        route.points, route.spawns, route.closed = points, sites, R.PathClosed(route, route.points)
         R.Touch(route)
         H.Storage.Optimize()
         R.Changed()

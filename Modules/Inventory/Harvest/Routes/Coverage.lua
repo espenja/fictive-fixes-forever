@@ -3,6 +3,7 @@ local _, addonTable = ...
 local H = addonTable.Harvest
 local R = H.Routes
 local floor, min, max, sqrt = math.floor, math.min, math.max, math.sqrt
+local GRID_W, GRID_H = R.gridWidth, R.gridHeight
 
 -- Vector from the nearest point on AB to the spawn, in yards.
 local function Offset(x, y, ax, ay, bx, by)
@@ -22,9 +23,9 @@ local function Distance(a, b, w, h)
 end
 
 -- Two points describe a single run. Longer routes return to the first stop.
-local function LegCount(n)
-  if n == 2 then return 1 end
-  return n
+local function LegCount(n, closed)
+  if closed == nil then return n == 2 and 1 or n end
+  return closed and n or max(0, n - 1)
 end
 
 -- Allow for rounding when converting a point on the boundary back to map units.
@@ -32,7 +33,7 @@ local function Tolerance(w, h, radius)
   return radius + max(w, h) * 1e-12
 end
 
-function R.MeasureCoverage(spawns, points, w, h, radius, flags)
+function R.MeasureCoverage(spawns, points, w, h, radius, flags, closed)
   local count, length = 0, 0
   radius = Tolerance(w, h, radius)
   local limit = radius * radius
@@ -50,7 +51,7 @@ function R.MeasureCoverage(spawns, points, w, h, radius, flags)
     for i = #flags, #spawns + 1, -1 do flags[i] = nil end
   end
   local rx, ry = radius / w, radius / h
-  for i = 1, LegCount(#points) do
+  for i = 1, LegCount(#points, closed) do
     local a, b = points[i], points[i + 1] or points[1]
     length = length + Distance(a, b, w, h)
     if count < #spawns then
@@ -209,27 +210,183 @@ local function Simplify(spawns, points, w, h, limit)
   for i = #points, kept + 1, -1 do points[i] = nil end
 end
 
-function R.OptimizeCoverage(spawns, w, h, radius)
-  local n = #spawns
-  if n < 2 or radius <= 0 then return Copy(spawns) end
+-- Move a stop out of a marked cell while keeping it inside the detection range.
+function R.SafeCoveragePoint(site, w, h, radius, route)
+  local point = {map = site.map, x = site.x, y = site.y}
+  local zone = route and R.ZoneBlocks(route.map)
+  local own = route and route.blocked
+  local function Blocked(x, y)
+    local col = min(GRID_W - 1, max(0, floor(x * GRID_W)))
+    local row = min(GRID_H - 1, max(0, floor(y * GRID_H)))
+    local key = row * GRID_W + col + 1
+    return zone and zone[key] or own and own[key]
+  end
+  if not Blocked(site.x, site.y) then return point end
+  local left = max(0, floor((site.x - radius / w) * GRID_W))
+  local right = min(GRID_W - 1, floor((site.x + radius / w) * GRID_W))
+  local top = max(0, floor((site.y - radius / h) * GRID_H))
+  local bottom = min(GRID_H - 1, floor((site.y + radius / h) * GRID_H))
+  local limit, best = Tolerance(w, h, radius) ^ 2, math.huge
+  local epsilon = 0.000002
+  for row = top, bottom do
+    for col = left, right do
+      local key = row * GRID_W + col + 1
+      if not (zone and zone[key] or own and own[key]) then
+        local x = max(col / GRID_W + epsilon, min((col + 1) / GRID_W - epsilon, site.x))
+        local y = max(row / GRID_H + epsilon, min((row + 1) / GRID_H - epsilon, site.y))
+        local dx, dy = (x - site.x) * w, (y - site.y) * h
+        local distance = dx * dx + dy * dy
+        if distance <= limit and distance < best then point.x, point.y, best = x, y, distance end
+      end
+    end
+  end
+  if best == math.huge then return nil end
+  return point
+end
+
+local function Masked(zone, own, key)
+  return zone and zone[key] or own and own[key]
+end
+
+local function AddCell(labels, queue, zone, own, component, key)
+  if not labels[key] and not Masked(zone, own, key) then
+    labels[key] = component
+    queue[#queue + 1] = key
+  end
+end
+
+local function Components(route)
+  local zone, own = R.ZoneBlocks(route.map), route.blocked
+  local labels, sizes, queue = {}, {}, {}
+  local component, total = 0, GRID_W * GRID_H
+  for seed = 1, total do
+    if not labels[seed] and not Masked(zone, own, seed) then
+      component = component + 1
+      labels[seed], queue[1] = component, seed
+      local first = 1
+      while first <= #queue do
+        local key = queue[first]
+        first = first + 1
+        local x, y = (key - 1) % GRID_W, floor((key - 1) / GRID_W)
+        if x > 0 then AddCell(labels, queue, zone, own, component, key - 1) end
+        if x < GRID_W - 1 then AddCell(labels, queue, zone, own, component, key + 1) end
+        if y > 0 then AddCell(labels, queue, zone, own, component, key - GRID_W) end
+        if y < GRID_H - 1 then AddCell(labels, queue, zone, own, component, key + GRID_W) end
+      end
+      sizes[component] = #queue
+      for i = #queue, 1, -1 do queue[i] = nil end
+    end
+  end
+  return labels, sizes
+end
+
+local function ComponentChoices(site, w, h, radius, labels)
+  local left = max(0, floor((site.x - radius / w) * GRID_W))
+  local right = min(GRID_W - 1, floor((site.x + radius / w) * GRID_W))
+  local top = max(0, floor((site.y - radius / h) * GRID_H))
+  local bottom = min(GRID_H - 1, floor((site.y + radius / h) * GRID_H))
+  local limit, best, result = Tolerance(w, h, radius) ^ 2, {}, {}
+  local epsilon = 0.000002
+  for row = top, bottom do
+    for col = left, right do
+      local key = row * GRID_W + col + 1
+      local component = labels[key]
+      if component then
+        local x = max(col / GRID_W + epsilon, min((col + 1) / GRID_W - epsilon, site.x))
+        local y = max(row / GRID_H + epsilon, min((row + 1) / GRID_H - epsilon, site.y))
+        local dx, dy = (x - site.x) * w, (y - site.y) * h
+        local distance = dx * dx + dy * dy
+        if distance <= limit and distance < (best[component] or math.huge) then
+          best[component] = distance
+          result[component] = {map = site.map, x = x, y = y}
+        end
+      end
+    end
+  end
+  return result
+end
+
+-- Pick the walkable component that can cover the most sites. Other components
+-- are optional only when the user explicitly enables ignore-unreachable.
+function R.SelectCoverageSpawns(spawns, w, h, radius, route, ignore)
+  local zone, own = route and R.ZoneBlocks(route.map), route and route.blocked
+  if not (zone and next(zone) or own and next(own)) then
+    local anchors = {}
+    for i, site in ipairs(spawns) do anchors[i] = {map = site.map, x = site.x, y = site.y} end
+    return {active = spawns, anchors = anchors}
+  end
+  if not w then return nil, "Map scale unavailable; cannot plan around blocked areas." end
+  if not ignore then
+    local anchors = {}
+    for i, site in ipairs(spawns) do
+      local point = R.SafeCoveragePoint(site, w, h, radius, route)
+      if not point then return nil, "No clear route can reach every location within this detection range." end
+      anchors[i] = point
+    end
+    return {active = spawns, anchors = anchors}
+  end
+
+  local labels, sizes = Components(route)
+  local counts, choices, bestComponent, bestCount, bestSize = {}, {}, nil, 0, 0
+  for i, site in ipairs(spawns) do
+    choices[i] = ComponentChoices(site, w, h, radius, labels)
+    for component in pairs(choices[i]) do counts[component] = (counts[component] or 0) + 1 end
+  end
+  for component, count in pairs(counts) do
+    if count > bestCount or count == bestCount and sizes[component] > bestSize then
+      bestComponent, bestCount, bestSize = component, count, sizes[component]
+    end
+  end
+  if not bestComponent then return nil, "No known location is reachable outside the blocked areas." end
+  local active, anchors, indexes, ignored = {}, {}, {}, {}
+  for i, site in ipairs(spawns) do
+    local point = choices[i][bestComponent]
+    if point then
+      active[#active + 1], anchors[#anchors + 1], indexes[#indexes + 1] = site, point, i
+    else
+      ignored[#ignored + 1] = i
+    end
+  end
+  return {active = active, anchors = anchors, indexes = indexes, ignored = ignored,
+    component = bestComponent, labels = labels}
+end
+
+function R.CoverageLocations(route, override)
+  local spawns = route.spawns
+  if not spawns then return nil end
+  local ignored = override == nil and route.ignoredSpawns or override
+  if not ignored or #ignored == 0 then return spawns end
+  local skip, active, indexes = {}, {}, {}
+  for _, i in ipairs(ignored) do skip[i] = true end
+  for i, site in ipairs(spawns) do
+    if not skip[i] then active[#active + 1], indexes[#indexes + 1] = site, i end
+  end
+  return active, indexes, ignored
+end
+
+function R.OptimizeCoverage(spawns, w, h, radius, route, ignore)
+  local selection, problem = R.SelectCoverageSpawns(spawns, w, h, radius, route, ignore)
+  if not selection then return nil, problem end
+  local active, anchors, n = selection.active, selection.anchors, #selection.active
+  if n < 2 or radius <= 0 then return Copy(anchors), nil, selection end
   local exact = 0
   for i = 1, LegCount(n) do
-    exact = exact + Distance(spawns[i], spawns[i + 1] or spawns[1], w, h)
+    exact = exact + Distance(anchors[i], anchors[i + 1] or anchors[1], w, h)
   end
-  local a, b = spawns[1], spawns[n]
-  local points = Straight(spawns, w, h, radius, (b.x - a.x) * w, (b.y - a.y) * h)
+  local a, b = anchors[1], anchors[n]
+  local points = Straight(anchors, w, h, radius, (b.x - a.x) * w, (b.y - a.y) * h)
   if n > 2 then
-    local ux, uy = Heading(spawns, w, h)
-    points = Straight(spawns, w, h, radius, ux, uy, points)
-    points = Straight(spawns, w, h, radius, 1, 0, points)
-    points = Straight(spawns, w, h, radius, 0, 1, points)
+    local ux, uy = Heading(anchors, w, h)
+    points = Straight(anchors, w, h, radius, ux, uy, points)
+    points = Straight(anchors, w, h, radius, 1, 0, points)
+    points = Straight(anchors, w, h, radius, 0, 1, points)
   end
   if not points then
-    points = Copy(spawns)
-    Pull(spawns, points, w, h, radius)
-    Simplify(spawns, points, w, h, Tolerance(w, h, radius) ^ 2)
+    points = Copy(anchors)
+    Pull(anchors, points, w, h, radius)
+    Simplify(anchors, points, w, h, Tolerance(w, h, radius) ^ 2)
   end
-  local count, length = R.MeasureCoverage(spawns, points, w, h, radius)
-  if count < n or length <= 0 or length > exact then return Copy(spawns) end
-  return points
+  local count, length = R.MeasureCoverage(active, points, w, h, radius, nil, #points > 2)
+  if count < n or length <= 0 or length > exact then return Copy(anchors), nil, selection end
+  return points, nil, selection
 end

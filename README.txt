@@ -497,8 +497,9 @@ Saved routes
   Cancel leaves the route unchanged. The copy starts with Manual visibility
   off. Turn it on when you're ready to follow it.
 
-  Rebuilding a standard route replaces its generated waypoints. Routes with
-  manually edited points keep those bends during Recalculate and Review update.
+  Rebuilding a standard route replaces its generated waypoints. Manually placed
+  anchors stay fixed while Recalculate and Review update remove unused bends
+  only when every known location remains covered.
   Harvest inserts a waypoint only when needed to cover a known location at the
   selected detection range. If a clear path cannot cover every location, the
   update is rejected and the existing route remains unchanged.
@@ -523,6 +524,9 @@ Saved routes
   the obstruction. If no detour is possible, edit the blocks or waypoints.
   Saving route-only blocks reroutes that path immediately. Recalculate after
   erasing to rebuild a loop from its original sites. Session recordings stay unchanged.
+
+  Route previews overlay discovered map tiles on the zone artwork; unexplored
+  areas remain fogged.
 
   Choose View > Edit points to change the path. Drag a waypoint to move
   it. Shift-click a line to insert a point, then drag it to make a bend.
@@ -872,10 +876,12 @@ Gathering detection and coverage
   For an existing loop, choose View, change the mode or radius, and click
   Recalculate. In Playback > Plan herb loop, click Optimize zone instead.
   Check the figures before clicking Save points. Undo or Cancel keeps the
-  previous path. Set default range sets the range for future routes only.
-  Saved herb locations stay separate from waypoints, so switching back to
-  Exact restores the locations even after manual edits. For older saved
-  routes, only the last saved waypoints are available as a starting point.
+  previous path. Reset points discards manual bends and builds a fresh route
+  from saved herb locations. Set default range affects future routes only.
+  Saved herb locations stay separate from waypoints. Zone-wide and route-only
+  blocked areas constrain new stops and detours. Coverage is checked after
+  detours; if blocks prevent full coverage, recalculation keeps the old route.
+  Older saved routes use their last waypoints as a starting point.
   Update from history adds locations and rebuilds the path using its saved
   mode and radius. Duplicate first if you want to keep manual detours.
   Recorded paths aren't recalculated.
