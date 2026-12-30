@@ -2,7 +2,7 @@
 local _, addonTable = ...
 local H = addonTable.Harvest
 
-local function Disk(map, layer, order)
+function H.MapDisk(map, layer, order)
   local dot = map:CreateTexture(nil, layer, nil, order)
   local mask = map:CreateMaskTexture()
   mask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
@@ -53,7 +53,7 @@ local function Shade(map, band, points, width, height, rx, ry)
   for i = 1, count do
     local cap, point = caps[i], points[i]
     if not cap then
-      cap = Disk(map, "BORDER", 0)
+      cap = H.MapDisk(map, "BORDER", 0)
       cap:SetColorTexture(0.12, 1, 0.6, 0.2)
       caps[i] = cap
     end
@@ -85,7 +85,37 @@ local function Shade(map, band, points, width, height, rx, ry)
   Trim(caps, count)
 end
 
-function H.DrawCorridor(map, spawns, points, widthYards, heightYards, radiusYards, flags)
+local function Marker(map, markers, i, spawn, width, height)
+  local dot = markers[i]
+  if not dot then
+    -- Leave a visible rim around an 8-pixel editing handle.
+    dot = H.MapDisk(map, "ARTWORK", 1)
+    dot:SetSize(14, 14)
+    markers[i] = dot
+  end
+  local x, y = spawn.x * width, -spawn.y * height
+  if dot.x ~= x or dot.y ~= y then
+    dot.x, dot.y = x, y
+    dot:SetPoint("CENTER", map, "TOPLEFT", x, y)
+  end
+  if i > markers.used then dot:Show() end
+  return dot
+end
+
+local colors = {
+  blocked = {0.72, 0.74, 0.78}, unreachable = {1, 0.52, 0.08}, pending = {0.18, 0.62, 1},
+}
+
+function H.DiscoveryMarker(map, pool, i, site, state)
+  local dot = Marker(map, pool, i, site, map:GetWidth(), map:GetHeight())
+  if dot.state ~= state then
+    local color = colors[state]
+    dot:SetColorTexture(color[1], color[2], color[3], 1)
+    dot.state = state
+  end
+end
+
+function H.DrawCorridor(map, spawns, points, widthYards, heightYards, radiusYards, flags, icons)
   local band = map.corridor
   if not band then
     band = {caps = {used = 0}, legs = {used = 0}, markers = {used = 0}}
@@ -95,25 +125,14 @@ function H.DrawCorridor(map, spawns, points, widthYards, heightYards, radiusYard
   Shade(map, band, points, width, height, radiusYards * width / widthYards, radiusYards * height / heightYards)
   local markers = band.markers
   for i, spawn in ipairs(spawns) do
-    local dot = markers[i]
-    if not dot then
-      -- Leave a visible rim around an 8-pixel editing handle.
-      dot = Disk(map, "ARTWORK", 1)
-      dot:SetSize(14, 14)
-      markers[i] = dot
-    end
-    local x, y = spawn.x * width, -spawn.y * height
-    if dot.x ~= x or dot.y ~= y then
-      dot.x, dot.y = x, y
-      dot:SetPoint("CENTER", map, "TOPLEFT", x, y)
-    end
+    local dot = Marker(map, markers, i, spawn, width, height)
     local covered = not not flags[i]
+    dot:SetShown(not (covered and icons and icons[spawn]))
     if dot.covered ~= covered then
       dot.covered = covered
       if covered then dot:SetColorTexture(0.14, 1, 0.42, 1)
       else dot:SetColorTexture(1, 0.16, 0.14, 1) end
     end
-    if i > markers.used then dot:Show() end
   end
   Trim(markers, #spawns)
 end

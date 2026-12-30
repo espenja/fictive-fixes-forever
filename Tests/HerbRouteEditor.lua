@@ -15,6 +15,33 @@ assert(editor.ignoreUnreachable == false and editor.planning.ignore.text == 'Ign
 assert(editor.map.exploredCount == 2 and editor.map.exploredTiles[1].texture == 91
   and editor.map.exploredTiles[2].texture == 92 and editor.map.tiles[1].alpha == 1,
   'Show explored map tiles above the fogged base map at full opacity')
+do
+  local playerMap,position,heading=C_Map.GetBestMapForUnit,C_Map.GetPlayerMapPosition,GetPlayerFacing
+  local canvas=editor.map
+  local function tick() canvas.scripts.OnUpdate(canvas,0.11) end
+  C_Map.GetBestMapForUnit=function() return firstRoute.map end
+  C_Map.GetPlayerMapPosition=function() return {x=0.62,y=0.4} end
+  GetPlayerFacing=function() return 1.25 end
+  tick()
+  assert(canvas.player.shown and canvas.liveCoords.text=='You: 62.0, 40.0' and canvas.player.arrow.rotation==1.25)
+  canvas.findMe.scripts.OnClick()
+  assert(canvas.width==2*canvas.view.width and canvas.player.x-canvas.panX==canvas.view.width/2)
+  assert(-canvas.player.y-canvas.panY==canvas.view.height/2)
+  local oldPan=canvas.panX
+  C_Map.GetPlayerMapPosition=function() return {x=0.72,y=0.6} end
+  GetPlayerFacing=function() return nil end
+  tick()
+  assert(canvas.player.x==canvas.width*0.72 and canvas.panX==oldPan and not canvas.player.arrow.shown)
+  canvas.findMe.scripts.OnClick()
+  assert(canvas.width==2*canvas.view.width and canvas.player.x-canvas.panX==canvas.view.width/2)
+  C_Map.GetBestMapForUnit=function() return firstRoute.map+1 end
+  tick(); assert(not canvas.player.shown and not canvas.liveCoords.shown and not canvas.findMe.shown)
+  C_Map.GetBestMapForUnit=function() return firstRoute.map end
+  C_Map.GetPlayerMapPosition=function() return nil end
+  tick(); assert(not canvas.player.shown)
+  C_Map.GetBestMapForUnit,C_Map.GetPlayerMapPosition,GetPlayerFacing=playerMap,position,heading
+  canvas.fit.scripts.OnClick()
+end
 editor.edit.scripts.OnClick()
 local mapView=editor.map.view
 local function position(px,py)

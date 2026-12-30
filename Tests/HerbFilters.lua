@@ -51,6 +51,15 @@ do
   drainWork(view,'sites')
   assert(view:IsShown() and not R.manager:IsShown() and view.zone.id==17 and view.markers.used==4)
   local row=view.herbs.rows[1]
+  local originalInfo=C_Item.GetItemInfoInstant
+  C_Item.GetItemInfoInstant=function(id) return id,nil,nil,nil,id+1000,7,9 end
+  view.iconButton.scripts.OnClick()
+  assert(view.markers[1].icon.texture==dream+1000 and view.markers[3].icon.texture==ice+1000)
+  view.iconButton.scripts.OnClick()
+  assert(not view.markers[1].icon.shown and view.markers[1].shown)
+  assert(not view.markers[1].icon.rim.shown and not view.markers[1].icon.outline.shown,
+    'Switching back to letters must not leave empty rings')
+  C_Item.GetItemInfoInstant=originalInfo
   assert(row.detail.text:find('9 gathered') and row.detail.text:find('3 visits'))
   row.scripts.OnClick()
   assert(view.markers.used==2 and view.summary.text:find('Dreamfoil'))
@@ -365,8 +374,64 @@ do
   local plan=assert(R.Generate(17,nil,1,'Exact',0))
   local lookup=R.SpawnLookup(17,plan.spawns)
   assert(#plan.spawns==4 and lookup(site(0.9)) and lookup(site(0.1),'mining') and not lookup(site(0.55)))
+  local draftView=R.Preview(plan)
+  draftView.iconButton.scripts.OnClick(); drainWork(draftView,'pendingSites')
+  assert(draftView.map.corridor.markers[lookup(site(0.9))].shown,'No inferred icons for recovered sites')
+  draftView.iconButton.scripts.OnClick(); R.ClosePreview()
   assert(#R.Generate(17,nil,1,'Exact',0,nil,nil,'mining').spawns==2)
   assert(not R.Generate(17,{[dream]=true},1,'Exact',0) and not R.Generate(17,nil,2,'Exact',0),
     'Location-only records must not supply item identity or extra visits')
+end
+-- The preview compares only eligible discoveries against the saved locations.
+do
+  local function site(x) return {map=17,x=x,y=0.5,profession='herbs'} end
+  local log={start=100,pickups={}}
+  local saved=assert(R.Plan({map=17,id=1,revision=1,name='Preview',profession='herbs',minVisits=2,
+    color={1,1,1},opacity=1,thickness=2,visibility='manual',
+    herbs={[dream]=true},exclusions={site(0.7)}},{site(0.1),site(0.3)},'Exact',0))
+  R.items={saved}; R.db={serial=1,items=R.items}; m.sessions={log}
+  for _,x in ipairs({0.1,0.1001,0.3,0.3,0.4,0.4,0.5,0.7,0.7,0.8,0.8,0.9,0.9}) do
+    local p=pickup(x==0.8 and ice or dream,x,1)
+    if x==0.9 then p.profession='mining' end
+    log.pickups[#log.pickups+1]=p
+  end
+  local view=R.Preview(saved)
+  local ui=view.planning
+  drainWork(view,'pendingSites')
+  assert(#view.pending==1 and view.pending[1].x==0.4 and view.extraMarkers[1].blue==1)
+  local info=C_Item.GetItemInfoInstant
+  C_Item.GetItemInfoInstant=function(id) return id,nil,nil,nil,id+100,7,9 end
+  view.iconButton.scripts.OnClick(); drainWork(view,'pendingSites')
+  local icons,dots=view.sites,view.map.corridor.markers
+  assert(icons[1].icon.texture==dream+100 and icons[1].icon.shown and not dots[1].shown)
+  assert(view.extraMarkers[1].shown and view.extraMarkers[1].blue==1 and not icons[3].icon,
+    'Pending marks stay blue, not item icons')
+  local original=view.points
+  view.points={site(0.1),site(0.2)}; R.DrawCoverage(view)
+  assert(not icons[2].icon.shown and dots[2].shown and not dots[2].covered and icons[2].text=='H!')
+  assert(icons[1].icon.rim.shown and not icons[2].icon.rim.shown and not icons[2].icon.outline.shown,
+    'Only covered sites should retain their icon border')
+  view.points=original; view.iconButton.scripts.OnClick()
+  assert(not icons[1].icon.shown and icons[1].shown and dots[1].shown)
+  C_Item.GetItemInfoInstant=info
+  assert(ui.count.text:find('2 known') and ui.discoveries.text:find('1 new') and #saved.spawns==2)
+  ui.newToggle.scripts.OnClick()
+  assert(not view.extraMarkers[1].shown and view.sites.used==2 and ui.discoveries.text:find('1 new'))
+  ui.newToggle.scripts.OnClick()
+  local p=pickup(dream,0.5,1)
+  log.pickups[#log.pickups+1]=p
+  R.Discover(log,p); drainWork(view,'pendingSites')
+  assert(#view.pending==2 and view.sites.used==4 and #saved.spawns==2)
+  ui.rebuild.scripts.OnClick(); ui.review.scripts.OnClick()
+  assert(view.shown and ui.note.text:find('Save or cancel') and #view.points==2)
+  view.cancel.scripts.OnClick(); ui.review.scripts.OnClick()
+  assert(R.review.shown and not view.shown and #R.review.proposals[1].draft.spawns==4)
+  R.review.preview.scripts.OnClick()
+  assert(view.readOnly and view.sites.used==4 and not ui.review.shown)
+  view:Hide(); R.review.close.scripts.OnClick(); drainWork(view,'pendingSites')
+  assert(view.shown and view.route==saved and #saved.spawns==2 and #view.pending==2)
+  ui.review.scripts.OnClick(); R.review.apply.scripts.OnClick(); drainWork(view,'pendingSites')
+  assert(view.shown and view.route==saved and #saved.spawns==4 and #view.pending==0)
+  view:Hide()
 end
 m.sessions, R.db, R.items = sessions, db, items

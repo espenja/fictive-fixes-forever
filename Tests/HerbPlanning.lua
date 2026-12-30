@@ -141,7 +141,7 @@ do
     for col=R.gridWidth/2,R.gridWidth-1 do wide[row*R.gridWidth+col+1]=true end
   end
   R.db.zoneBlocks[17]=nil
-  local section={map=17,blocked=wide,ignoreUnreachable=true}
+  local section={map=17,blocked=wide,ignoreUnreachable=true,color=draft.color,opacity=1,thickness=2}
   local resource={point(375,500),point(2300,650),point(1125,1500),point(750,1000)}
   assert(R.Plan(section,resource,'Exact',0))
   assert(#section.points==3 and #R.CoverageLocations(section)==3 and #section.spawns==4,
@@ -153,6 +153,20 @@ do
   for _,turn in ipairs(section.points) do
     assert(math.abs(turn.x-0.25)*3000>120,'The middle node should be found along the leg, not at a turn')
   end
+  section.name,section.blocked='Across the wall',wall
+  resource[5]=point(1500,1000)
+  assert(R.Plan(section,resource,'Custom',120))
+  local preview=R.Preview(section)
+  local panel=preview.planning
+  local extra=preview.extraMarkers
+  assert(extra.used==2 and extra[1].red==1 and extra[1].green==0.52 and extra[2].red==0.72)
+  assert(panel.note.text:find('1 blocked') and panel.note.text:find('1 unreachable') and preview.sites.used==5)
+  local counts=panel.count.text
+  panel.ignoredToggle.scripts.OnClick()
+  assert(extra.used==0 and preview.sites.used==3 and panel.count.text==counts)
+  panel.ignoredToggle.scripts.OnClick()
+  assert(extra.used==2 and panel.count.text==counts)
+  R.ClosePreview()
   R.db.zoneBlocks[17]=wall
   assert(not R.Plan({map=17},{point(1490,1000),point(1510,1000)},'Exact',0),
     'Reject a path split by a continuous wall')

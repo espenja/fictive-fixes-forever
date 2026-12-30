@@ -247,16 +247,81 @@ local function Edit(frame, editing)
   frame.save:SetShown(editing)
   frame.cancel:SetShown(editing)
   frame.hint:SetText(editing and "Drag a point to move it. Shift-click a line to add a point. Right-click a point to remove it."
-    or (frame.route.spawns and (frame.route.id and "Right-click a node to exclude it. " or "") .. "Yellow squares: path points. Green: covered. Red (!): missed."
+    or (frame.route.spawns and (frame.route.id and "Right-click a saved node to exclude it. " or "") .. "Yellow squares: path points."
       or "Scroll to zoom. Drag the map to pan."))
   Draw(frame)
+  R.RefreshPendingSites()
+end
+
+-- Route sites keep coordinates, not item IDs. Match saved sites to actual
+-- discoveries with the same profession and merge radius as route updates.
+local function ReadIcons(route, check)
+  local catalog, err = R.ResourceCatalog(check)
+  if not catalog then return nil, err end
+  local events = catalog[route.map]
+  if not events then return {} end
+  local profession = R.Profession(route)
+  local rows = route.rule and R.HerbStats(route.map, route, profession, nil, check, false, events)
+  local herbs, problem = R.ResolveRule(route.map, route.herbs, route.rule, route, rows, profession)
+  if problem then return nil, problem end
+  local lookup = R.SpawnLookup(route.map, route.spawns)
+  local icons, cache = {}, {}
+  for i = 1, #events, 8 do
+    local id, point, kind = events[i], events[i+1], events[i+5]
+    if (profession == "both" or profession == kind) and (not herbs or herbs[id]) then
+      local index = lookup(point, kind)
+      local site = index and route.spawns[index]
+      if site and not icons[site] then icons[site] = H.SiteIcon(cache, id, kind) end
+    end
+    check()
+  end
+  return icons
+end
+
+function R.RefreshPendingSites(map)
+  local frame = preview
+  local route = frame and frame.route
+  if not route or not frame:IsShown() or not route.spawns or map and route.map ~= map then return end
+  local p, work = frame.planning, addonTable.Work
+  local compare = not frame.readOnly and route.id and not route.trashed
+  local wantIcons = H.settings().resourceIcons
+  if not wantIcons then frame.icons = nil end
+  if frame.scanSites == route.spawns and frame.scanRevision == route.revision
+      and frame.scanKnowledge == R.knowledgeRevision and not map and (not wantIcons or frame.icons) then return end
+  if not compare and not wantIcons then work:Cancel(frame, "pendingSites"); return end
+  frame.scanSites, frame.scanRevision, frame.scanKnowledge = route.spawns, route.revision, R.knowledgeRevision
+  if compare then
+    frame.pending = nil
+    p.discoveries:SetText("Checking discoveries…")
+  end
+  local problem, icons
+  work:Run(frame, "pendingSites", function(check)
+    while work:Busy(R, "resourceCatalog") do coroutine.yield() end
+    check = R.ScanBudget(check)
+    if wantIcons then icons, problem = ReadIcons(route, check) end
+    if compare then
+      local pending, err = R.PendingSites(route, check)
+      problem = err or problem
+      return pending
+    end
+  end, function(pending)
+    frame.icons = H.settings().resourceIcons and icons or nil
+    if compare then
+      frame.pending = pending
+      p.discoveries:SetText(problem and "Scan failed" or ("|cff339fff%d new|r"):format(#pending))
+    end
+    R.DrawCoverage(frame)
+    if problem then p.note:SetText(problem) end
+  end, function(err)
+    p.discoveries:SetText("Scan failed")
+    p.note:SetText(err)
+  end)
 end
 
 local function CreatePreview()
   local frame = H.UI.Dialog(1180, 696)
   frame.title = H.Label(frame, "GameFontNormalLarge", "TOPLEFT", 18, -15)
   H.UI.Window(frame)
-  frame.title:SetWidth(470)
   frame.title:SetJustifyH("LEFT")
   frame.title:SetWordWrap(false)
   local function Blocks(localOnly)
@@ -282,16 +347,23 @@ local function CreatePreview()
   toolbar:SetSize(840, 72)
   toolbar:SetPoint("TOPLEFT", 18, -610)
   frame.summary = H.Label(toolbar, "GameFontNormal", "TOPLEFT", 0, -7)
-  frame.summary:SetWidth(840)
+  frame.summary:SetWidth(383)
+  frame.legend = H.Label(toolbar, "GameFontHighlightSmall", "TOPRIGHT", 0, -8,
+    "|cff24ff6bCovered|r   |cffff4038Missed (!)|r   |cffb8bdc7Blocked|r   |cffff8514Unreachable|r   |cff339fffNew|r")
   frame.summary:SetJustifyH("LEFT")
   frame.hint = H.Label(toolbar, "GameFontHighlightSmall", "TOPLEFT", 0, -26)
   frame.hint:SetTextColor(0.8, 0.84, 0.85)
   frame.map = H.CreateRouteMap(frame, 840, 560)
+  H.FindPlayerButton(frame.map, frame, -598, -11)
+  frame.iconButton = H.IconButton(frame, -441, -11, function()
+    R.RefreshPendingSites()
+    R.DrawCoverage(frame)
+  end)
   frame.map.view:SetPoint("TOPLEFT", 18, -48)
   frame.map.controls:ClearAllPoints()
   frame.map.controls:SetPoint("TOPRIGHT", toolbar, "TOPRIGHT", 0, -44)
   frame.lines, frame.dots, frame.incoming = {}, {}, {}
-  frame.sites = {used = 0}
+  frame.sites, frame.extraMarkers = {used = 0}, {used = 0}
   frame.redraw = function() Draw(frame) end
   R.CreatePlanning(frame, function() Edit(frame, true) end)
   frame.map.finishDrag = function() FinishDrag(frame) end
@@ -342,6 +414,8 @@ local function CreatePreview()
     frame:SetScript("OnUpdate", nil)
     if frame.brush then frame.brush:Hide() end
     local route = frame.route
+    addonTable.Work:Cancel(frame, "pendingSites")
+    frame.pending, frame.scanSites, frame.icons = nil, nil, nil
     frame.route, frame.points, frame.undoStack, frame.original, frame.map.dragPoint = nil, nil, nil, nil, nil
     if route then R.ResumeSiteUpdates(route) end
     frame.onSave = nil
@@ -358,6 +432,9 @@ function R.Preview(route, editing, onSave, readOnly)
   preview.title:SetText(route.name)
   preview.route, preview.onSave = route, onSave
   preview.readOnly = readOnly
+  preview.legend:SetShown(route.spawns ~= nil)
+  preview.iconButton:SetShown(route.spawns ~= nil)
+  preview.title:SetWidth((readOnly or not route.spawns) and 175 or 465)
   preview.routeBlocks:SetShown(not readOnly)
   preview.zoneBlocks:SetShown(not readOnly)
   preview.summary:SetTextColor(unpack(H.Theme().accent))

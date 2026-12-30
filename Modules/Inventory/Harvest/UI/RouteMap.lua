@@ -123,12 +123,70 @@ local function Style(label, profession, missed)
   else label:SetTextColor(0.32, 1, 0.56) end
 end
 
-function H.MapSite(map, pool, index, x, y, profession, opacity, offset, missed)
+-- Prefer the resource itself over secondary drops such as seeds and stones.
+function H.SiteIcon(cache, id, profession)
+  local icon = cache[id]
+  if icon == nil then
+    local kind, texture = addonTable.Resources.Kind(id, profession)
+    icon = (kind == "herb" or kind == "ore") and texture or false
+    cache[id] = icon
+  end
+  return icon
+end
+
+function H.IconButton(parent, x, y, redraw)
+  local button
+  local function Refresh()
+    button:SetText(H.settings().resourceIcons and "Resource icons [x]" or "Resource icons [ ]")
+  end
+  button = H.UI.Button(parent, "", x, 148, function()
+    local settings = H.settings()
+    settings.resourceIcons = not settings.resourceIcons
+    Refresh()
+    redraw()
+  end, y)
+  button:SetScript("OnShow", Refresh)
+  Refresh()
+  return button
+end
+
+local function CreateResourceIcon(map)
+  local icon = H.MapDisk(map, "ARTWORK", 4)
+  icon:SetSize(18, 18)
+  icon:SetTexCoord(0.06, 0.94, 0.06, 0.94)
+  local rim = H.MapDisk(map, "ARTWORK", 3)
+  rim:SetSize(20, 20)
+  rim:SetPoint("CENTER", icon)
+  rim:SetColorTexture(1, 0.81, 0.38, 1)
+  local outline = H.MapDisk(map, "ARTWORK", 2)
+  outline:SetSize(22, 22)
+  outline:SetPoint("CENTER", icon)
+  outline:SetColorTexture(0.1, 0.06, 0.02, 1)
+  icon.rim, icon.outline = rim, outline
+  return icon
+end
+
+local function ShowResourceIcon(icon, visible)
+  icon:SetShown(visible)
+  icon.rim:SetShown(visible)
+  icon.outline:SetShown(visible)
+end
+
+function H.MapSite(map, pool, index, x, y, profession, opacity, offset, missed, icon)
   local label = pool[index]
   if not label then
     label = SiteLabel(map)
     pool[index] = label
   end
+  if icon then
+    if not label.icon then label.icon = CreateResourceIcon(map) end
+    label.icon:SetTexture(icon)
+    label.icon:SetPoint("CENTER", map, "TOPLEFT", map:GetWidth() * x, -map:GetHeight() * y)
+    ShowResourceIcon(label.icon, true)
+    label:Hide()
+    return
+  end
+  if label.icon then ShowResourceIcon(label.icon, false) end
   Style(label, profession or "herbs", missed)
   if label.opacity ~= opacity then
     label.opacity = opacity
@@ -143,7 +201,10 @@ function H.MapSite(map, pool, index, x, y, profession, opacity, offset, missed)
 end
 
 function H.TrimMapSites(pool, count)
-  for i = count + 1, pool.used do pool[i]:Hide() end
+  for i = count + 1, pool.used do
+    pool[i]:Hide()
+    if pool[i].icon then ShowResourceIcon(pool[i].icon, false) end
+  end
   pool.used = count
 end
 
@@ -384,7 +445,77 @@ local function ClearTrail(frame)
   frame.finish:Hide()
 end
 
+-- The player pin belongs to the zoomed canvas, unlike the coordinate readout.
+-- Let the view clip it when panning; only Find me moves the map.
+local function UpdatePlayer(frame, elapsed)
+  frame.playerElapsed = frame.playerElapsed + elapsed
+  if frame.playerElapsed < 0.1 then return end
+  frame.playerElapsed = 0
+  local pin = frame.player
+  local x, y, map = H.PlayerPosition()
+  if not x or map ~= frame.mapID then
+    pin:Hide()
+    frame.liveCoords:Hide()
+    if frame.findMe then frame.findMe:Hide() end
+    return
+  end
+  local px, py = x * frame:GetWidth(), y * frame:GetHeight()
+  if not pin:IsShown() or px ~= pin.px or py ~= pin.py then
+    pin.px, pin.py = px, py
+    pin:SetPoint("CENTER", frame, "TOPLEFT", px, -py)
+    frame.liveCoords:SetFormattedText("You: %.1f, %.1f", x * 100, y * 100)
+    frame.liveCoords:Show()
+    if frame.findMe then frame.findMe:Show() end
+    pin:Show()
+  end
+  local angle = GetPlayerFacing and GetPlayerFacing()
+  if issecretvalue and issecretvalue(angle) then angle = nil end
+  if pin.angle ~= angle then
+    pin.angle = angle
+    pin.arrow:SetShown(angle ~= nil)
+    if angle then pin.arrow:SetRotation(angle) end
+  end
+end
+
+local function CreatePlayer(frame, labels)
+  local pin = CreateFrame("Frame", nil, frame)
+  frame.player = pin
+  pin:SetSize(65, 65)
+  pin:SetFrameLevel(frame:GetFrameLevel() + 4)
+  local halo = H.Light(pin, 3, 105)
+  halo:SetPoint("CENTER")
+  halo:SetVertexColor(0.2, 0.9, 1)
+  local center = H.Light(pin, 1, 35)
+  center:SetPoint("CENTER")
+  pin.arrow = pin:CreateTexture(nil, "OVERLAY", nil, 7)
+  pin.arrow:SetAllPoints(pin)
+  pin.arrow:SetTexture("Interface\\Minimap\\MinimapArrow")
+  pin.arrow:Hide()
+  frame.liveCoords = H.Label(labels, "GameFontHighlight", "TOPRIGHT", -9, -9)
+  frame.liveCoords:SetTextColor(0.4, 0.95, 1)
+end
+
+function H.FindPlayerButton(frame, parent, x, y)
+  frame.findMe = H.UI.Button(parent, "Find me", x, 80, function()
+    if frame.painting or frame.dragPoint then return end
+    UpdatePlayer(frame, 1)
+    if frame.player:IsShown() then
+      StopPan(frame)
+      if frame.level == 1 then
+        SetZoom(frame, 3, frame.player.px, frame.player.py)
+        parent.redraw()
+      end
+      Pan(frame, frame.player.px - frame.view:GetWidth()/2, frame.player.py - frame.view:GetHeight()/2)
+    end
+  end, y)
+  frame.findMe:Hide()
+end
+
 function H.ResetRouteMap(frame)
+  frame:SetScript("OnUpdate", nil)
+  frame.player:Hide()
+  frame.liveCoords:Hide()
+  if frame.findMe then frame.findMe:Hide() end
   ClearTrail(frame)
   StopPan(frame)
   SetZoom(frame, 1, 0, 0)
@@ -404,6 +535,8 @@ function H.ShowRouteArt(frame, display)
     SetZoom(frame, 1, 0, 0)
     frame.controls:Show()
     frame.mapID = display
+    frame.playerElapsed = 0
+    frame:SetScript("OnUpdate", UpdatePlayer)
     local info = C_Map.GetMapInfo(display)
     frame.zone:SetText(info and info.name or ("Map " .. display))
     frame.empty:Hide()
@@ -411,6 +544,7 @@ function H.ShowRouteArt(frame, display)
   if changed or frame.artLevel ~= frame.level then
     frame.artLevel = frame.level
     frame.missingArt:SetShown(not MapArt(frame, display))
+    UpdatePlayer(frame, 1)
   end
   return changed
 end
@@ -487,6 +621,7 @@ function H.CreateRouteMap(parent, width, height)
   local seed = H.Light(marker, 1, 15)
   seed:SetPoint("CENTER")
   frame.marker = marker
+  CreatePlayer(frame, labels)
   H.ResetRouteMap(frame)
   return frame
 end

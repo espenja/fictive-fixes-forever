@@ -214,11 +214,8 @@ local function CreateRow(w, i)
     Status(w, "Created a copy: " .. copy.name)
   end, -7)
   row.update = H.UI.Button(actions, "Review update", -112, 160, function()
-    local route = row.route
-    if route.needsDetour then R.ShowReview({R.BlockReview(route)}); return end
-    local draft, err = R.UpdateDraft(route)
-    if not draft then Status(w, err); return end
-    R.ShowReview({R.ReviewEntry(route, R.Master(route), draft)})
+    local review, err = R.ReviewUpdate(row.route)
+    if not review then Status(w, err) end
   end, -37)
   row.recorded = H.UI.Line(actions, "TOPLEFT", 668, -43, 160, "GameFontDisableSmall", "Recorded · no updates")
   row.trash = H.UI.Button(actions, "Trash", -8, 96, function()

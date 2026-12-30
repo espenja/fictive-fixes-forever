@@ -977,8 +977,29 @@ Gathering detection and coverage
   The preview uses that allowance to estimate coverage along the whole path,
   including the last leg back to the start. Two points make a one-way trip.
   Exact still shows the entered detection range while editing. Yellow marks
-  waypoints. Green marks covered locations, red marks missed ones. The shaded
-  band shows estimated reach. Hide coverage turns off the band and markers.
+  waypoints. Green marks covered sites. Red marks missed sites. Hide coverage
+  hides these dots and the shaded detection band.
+
+  Grey marks saved sites inside blocks. Orange marks unreachable sites in
+  disconnected areas. Show ignored toggles both. Blue marks new locations
+  that match this route's filters but aren't saved in it yet. Show new toggles
+  those markers. Neither switch affects planning or the coverage percentage.
+
+  Turn on Resource icons in the preview or Zone discoveries to see the item
+  icons for known herbs and ores. Unknown sites keep their usual markers.
+  On routes, icons replace only covered dots. Missed, blocked, unreachable
+  and new sites keep their status colors. Both views share the setting.
+
+  A live arrow and the You coordinates show your current location on Harvest
+  maps of your zone. The arrow follows your facing when available. It is
+  separate from the recorded playback position. Find me centers the route,
+  discoveries or block map on you. It zooms in from Fit or keeps your current
+  zoom. The marker hides when your position is unavailable or you leave.
+
+  Click Review update in the preview to compare the proposed path with your
+  saved route. Save or cancel point edits first. Close the review to keep the
+  old route, or apply the update to include new sites. Recalculate path and
+  Reset points use only the current route's locations.
   Travel time assumes a 100% speed mount at 14 yards per second without stops.
   Terrain, tracking delays and whether a herb has spawned can affect results.
 

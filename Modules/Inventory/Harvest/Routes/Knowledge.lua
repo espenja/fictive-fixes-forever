@@ -50,6 +50,7 @@ local function Store(log, rows)
   R.knowledgeRevision = R.knowledgeRevision + 1
   if log.imported then R.IndexImportedSites(rows) end
   if R.builder or R.discoveries then R.RefreshBuilder() end
+  R.RefreshPendingSites()
   return id
 end
 
@@ -363,6 +364,7 @@ function R.RecoverRouteSites(check)
     for map, list in pairs(added) do db.recoveredSites[map] = list end
     R.knowledgeRevision = R.knowledgeRevision + 1
     R.RefreshBuilder()
+    R.RefreshPendingSites()
   end
   local result = count == 0 and "No missing sites found." or ("Recovered %d sites in %d zones."):format(count, zones)
   if skipped > 0 then result = result .. (" Skipped %d unverified plans."):format(skipped) end

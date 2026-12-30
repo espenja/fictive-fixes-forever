@@ -280,13 +280,38 @@ local function DrawSites(frame, flags, locations)
   if frame.brush and frame.brush:IsShown() then locations, flags = frame.route.spawns, nil end
   locations = locations or frame.route.trailSites
   if locations then
+    local icons = flags and frame.icons
     local height = frame.map:GetHeight()
     for i, site in ipairs(locations) do
       H.MapSite(frame.map, frame.sites, i, site.x, site.y, site.profession, 1,
-        site.y * height < 20 and -13 or 13, flags and not flags[i])
+        site.y * height < 20 and -13 or 13, flags and not flags[i], icons and flags[i] and icons[site])
     end
   end
-  H.TrimMapSites(frame.sites, locations and #locations or 0)
+  local total, extras = locations and #locations or 0, 0
+  if locations == frame.route.spawns and not frame.pending then
+    H.TrimMapSites(frame.extraMarkers, 0)
+    H.TrimMapSites(frame.sites, total)
+    return
+  end
+  local p, saved = frame.planning, frame.route.spawns
+  local function Extra(site, state)
+    total, extras = total + 1, extras + 1
+    H.DiscoveryMarker(frame.map, frame.extraMarkers, extras, site, state)
+    H.MapSite(frame.map, frame.sites, total, site.x, site.y, site.profession, 1,
+      site.y * frame.map:GetHeight() < 20 and -13 or 13)
+  end
+  if saved and p.showIgnored and locations ~= saved then
+    local nextActive = 1
+    for _, site in ipairs(saved) do
+      if locations[nextActive] == site then nextActive = nextActive + 1
+      else Extra(site, R.BlockedSite(frame.route, site) and "blocked" or "unreachable") end
+    end
+  end
+  if p.showNew and frame.pending then
+    for _, site in ipairs(frame.pending) do Extra(site, "pending") end
+  end
+  H.TrimMapSites(frame.extraMarkers, extras)
+  H.TrimMapSites(frame.sites, total)
 end
 
 function R.DrawCoverage(frame)
@@ -303,6 +328,10 @@ function R.DrawCoverage(frame)
   p.note:SetText(err or (route.legacy and "Older route: saved waypoints stand in for original locations."
     or "Estimate at 100% mount speed (14 yd/s), without gathering or terrain."))
   local spawns, _, blocked = R.CoverageLocations(route, frame.ignoredSpawns)
+  local skipped = #route.spawns - #spawns
+  if skipped > 0 and not err then
+    p.note:SetText(("%d blocked  ·  %d unreachable. Neither counts toward coverage."):format(blocked, skipped - blocked))
+  end
   if err or not width then
     H.HideCorridor(frame.map)
     DrawSites(frame, nil, spawns)
@@ -317,7 +346,7 @@ function R.DrawCoverage(frame)
   if #spawns == 0 then
     H.HideCorridor(frame.map)
     DrawSites(frame, nil, spawns)
-    p.count:SetText("No unblocked, reachable locations.")
+    p.count:SetText(("%d known · No unblocked, reachable locations."):format(#allSpawns))
     p.exact:SetText(""); p.current:SetText(""); p.saved:SetText("")
     return
   end
@@ -332,8 +361,6 @@ function R.DrawCoverage(frame)
   local percent = count * 100 / #spawns
   local ignoredCount = #allSpawns - #spawns
   if ignoredCount > 0 then
-    p.note:SetText(("Skipped %d inside blocks and %d in disconnected areas. Coverage counts only route targets."):format(
-      blocked, ignoredCount - blocked))
     p.count:SetText(("%d known · |cff6aff90%d covered|r · |cffff7060%d missed|r · %d ignored · %.1f%% of reachable"):format(
       #allSpawns, count, #spawns - count, ignoredCount, percent))
   else
@@ -350,7 +377,7 @@ function R.DrawCoverage(frame)
   else
     p.saved:SetText(("%.1f%% %s"):format(math.abs(delta) * 100 / baseline, delta > 0 and "shorter" or "longer"))
   end
-  if p.show then H.DrawCorridor(frame.map, spawns, points, width, height, range, p.flags)
+  if p.show then H.DrawCorridor(frame.map, spawns, points, width, height, range, p.flags, frame.icons)
   else H.HideCorridor(frame.map) end
   DrawSites(frame, p.show and p.flags or nil, spawns)
 end
@@ -386,7 +413,36 @@ function R.CreatePlanning(frame, beginEdit)
   p.exact = Label(p, -423)
   p.current = Label(p, -449)
   p.saved = Label(p, -476, "GameFontNormal")
-  p.note = Label(p, -517)
+  p.note = Label(p, -505)
+  p.showIgnored, p.showNew = true, true
+  local function Visibility(key, caption, x, width)
+    local button
+    local function Update() button:SetText(caption .. (p[key] and " [x]" or " [ ]")) end
+    button = H.UI.Button(p, "", x, width, function()
+      p[key] = not p[key]
+      Update()
+      R.DrawCoverage(frame)
+    end, -553)
+    Update()
+    return button
+  end
+  p.ignoredToggle = Visibility("showIgnored", "Show ignored", -159, 135)
+  p.newToggle = Visibility("showNew", "Show new", -18, 134)
+  Help(p.ignoredToggle, "Show ignored locations", "Show blocked and unreachable sites without adding them to coverage or pathfinding.")
+  Help(p.newToggle, "Show new discoveries", "Blue marks matching discoveries not yet saved in this route. They do not affect the path until you apply an update.")
+  p.discoveries = Label(p, -594, "GameFontHighlightSmall")
+  p.discoveries:SetWidth(130)
+  p.review = H.UI.Button(p, "Review update", -18, 134, function()
+    local mode, radius = p.settings:Get()
+    if frame.undoStack and (#frame.undoStack > 0 or frame.map.dragPoint)
+        or mode ~= (frame.route.mode or "Exact") or radius ~= (frame.route.radius or DefaultRadius()) then
+      p.note:SetText("Save or cancel your changes before reviewing new discoveries.")
+      return
+    end
+    local review, err = R.ReviewUpdate(frame.route, frame)
+    if not review then p.note:SetText(err) end
+  end, -588)
+  Help(p.review, "Review update", "Check the zone for matching discoveries. Preview the proposed path before applying changes to the saved route.")
   p.note:SetTextColor(0.78, 0.82, 0.83)
   p.toggle = H.UI.Button(p, "", -18, 121, function()
     p.show = not p.show
@@ -448,10 +504,10 @@ function R.CreatePlanning(frame, beginEdit)
     frame.redraw()
   end
   p.rebuild = H.UI.Button(p, "Recalculate path", -18, 276, function() Recalculate(false) end, -248, "primary")
-  Help(p.rebuild, "Recalculate path", "Plan with this mode, range and blocks. Keep manual bends. Use Reset points to start without them.")
+  Help(p.rebuild, "Recalculate path", "Optimize the current locations with this range and blocks. Keep manual bends. Review update adds new discoveries.")
   p.manual = Label(p, -282)
   p.reset = H.UI.Button(frame.toolbar, "Reset points", -592, 116, function() Recalculate(true) end, -44)
-  Help(p.reset, "Rebuild without manual points", "Discard manual bends and plan from the selected nodes, current blocks, mode and range. Undo or cancel before saving to restore the old path.")
+  Help(p.reset, "Reset points", "Discard manual bends and rebuild from the current sites, mode, range and blocks. This does not add new discoveries. Undo or cancel before saving to restore the old path.")
   p.default = H.UI.Button(p, "Set default range", -18, 134, function()
     local _, radius = p.settings:Get()
     local err = Validate(frame.route.map, "Exact", radius)
@@ -469,6 +525,10 @@ function R.ResetPlanning(frame)
   frame:SetScale(math.min(1, UIParent:GetHeight() / frame:GetHeight(), UIParent:GetWidth() / frame:GetWidth()))
   p:SetShown(enabled and not frame.readOnly)
   p.reset:SetShown(enabled and not frame.readOnly)
+  local saved = enabled and not frame.readOnly and route.id ~= nil and not route.trashed
+  p.newToggle:SetShown(saved)
+  p.review:SetShown(saved)
+  p.discoveries:SetShown(saved)
   if enabled then
     if frame.ignoreUnreachable == nil then frame.ignoreUnreachable = route.ignoreUnreachable or H.settings().ignoreUnreachable or false end
     frame.ignoredSpawns = frame.ignoredSpawns or route.ignoredSpawns or {}

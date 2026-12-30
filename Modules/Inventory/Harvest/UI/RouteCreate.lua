@@ -11,7 +11,7 @@ local ruleFields = {"minUnit", "minNode", "top", "low"}
 
 -- Reading a pickup is cheap. Keep the worker's time limit, but count a batch
 -- of these small operations as one step toward its per-frame work limit.
-local function ScanBudget(check)
+function R.ScanBudget(check)
   local left = 16
   return function()
     left = left - 1
@@ -25,7 +25,7 @@ end
 function R.WarmResourceCatalog()
   if not M.sessions[1] and not (R.db.knowledge and next(R.db.knowledge)) then return end
   Work:Run(R, "resourceCatalog", function(check)
-    R.ResourceCatalog(ScanBudget(check))
+    R.ResourceCatalog(R.ScanBudget(check))
   end, nil, function(message)
     H.Storage.db.problem = "Cannot index gathering locations: " .. message
   end)
@@ -487,7 +487,7 @@ local function Scan(b)
   b.status:SetText("Reading known resource sites…")
   for _, control in ipairs(b.scanControls) do control:Hide() end
   Work:Run(R, "builder", function(check)
-    check = ScanBudget(check)
+    check = R.ScanBudget(check)
     b.zones, b.zoneError = Zones(route, check)
     b.index = 1
     if map then
@@ -519,23 +519,26 @@ local function DisplaySites(b, item)
   b.herbs.selected = item and {[item.id] = true} or nil
   b.selected = item and item.id
   local sites, kinds = {}, {}
+  local icons = H.settings().resourceIcons and {} or nil
   local last, latest
   if b.zone then
     local zone = R.NewZone(b.zone.id)
     for _, row in ipairs(b.herbs.stats) do
       if not item or item == row then
         if row.last and (not last or row.last > last) then last, latest = row.last, row.latest end
+        local icon = icons and not row.recovered and H.SiteIcon(icons, row.id, row.profession)
         for _, point in ipairs(row.sites) do
           local index = #sites + 1
           sites[index] = point
           local added, stop = R.AddStop(zone, sites, index)
           if not added then sites[index] = nil end
+          if icon and not icons[sites[stop]] then icons[sites[stop]] = icon end
           kinds[stop] = kinds[stop] and kinds[stop] ~= row.profession and "both" or row.profession
         end
       end
     end
   end
-  b.sites, b.kinds = sites, kinds
+  b.sites, b.kinds, b.icons, b.displayItem = sites, kinds, icons, item
   b.summary:SetText((item and item.name or R.ProfessionName(b.profession)) .. "  ·  " .. #sites .. " locations")
   b.latest:SetText(last and ("Last gather: %s  ·  %.1f, %.1f"):format(date("%d %b %Y %H:%M", last), latest.x * 100, latest.y * 100) or "")
   DrawList(b.herbs)
@@ -569,7 +572,7 @@ local function ReadDiscoveries(b, delta)
   b.latest:SetText("")
   local zones, index, rows, problem
   Work:Run(b, "sites", function(check)
-    check = ScanBudget(check)
+    check = R.ScanBudget(check)
     if delta and b.revision == R.knowledgeRevision then zones = b.zones
     else zones, problem = Zones(nil, check) end
     index = 1
@@ -619,7 +622,7 @@ local function CreateDiscoveries()
     if Work:Busy(b, "recover") then return end
     b.recovery:SetText("Checking all zones, including Trash and saved versions…")
     Work:Run(b, "recover", function(check)
-      return R.RecoverRouteSites(ScanBudget(check))
+      return R.RecoverRouteSites(R.ScanBudget(check))
     end, function(message) b.recovery:SetText(message) end, function(problem)
       b.recovery:SetText("Recovery failed: " .. problem)
     end)
@@ -639,13 +642,19 @@ local function CreateDiscoveries()
   b.latest = H.UI.Line(b, "TOPLEFT", 16, -486, 506)
   H.Label(b, "GameFontHighlightSmall", "TOPLEFT", 16, -512, "Includes sites inside blocks. Route filters do not change this list.")
   b.map = H.CreateRouteMap(b, 630, 420)
+  H.FindPlayerButton(b.map, b, -173, -517)
+  b.iconButton = H.IconButton(b, -16, -517, function()
+    if b.zone then DisplaySites(b, b.displayItem) end
+  end)
   b.map.view:SetPoint("TOPLEFT", 532, -90)
   b.map.controls:SetPoint("TOPRIGHT", -16, -47)
   b.map.empty:SetText("No mapped discoveries yet.")
   b.markers = {used = 0}
   b.redraw = function()
     if b.zone then H.ShowRouteArt(b.map, b.zone.id) else H.ResetRouteMap(b.map) end
-    for i, point in ipairs(b.sites) do H.MapSite(b.map, b.markers, i, point.x, point.y, b.kinds[i], 1) end
+    for i, point in ipairs(b.sites) do
+      H.MapSite(b.map, b.markers, i, point.x, point.y, b.kinds[i], 1, nil, nil, b.icons and b.icons[point])
+    end
     H.TrimMapSites(b.markers, #b.sites)
   end
   b:SetScript("OnHide", function()
@@ -654,6 +663,7 @@ local function CreateDiscoveries()
     b.search:ClearFocus()
     b.herbs.stats, b.herbs.items, b.herbs.selected = nil, nil, nil
     b.zones, b.zone, b.sites, b.kinds, b.selected = nil, nil, nil, nil, nil
+    b.icons, b.displayItem = nil, nil
     H.TrimMapSites(b.markers, 0)
     H.ResetRouteMap(b.map)
   end)

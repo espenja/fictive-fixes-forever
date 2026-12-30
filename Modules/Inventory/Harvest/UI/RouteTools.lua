@@ -52,7 +52,21 @@ local function ShowProposal(delta)
   frame.previous:SetShown(#list > 1)
 end
 
-function R.ShowReview(list)
+function R.ReviewUpdate(route, origin)
+  local entry
+  if route.needsDetour then
+    entry = R.BlockReview(route)
+  else
+    local draft, err = R.UpdateDraft(route)
+    if not draft then return nil, err end
+    entry = R.ReviewEntry(route, R.Master(route), draft)
+  end
+  if not entry then return nil, "No changes to review." end
+  if origin then origin:Hide() end
+  return R.ShowReview({entry}, origin and route)
+end
+
+function R.ShowReview(list, returnRoute)
   local review = R.review
   if not review then
     review = Window("Review updates", 620, 238)
@@ -86,14 +100,18 @@ function R.ShowReview(list)
       frame:Hide()
       addonTable.Addon:Print(("Routes updated: %d. Skipped: %d."):format(n, skipped))
     end, -193, "primary")
-    frame:SetScript("OnHide", function() frame.proposals = nil end)
+    frame:SetScript("OnHide", function()
+      local route = frame.returnRoute
+      frame.proposals, frame.returnRoute = nil, nil
+      if route and not route.trashed then R.Preview(route) end
+    end)
   end
   local valid = 0
   for _, entry in ipairs(list) do if entry.draft then valid = valid + 1 end end
   if review:IsShown() then review:Hide() end
   review.title:SetText(list[1].zoneMask and "Review routes crossing zone blocks" or "Review updates")
   review.apply:SetText(list[1].zoneMask and "Recalculate this route" or "Apply all proposed updates")
-  review.proposals, review.index = list, 1
+  review.proposals, review.index, review.returnRoute = list, 1, returnRoute
   review.apply:SetShown(valid > 0)
   review.note:SetText(("%d ready. Manual waypoints stay in place during updates. Skipped routes stay unchanged."):format(valid))
   ShowProposal(0)
@@ -278,7 +296,7 @@ function R.CloseTools()
   R.CloseShare()
   R.CloseRevisions()
   if tools then tools:Hide() end
-  if R.review then R.review:Hide() end
+  if R.review then R.review.returnRoute = nil; R.review:Hide() end
   if offer then offer:Hide() end
   if exclusions then exclusions:Hide() end
 end

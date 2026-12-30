@@ -294,7 +294,7 @@ local function AddRecovered(sites, context, profession, zone, points, kinds, che
   end
 end
 
-local function Collect(map, herbs, minVisits, existing, adaptive, context, profession, cache, check)
+local function Collect(map, herbs, minVisits, existing, adaptive, context, profession, cache, check, events)
   local zone = NewZone(map)
   local points, visits, lastVisit = {}, {}, nil
   local kinds = not cache and {}
@@ -311,12 +311,12 @@ local function Collect(map, herbs, minVisits, existing, adaptive, context, profe
     end
   end
 
-  local function Include(p, log, visit, e)
+  local function Include(p, log, visit, e, kind)
     local index = #points + 1
     points[index] = p
     local added, stop = AddStop(zone, points, index)
     if not added then points[index] = nil end
-    if kinds then Mark(kinds, stop, H.Origin(e, log)) end
+    if kinds then Mark(kinds, stop, kind or H.Origin(e, log)) end
     if not log.imported then
       local newVisit = visit ~= lastVisit
       if stats then AddValue(stats, stop, e, newVisit) end
@@ -325,7 +325,16 @@ local function Collect(map, herbs, minVisits, existing, adaptive, context, profe
     end
 
   end
-  if cache then
+  if events then
+    for i = 1, #events, 8 do
+      local point, kind = events[i+1], events[i+5]
+      if (profession == "both" or profession == kind) and (not herbs or herbs[events[i]])
+          and not R.IsExcluded(context, point) then
+        Include(point, events[i+2], events[i+3], nil, kind)
+      end
+      check()
+    end
+  elseif cache then
     local perf = addonTable.Perf
     if perf then perf:Count("Harvest.RouteFilterIndex") end
     for i = 1, #cache, 4 do
@@ -408,6 +417,35 @@ function H.MergeHerbStops(map, herbs, minVisits, existing, adaptive, context, pr
     result[i] = {map = map, x = p.x, y = p.y, profession = kinds[index]}
   end
   return result
+end
+
+-- Compare eligible locations, not waypoints. New sites are display-only until
+-- the player applies an update, even when the path already passes near them.
+function R.PendingSites(route, check)
+  local events, rows
+  local map, profession = route.map, R.Profession(route)
+  if not route.adaptive then
+    local catalog, err = R.ResourceCatalog(check)
+    if not catalog then return nil, err end
+    events = catalog[map] or {}
+    if route.rule then rows = R.HerbStats(map, route, profession, nil, check, false, events) end
+  end
+  local herbs, err = R.ResolveRule(map, route.herbs, route.rule, route, rows, profession)
+  if err then return nil, err end
+  local existing = not route.parentID and not route.rule and route.spawns or nil
+  local zone, points, stats, kinds = Collect(map, herbs, route.minVisits or 1, existing,
+    route.adaptive, route, profession, nil, check, events)
+  if not zone then return nil, points end
+  if stats and #zone.stops >= 2 then Adapt(zone, points, stats, map, herbs, kinds) end
+  local known, pending = R.SpawnLookup(map, route.spawns), {}
+  for _, index in ipairs(zone.stops) do
+    local point = points[index]
+    if not known(point) then
+      pending[#pending + 1] = {map = map, x = point.x, y = point.y, profession = kinds[index]}
+    end
+    check()
+  end
+  return pending
 end
 
 function R.TrailSites(log, map)

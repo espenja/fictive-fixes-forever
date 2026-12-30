@@ -139,6 +139,7 @@ function R.Discover(log, e)
   if anchor.log ~= log then anchor = {log = log} end
   local p = R.GatherPoint(anchor, e, kind, log)
   if not p then return end
+  R.RefreshPendingSites(p.map)
   local summary = summaries[p.map]
   if not summary and R.items then
     for _, route in ipairs(R.items) do
