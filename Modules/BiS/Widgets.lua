@@ -20,6 +20,33 @@ local function EquippedRankColor(rank)
   return rank and (EQUIPPED_RANK_COLORS[rank] or LOWER_RANK_COLOR)
 end
 
+local TIER_TEXT = {T1 = "|cffcc8fffT1|r", PRE = "|cff8ee4acPRE|r"}
+local function RankColor(rank)
+  return EquippedRankColor(rank) or COLOR.muted
+end
+
+local rankCodes = {}
+for i = 0, 5 do
+  local rgb = RankColor(i > 0 and i or nil)
+  rankCodes[i] = ("|cff%02x%02x%02x"):format(math.floor(rgb[1] * 255 + 0.5),
+    math.floor(rgb[2] * 255 + 0.5), math.floor(rgb[3] * 255 + 0.5))
+end
+
+local function RankCode(rank)
+  return rankCodes[rank or 0] or rankCodes[5]
+end
+
+local function RankText(order, rating, split)
+  local rank = BiS.Catalog.BestPosition(order)
+  local code = RankCode(rank)
+  if not rank then return code .. rating .. "|r" end
+  local number = code .. "#" .. rank
+  if split then
+    number = RankCode(order[1]) .. "#" .. (order[1] or "–") .. "|r/" .. RankCode(order[2]) .. (order[2] or "–") .. "|r" .. code
+  end
+  return number .. (rating and (": " .. rating) or "") .. "|r"
+end
+
 local function Art(parent, name, layer)
   local texture = parent:CreateTexture(nil, layer or "ARTWORK")
   texture:SetTexture("Interface\\AddOns\\FictiveFixesForever\\Modules\\BiS\\Art\\" .. name)
@@ -34,11 +61,12 @@ local function Paint(frame, color, layer)
 end
 
 local function Panel(frame, color, border)
-  Paint(frame, border or COLOR.border)
+  local outline = Paint(frame, border or COLOR.border)
   local surface = Paint(frame, color, "BORDER")
   surface:ClearAllPoints()
   surface:SetPoint("TOPLEFT", 1, -1)
   surface:SetPoint("BOTTOMRIGHT", -1, 1)
+  return outline
 end
 
 -- Both pages can open on their own or inside the guide window.
@@ -91,12 +119,24 @@ local function SetItemAppearance(id, label, icon, glow)
   return link
 end
 
-local function AddGuideRanks(tooltip, entry)
-  -- The labels are sparse: a guide may skip an item that later guides rank.
-  for index, guide in ipairs(GUIDE_BADGES) do
-    local label = entry.badgeLabels[index]
-    if label then tooltip:AddLine(label, unpack(guide.color)) end
+local function AddRankHeader(tooltip)
+  tooltip:AddLine(" ")
+  tooltip:AddLine("FictiveFixesForever", 0.32, 0.87, 1)
+end
+
+local function AddGuideRanks(tooltip, entry, hasHeader)
+  local catalog = entry.catalog
+  local module = addonTable.Addon:GetModule("BiS")
+  -- SetHyperlink may already have added all ranks for the player's class.
+  if module.rankedTooltipData and module.rankedTooltipData == tooltip:GetPrimaryTooltipData() then
+    if module.playerClass == catalog.pack.class then return true end
+    hasHeader = true
   end
+  local lines = BiS.Catalog.GetClassItemRanks(catalog.pack.class, entry.item[1], entry.item[2], IsShiftKeyDown(), catalog.name)
+  if not lines then return hasHeader end
+  if not hasHeader then AddRankHeader(tooltip) end
+  for _, line in ipairs(lines) do tooltip:AddLine(line, unpack(COLOR.accent)) end
+  return true
 end
 
 local function SizeSurface(surface, shell, percent)
@@ -316,7 +356,6 @@ local function SetSpecBadgeIcons(tag, button, specs, placement, size)
   end
 end
 
-local TIER_TEXT = {T1 = "|cffcc8fffT1|r", PRE = "|cff8ee4acPRE|r"}
 local function SetBadgeTier(tag, tier)
   if tag.tier == tier then return end
   tag.tier = tier
@@ -347,7 +386,7 @@ local function CreateBadge(parent, width, height, fontSize)
   tag.badgeBaseWidth, tag.badgeBaseHeight, tag.badgeFontSize = width or 18, height or 10, fontSize or 8
   tag:SetSize(tag.badgeBaseWidth, tag.badgeBaseHeight)
   tag:SetFrameLevel(parent:GetFrameLevel() + 4)
-  Panel(tag, COLOR.canvas, COLOR.badgeBorder)
+  tag.outline = Panel(tag, COLOR.canvas, COLOR.badgeBorder)
   tag.label = Text(tag, tag.badgeFontSize, COLOR.title)
   tag.label:SetPoint("CENTER")
   return tag
@@ -415,9 +454,11 @@ end
 BiS.Widgets = {
   Art = Art, SPEC_ICON_TEXTURES = SPEC_ICON_TEXTURES,
   COLOR = COLOR, RANK_COLOR = RANK_COLOR, EquippedRankColor = EquippedRankColor,
+  TIER_TEXT = TIER_TEXT, RankColor = RankColor, RankText = RankText,
   Paint = Paint, Panel = Panel, Text = Text, Action = Action,
   CreatePage = CreatePage, CreateMenu = CreateMenu, InsertChatLink = InsertChatLink,
   SetItemAppearance = SetItemAppearance, AddGuideRanks = AddGuideRanks, StyleItemBadge = StyleItemBadge,
+  AddRankHeader = AddRankHeader,
   CreateSurface = CreateSurface, SizeSurface = SizeSurface,
   CreateBadge = CreateBadge, SetBadgeLabel = SetBadgeLabel, SetItemBadge = SetItemBadge,
   SetSpecBadgeIcons = SetSpecBadgeIcons, SetBadgeShown = SetBadgeShown, SetBadgeTier = SetBadgeTier,

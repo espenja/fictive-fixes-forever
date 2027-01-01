@@ -77,7 +77,7 @@ local function BuildCatalog(pack, preRaid, data)
   if not preRaid then data, wowtbc = pack.wowhead, pack.wowtbc end
   local sets = data and data.sets
   local guideName = pack.spec .. " " .. pack.className
-  local phase = preRaid and (data.variant or "Phase 1") or nil
+  local phase = preRaid and (data.variant or data.raidTier) or nil
   local searchName = phase and (guideName .. " · " .. phase) or guideName
   local slots, bySlot, items, guideViews = {}, {}, {}, {all = not phase}
   local catalog = {slots = slots, items = items, guideViews = guideViews, pack = pack, name = guideName,
@@ -127,7 +127,8 @@ local function BuildCatalog(pack, preRaid, data)
             entry = AddEntry(slot, item)
           end
           entry.wowhead, entry.companion = row[1], row.companion
-          if data.raidTier and row[1] ~= "Pre-BiS" then slot.byItem[item[1]].tier = data.raidTier end
+          -- Pre-BiS is a rating within the raid list, not a separate guide.
+          entry.wowheadTier = data.raidTier
           entry.order.wowhead = position
           slot.wowhead[#slot.wowhead + 1] = entry
           entry.wowheadSource = item.source or row[2]
@@ -140,7 +141,7 @@ local function BuildCatalog(pack, preRaid, data)
           local slot, item = GetSlot(pick[2]), pick[3]
           local entry = slot.byItem[item[1]] or AddEntry(slot, item)
           entry.wowheadSource = entry.wowheadSource or pick[4]
-          if data.raidTier and not set.preRaid then entry.tier = data.raidTier end
+          if data.raidTier and not set.preRaid and not entry.wowhead then entry.wowheadTier = data.raidTier end
           entry.wowheadUnranked = entry.wowheadUnranked or set.contextLabel or "Set pick"
           local entries = slot.wowheadSets[setIndex]
           if not entries then entries = {}; slot.wowheadSets[setIndex] = entries end
@@ -184,7 +185,7 @@ local function BuildCatalog(pack, preRaid, data)
 
   local function CompleteEntry(entry)
     entry.catalog, entry.guideName, entry.spec = catalog, searchName, pack.spec
-    entry.tier = entry.tier or (entry.t1Rank and "T1" or "PRE")
+    entry.tier = entry.wowheadTier or (entry.t1Rank and "T1" or "PRE")
     local guides = {}
     entry.badgeLabels = {}
     for index, guide in ipairs(GUIDE_BADGES) do
@@ -225,7 +226,7 @@ local function BuildCatalog(pack, preRaid, data)
       CompleteEntry(entry)
       if entry.wowheadRepeats then
         for _, repeated in ipairs(entry.wowheadRepeats) do
-          repeated.wowtbc, repeated.tier = entry.wowtbc, entry.tier
+          repeated.wowtbc = entry.wowtbc
           for _, key in ipairs(WOWTBC_RANK_KEYS) do
             repeated[key] = entry[key]
             repeated.order[key] = entry.order[key]
@@ -302,6 +303,30 @@ local function MatchClassItem(classToken, id, link)
   return false
 end
 
+local function BestPosition(order)
+  if type(order) ~= "table" then return order end
+  if order[1] and order[2] then return math.min(order[1], order[2]) end
+  return order[1] or order[2]
+end
+
+-- One catalog can contain both raid and pre-raid recommendations.
+local function RankTier(entry, key)
+  if key == "wowhead" then return entry.wowheadTier or "PRE" end
+  return key == "t1Rank" and "T1" or "PRE"
+end
+
+local function TierPosition(entry, tier)
+  local best
+  for _, guide in ipairs(GUIDE_BADGES) do
+    local order = entry.order[guide.key]
+    if order and RankTier(entry, guide.key) == tier then
+      local position = BestPosition(order)
+      if not best or position < best then best = position end
+    end
+  end
+  return best
+end
+
 local function GetClassItemSpecs(classToken, id, link)
   local entries = GetClassEntries(classToken, id)
   if not entries then return false end
@@ -315,7 +340,11 @@ local function GetClassItemSpecs(classToken, id, link)
     if not entry.suffix or HasSuffix(name, entry.suffix) then
       if not specs then specs, seen = {tier = entry.tier}, {} end
       -- A later raid pick can upgrade the badge even for the same spec.
-      if entry.tier == "T1" then specs.tier = "T1" end
+      if entry.tier == "T1" and specs.tier ~= "T1" then specs.tier, specs.position = "T1", nil end
+      if entry.tier == specs.tier and specs.position ~= 1 then
+        local position = TierPosition(entry, specs.tier)
+        if position and (not specs.position or position < specs.position) then specs.position = position end
+      end
       if not seen[entry.spec] then
         seen[entry.spec] = true
         specs[#specs + 1] = entry.spec
@@ -329,28 +358,65 @@ local function GetClassItemSpecs(classToken, id, link)
   return false
 end
 
-local function GetClassItemRanks(classToken, id, name)
+local function AddTier(lines, spec, tier, ranks)
+  lines[#lines + 1] = "|cffffd064" .. spec .. "|r · " .. addonTable.BiS.Widgets.TIER_TEXT[tier] .. ":"
+  for _, label in ipairs(ranks) do lines[#lines + 1] = "  " .. label end
+end
+
+local function GetClassItemRanks(classToken, id, name, expanded, onlySpec)
   local entries = GetClassEntries(classToken, id)
   if not entries then return end
-  local lines, seenGuides = {}, {}
-  for _, entry in ipairs(entries) do
-    if not entry.suffix or HasSuffix(name, entry.suffix) then
-      local guideLabels = seenGuides[entry.guideName]
-      if not guideLabels then
-        guideLabels = {}
-        seenGuides[entry.guideName] = guideLabels
-        lines[#lines + 1] = entry.guideName .. ":"
+  local lines, hasEarlier = {}, false
+  local widgets = addonTable.BiS.Widgets
+  local mode = expanded and "all" or addonTable.Addon.db.profile.bisTooltipMode or "summary"
+  -- The class index keeps every edition of a spec together. Read each source
+  -- across those editions before moving on to the next source.
+  local first = 1
+  while first <= #entries do
+    local spec, last = entries[first].catalog.name, first
+    while entries[last + 1] and entries[last + 1].catalog.name == spec do last = last + 1 end
+    if not onlySpec or spec == onlySpec then
+      local ranks = {}
+      local best, summary
+      for index, guide in ipairs(GUIDE_BADGES) do
+        for i = first, last do
+          local entry = entries[i]
+          if entry.badgeLabels[index] and (not entry.suffix or HasSuffix(name, entry.suffix)) then
+            local key = guide.key
+            local tier = RankTier(entry, key)
+            local order = entry.order[key]
+            local rating = entry[key] or entry.wowheadUnranked
+            local position = BestPosition(order)
+            if tier == "PRE" and mode == "summary" and (not summary or (position and
+                (not best or position < best or (position == best and rating == "BiS")))) then
+              best, summary = position, rating
+            end
+            local group = ranks[tier]
+            if not group then group = {}; ranks[tier] = group end
+            local source = key == "realisticRank" and "WoWTBC Realistic" or key == "wowhead" and "Wowhead" or "WoWTBC"
+            local variant = entry.catalog.wowhead.variant
+            if variant then source = variant .. " · " .. source end
+            local label = "|cffffffff" .. source .. "|r " .. widgets.RankText(order, rating, key ~= "wowhead" and SPLIT_SLOTS[entry.slot])
+            if not group[label] then
+              group[label] = true
+              group[#group + 1] = label
+            end
+          end
+        end
       end
-      for index = 1, #GUIDE_BADGES do
-        local label = entry.badgeLabels[index]
-        if label and not guideLabels[label] then
-          guideLabels[label] = true
-          lines[#lines + 1] = "  " .. label
+      if ranks.T1 then AddTier(lines, spec, "T1", ranks.T1) end
+      if ranks.PRE then
+        if ranks.T1 and addonTable.Addon.db.profile.bisTooltipMode ~= "all" then hasEarlier = true end
+        if mode == "all" or not ranks.T1 then
+          AddTier(lines, spec, "PRE", ranks.PRE)
+        elseif summary then
+          lines[#lines + 1] = "  " .. widgets.TIER_TEXT.PRE .. ": " .. widgets.RankText(best, summary)
         end
       end
     end
+    first = last + 1
   end
-  if #lines > 0 then return lines end
+  if #lines > 0 then return lines, hasEarlier end
 end
 
 local function MatchesItemRoll(badge, link)
@@ -466,7 +532,8 @@ addonTable.BiS = {
     GetPhaseCatalog = GetPhaseCatalog,
     FindItems = FindItems,
     MatchClassItem = MatchClassItem, GetClassItemSpecs = GetClassItemSpecs, GetClassItemRanks = GetClassItemRanks,
-    GUIDE_BADGES = GUIDE_BADGES, SPLIT_SLOTS = SPLIT_SLOTS,
+    GUIDE_BADGES = GUIDE_BADGES, SPLIT_SLOTS = SPLIT_SLOTS, RankTier = RankTier,
+    BestPosition = BestPosition, TierPosition = TierPosition,
     HasSuffix = HasSuffix, SuffixLabel = SuffixLabel, LinkName = LinkName, MatchesItemRoll = MatchesItemRoll,
   },
 }

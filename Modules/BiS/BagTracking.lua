@@ -13,6 +13,17 @@ local TEST_BADGES = {
   [7077] = {},                         -- Heart of Fire
 }
 
+local expandable = {}
+
+function Module:OnRankModifierChanged(_, key)
+  if key ~= "LSHIFT" and key ~= "RSHIFT" then return end
+  for tooltip, data in pairs(expandable) do
+    if not tooltip:IsForbidden() and tooltip:IsShown() and tooltip:GetPrimaryTooltipData() == data then
+      tooltip:Rebuild()
+    end
+  end
+end
+
 function Module:AttachTooltipBadges()
   if self.tooltipBadgesAttached then return end
   self.tooltipBadgesAttached = true
@@ -20,17 +31,28 @@ function Module:AttachTooltipBadges()
     if not (self.showBadges or self.previewBadges) then return end
     if (tooltip ~= GameTooltip and tooltip ~= ItemRefTooltip)
       or tooltip:IsForbidden() or tooltip:GetPrimaryTooltipData() ~= data then return end
+    expandable[tooltip] = nil
+    if tooltip == GameTooltip then self.rankedTooltipData = nil end
     local id = data.id
     if issecretvalue and issecretvalue(id) then return end
     local name = tooltip:GetItem()
     if issecretvalue and issecretvalue(name) then return end
-    local lines = self.showBadges and Catalog.GetClassItemRanks(self.playerClass, id, name)
+    local lines, earlier
+    local expanded = IsShiftKeyDown()
+    if self.showBadges then lines, earlier = Catalog.GetClassItemRanks(self.playerClass, id, name, expanded) end
     if lines then
+      if tooltip == GameTooltip then self.rankedTooltipData = data end
+      BiS.Widgets.AddRankHeader(tooltip)
       for _, line in ipairs(lines) do tooltip:AddLine(line, 1, 0.78, 0.36, true) end
+      if earlier then
+        expandable[tooltip] = data
+        if not expanded then tooltip:AddLine("Hold Shift for pre-raid ranks", 0.68, 0.74, 0.81) end
+      end
       tooltip:AddLine("Do not sell: keep this for a BiS guide for your class.", 1, 0.42, 0.35)
     elseif self.previewBadges and TEST_BADGES[id] then
       local badge = TEST_BADGES[id]
       if badge.suffix and not HasSuffix(name, badge.suffix) then return end
+      BiS.Widgets.AddRankHeader(tooltip)
       tooltip:AddLine("TEST ONLY — Do not sell warning preview (not a guide item).", 1, 0.42, 0.35, true)
     end
   end)

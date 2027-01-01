@@ -1379,34 +1379,34 @@ For Balance, choose Wowhead, then use Slot rankings to switch to Active BiS,
 Pre-Raid BiS, or Situational Items. WoWTBC.gg keeps separate T1, Pre-Raid, and
 Realistic lists. In WoWTBC T1, pick Offhands to see alternatives for a
 one-handed weapon. The main T1 build uses a two-handed staff.
-For Feral DPS, Feral Tank, Restoration and all Paladin specs, use Phase 1
+For Feral DPS, Feral Tank, Restoration and all Paladin specs, use T1
 for Wowhead's raid builds. Pre-raid switches back. Choose WoWTBC T1 from
 the main view for WoWTBC.gg's raid list. Class badges and alerts include
 raid picks. Export IDs uses the current view. Search lists shared picks
 only once per spec and slot.
 
-For Feral DPS, Phase 1 opens True BiS. Click the build name to switch to
+For Feral DPS, T1 opens True BiS. Click the build name to switch to
 Alternative BiS. Wowhead publishes no separate raid slot rankings for DPS.
 In the pre-raid view, choose Wowhead > Slot rankings > Recommended Pre-BiS.
 The earlier T0.5 BiS, True BiS and Hybrid BiS pre-raid builds are still available.
-For Restoration, Phase 1 > Slot rankings > Phase 1 BiS uses Taldramir, a
+For Restoration, T1 > Slot rankings > Phase 1 BiS uses Taldramir, a
 staff, so Offhands is empty. The pre-raid view keeps Best Options, Low Effort
 and the December 1 rankings. HP means healing power; MP5 means mana per 5 sec.
-For Feral Tank, Phase 1 includes Defensive BIS 5pc, Hybrid Offensive BIS 5pc
+For Feral Tank, T1 includes Defensive BIS 5pc, Hybrid Offensive BIS 5pc
 and Situational Trinkets. Use Wowhead > Pre-Raid BIS for the pre-raid build.
 The ranked Slaghide and Atal'ai cards accept any of the six listed rolls;
 the pre-raid build specifically shows Slaghide Gauntlets of the Champion.
-For Retribution, Phase 1 opens Unsealed Wrath. Click Shockadin to see its
+For Retribution, T1 opens Unsealed Wrath. Click Shockadin to see its
 separate rankings and build. Click Unsealed Wrath to switch back. Pre-raid
 has two Unsealed Wrath builds (six or four Soulforge pieces) and a Shockadin
 build. Look under Relics for librams.
-For Protection, Phase 1 has four raid builds: Defensive/Balanced, Standard
+For Protection, T1 has four raid builds: Defensive/Balanced, Standard
 Offensive, SoC Offensive and Shockprot Offensive. The pre-raid view has
 Pre-Raid BIS and Budget Pre-Raid. Shields are under Offhands. Defender and
 Sorcerer recommendations only mark items with the required suffix.
 For Holy, choose Overall BiS in the pre-raid view or Phase 1 BiS in the raid
 view. Weapons keeps one- and two-handed weapons in the same list. Shields and
-frills are under Offhands. The Phase 1 build pairs Felbrand with Evergreen Shield.
+frills are under Offhands. The T1 build pairs Felbrand with Evergreen Shield.
 WoWTBC numbers show source order, not a DPS rank. For rings and trinkets,
 #2/3 means second for slot 1 and third for slot 2; a dash means not listed.
 Alt means a backup pick for that list. The Realistic list is intended to leave
@@ -1443,7 +1443,23 @@ a short label for items recommended for any spec of your current class:
 
 T1 takes priority when an item appears in both. The label tells you which
 lists include the item, not where it drops or whether it ranks first.
-Hover for exact ranks. Both labels keep the same vendor protection.
+Look for the cyan FictiveFixesForever heading above the rankings in item tooltips.
+Wowhead appears first. A T1 row marked Pre-BiS means the raid guide recommends
+that item as a pre-raid option. The number is its position in the T1 list.
+Choose Tooltip rankings under Window and item badges:
+  Current tier only: Show the newest tier for each spec.
+  Current tier + PRE summary (default): Also show the best listed pre-raid
+  position and its rating. This can come from just one guide.
+  All tiers: Always show every source for both tiers.
+Hold Shift for full rankings in either compact mode. If a spec has only PRE
+recommendations, all three modes show them.
+
+Rank colors follow the number, not the guide's wording: #1 green, #2 purple,
+#3 blue, #4 orange, #5 and lower red. Unranked picks are grey. Rings and
+trinkets show both slots separately. Quest reward badge borders use the best
+position for the displayed tier. Loot and roll alerts use the same colors.
+Loot alerts use the newest tier for each spec, so a PRE #1 cannot turn a T1
+alternative into a BiS alert. Both labels keep the same vendor protection.
 Druid and Paladin item icons also show a matching
 spec icon: Cat Form (Feral DPS), Bear Form (Feral Tank), Moonfire (Balance), or
 Healing Touch (Restoration) for Druids, or a spell icon for each matching
@@ -1607,7 +1623,7 @@ Manual validation
     with Timbermaw Tunic in the 4-set build. In Relics, compare WoWTBC Pre-Raid
     (Libram of Fervor) with Realistic (Libram of Law for 50 Reals).
     For Protection, compare The Immovable Object in Wowhead > Pre-Raid BIS
-    with Draconian Deflector in Budget Pre-Raid. Switch to Phase 1 and
+    with Draconian Deflector in Budget Pre-Raid. Switch to T1 and
     check that Bulwark of Lost Seasons is the first shield.
     For Holy, compare Overall BiS > Shoulders (Horde Lamellar) with Slot
     rankings > Shoulders (Alliance Luminous). Check Weapons, then compare

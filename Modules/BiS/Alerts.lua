@@ -10,7 +10,6 @@ local DEFAULTS = {
   scope = "class", minimum = 1, sound = 1, duration = 6, scale = 100,
 }
 local PRIORITIES = {"Any guide pick", "Good or better", "Great or better", "BiS only"}
-local COLORS = {COLOR.muted, {0.56, 0.78, 1}, {0.82, 0.61, 1}, {1, 0.82, 0.39}}
 local CARD_WIDTH, MAX_CARDS = 408, 4
 local cards, pool = {}, {}
 Module.alertCards = cards
@@ -38,7 +37,10 @@ end
 
 -- The browser's primary label may hide a higher rank from another guide or row.
 local function BestRank(entry)
-  if entry.wowtbcRank == "BiS" or entry.realisticRank == "BiS" or entry.t1Rank == "BiS" then return "BiS", 4 end
+  if entry.t1Rank == "BiS" or (entry.tier == "PRE" and (entry.wowtbcRank == "BiS" or entry.realisticRank == "BiS")) then
+    return "BiS", 4
+  end
+  if Catalog.RankTier(entry, "wowhead") ~= entry.tier then return "Alternative", 1 end
   local rank = entry.wowhead or entry.wowheadUnranked or "Alternative"
   local priority = entry.wowhead and RankPriority(rank) or 1
   if entry.wowheadRepeats then
@@ -55,11 +57,9 @@ local function RankSummary(match)
   local parts = {}
   for index, guide in ipairs(Catalog.GUIDE_BADGES) do
     local rank = match.entry.order[guide.key]
-    if rank then
-      if type(rank) == "table" then
-        rank = rank[2] and ((rank[1] or "–") .. "/" .. rank[2]) or rank[1]
-      end
-      parts[#parts + 1] = abbreviations[index] .. " #" .. rank
+    if rank and Catalog.RankTier(match.entry, guide.key) == match.tier then
+      local split = guide.key ~= "wowhead" and Catalog.SPLIT_SLOTS[match.entry.slot]
+      parts[#parts + 1] = "|cffffffff" .. abbreviations[index] .. "|r " .. Widgets.RankText(rank, nil, split)
     end
   end
   return table.concat(parts, "   ")
@@ -81,10 +81,9 @@ local function CheckCatalog(catalog, id, link, best, preview)
         waiting = true
       elseif preview or Catalog.MatchesItemRoll(entry, link) then
         local rank, priority = BestRank(entry)
-        if not best or priority > best.priority then
-          best = {entry = entry, rank = rank, priority = priority, tier = best and best.tier or entry.tier}
+        if not best or (entry.tier == "T1" and best.tier == "PRE") or (entry.tier == best.tier and priority > best.priority) then
+          best = {entry = entry, rank = rank, priority = priority, tier = entry.tier}
         end
-        if entry.tier == "T1" then best.tier = "T1" end
       end
     end
     entry = entry.nextItemPick
@@ -110,11 +109,13 @@ function Module:AlertMatches(link, id, preview)
           pending = pending or waiting
         end
       end
-      if best then
+      if best and (preview or best.priority >= self:AlertSetting("minimum")) then
+        best.position = Catalog.TierPosition(best.entry, best.tier)
         matches = matches or {tier = best.tier}
         if best.tier == "T1" then matches.tier = "T1" end
         local first = matches[1]
-        if not first or best.priority > first.priority or (best.priority == first.priority and catalog == self.trackedCatalog) then
+        if not first or (best.tier == "T1" and first.tier == "PRE") or (best.tier == first.tier and
+            (best.priority > first.priority or (best.priority == first.priority and catalog == self.trackedCatalog))) then
           table.insert(matches, 1, best)
         else
           matches[#matches + 1] = best
@@ -122,7 +123,7 @@ function Module:AlertMatches(link, id, preview)
       end
     end
   end
-  if matches and (preview or matches[1].priority >= self:AlertSetting("minimum")) then return matches end
+  if matches then return matches end
   return nil, pending
 end
 
@@ -205,9 +206,9 @@ end
 local function ShowTooltip(card)
   GameTooltip:SetOwner(card, "ANCHOR_RIGHT")
   if card.link then GameTooltip:SetHyperlink(card.link) else GameTooltip:SetText(card.message) end
+  local hasHeader
   for _, match in ipairs(card.matches) do
-    GameTooltip:AddLine(match.entry.guideName .. ": " .. match.rank, unpack(COLORS[match.priority]))
-    Widgets.AddGuideRanks(GameTooltip, match.entry)
+    hasHeader = Widgets.AddGuideRanks(GameTooltip, match.entry, hasHeader)
   end
   GameTooltip:AddLine("Click for details. Drag to move. Right-click to dismiss.", 1, 1, 1, true)
   GameTooltip:Show()
@@ -293,8 +294,8 @@ local function RenderRanks(card, matches)
     end
     local spec = match.entry.spec
     row.icon:SetTexture(Widgets.SPEC_ICON_TEXTURES[spec])
-    row:SetText(spec .. " · " .. match.rank .. "    |cffc4c8d1" .. RankSummary(match) .. "|r")
-    row:SetTextColor(unpack(COLORS[match.priority]))
+    row:SetText("|cffffd064" .. spec .. "|r · " .. Widgets.TIER_TEXT[match.tier] .. " " .. match.rank .. "    " .. RankSummary(match))
+    row:SetTextColor(unpack(Widgets.RankColor(match.position)))
     row.icon:Show()
     row:Show()
   end
@@ -333,7 +334,7 @@ function Module:ShowLootAlert(message, link, matches)
   local first = matches[1]
   card.message, card.link, card.matches = message, link, matches
   card.entry, card.priority = first.entry, first.priority
-  local color = COLORS[first.priority]
+  local color = Widgets.RankColor(first.position)
   card.fade:SetVertexColor(color[1], color[2], color[3], 0.16)
   card.stripe:SetColorTexture(unpack(color))
   card.bar:SetColorTexture(unpack(color))
@@ -431,8 +432,8 @@ local function UpdateRollBadge(frame)
     frame:HookScript("OnShow", UpdateRollBadge)
   end
   local match = matches[1]
-  badge.label:SetText(match.entry.spec .. "\n" .. match.rank)
-  badge.label:SetTextColor(unpack(COLORS[match.priority]))
+  badge.label:SetText(match.entry.spec .. "\n" .. Widgets.TIER_TEXT[match.tier] .. " " .. match.rank)
+  badge.label:SetTextColor(unpack(Widgets.RankColor(match.position)))
   badge:Show()
 end
 

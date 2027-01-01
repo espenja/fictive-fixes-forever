@@ -212,7 +212,7 @@ local function CharacterRank(catalog, slot, lane)
   end
   local guide = phase and phase.wowhead or catalog.wowhead
   if not phase and guide and guide.raidTier then raid = entry end
-  if raid and raid.wowhead and raid.wowhead ~= "Pre-BiS" then
+  if raid and raid.wowhead then
     if WOWHEAD_BIS[raid.wowhead] then return "BiS", 1 end
     return guide.raidTier, raid.order.wowhead
   end

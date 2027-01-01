@@ -151,7 +151,7 @@ local function UpdateCatalogView(module)
   module.tracking:SetText(module.trackedCatalog and ("Tracking: " .. module.trackedCatalog.name) or "No guide tracked for this class")
   local hasPhase = catalog.pack.phase1 ~= nil
   module.phaseButton:SetShown(hasPhase)
-  module.phaseLabel:SetText(catalog.phase and "Pre-raid" or "Phase 1")
+  module.phaseLabel:SetText(catalog.phase and "Pre-raid" or "T1")
   local variant = catalog.phase and catalog.preRaid.phaseCatalog.alternate
   module.variantButton:SetShown(not not variant)
   if variant then module.variantLabel:SetText((catalog.alternate or catalog.preRaid.phaseCatalog).phase) end
@@ -474,7 +474,7 @@ local function BuildWindow(module)
   local export = Action(header, "Export IDs", 76, 22, 11, function() ShowItemExport(module) end)
   export:SetPoint("TOPRIGHT", -16, -35)
   module.exportButton = export
-  module.phaseButton, module.phaseLabel = Action(header, "Phase 1", 72, 22, 11, function() TogglePhase(module) end)
+  module.phaseButton, module.phaseLabel = Action(header, "T1", 72, 22, 11, function() TogglePhase(module) end)
   module.phaseButton:SetPoint("TOPRIGHT", export, "TOPLEFT", -6, 0)
   module.variantButton, module.variantLabel = Action(header, "", 108, 22, 11, function() TogglePhase(module, true) end)
   module.variantButton:SetPoint("RIGHT", module.phaseButton, "LEFT", -6, 0)

@@ -14,6 +14,7 @@ local EVENTS = {
   GET_ITEM_INFO_RECEIVED = "OnItemInfo",
   MERCHANT_SHOW = "OnMerchantChanged",
   MERCHANT_CLOSED = "OnMerchantChanged",
+  MODIFIER_STATE_CHANGED = "OnRankModifierChanged",
   BAG_UPDATE_DELAYED = "OnBagsChanged",
   BANKFRAME_CLOSED = "OnBagsChanged",
 }
@@ -127,6 +128,14 @@ Module.options = {
       name = "Open Best in Slot",
       order = 1,
       func = function() Module:Open() end,
+    },
+    tooltipMode = {
+      type = "select", name = "Tooltip rankings", order = 1.5,
+      desc = "Choose which ranks to show for each spec. Hold Shift to see all tiers. The PRE summary shows the best listed pre-raid position.",
+      values = {current = "Current tier only", summary = "Current tier + PRE summary", all = "All tiers"},
+      sorting = {"current", "summary", "all"},
+      get = function() return Addon.db.profile.bisTooltipMode or "summary" end,
+      set = function(_, value) Addon.db.profile.bisTooltipMode = value end,
     },
     badgeStyle = {
       type = "select",

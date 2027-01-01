@@ -101,6 +101,7 @@ local alchemy = Flags("showPanel showHerbs favoritesOnTop sortDescending", {
 local herbSort = Flags("sortDescending", {sortKey = Choices("name source market")})
 local general = {
   bisBadgeStyle = Choices("center topLeft bottomLeft"), bisSpecIconPlacement = Choices("topLeft topRight bottomLeft bottomRight"),
+  bisTooltipMode = Choices("current summary all"),
   bisSpecIconSize = Range(6, 14), mbbButtonScale = Range(0.1, 1.5), whisperCleanupMinMessages = Range(0, 100),
 }
 

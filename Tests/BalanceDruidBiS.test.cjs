@@ -847,14 +847,18 @@ try {
     Enum = {TooltipDataType = {Item = 1}}
     callbacks = {}
     TooltipDataProcessor = {AddTooltipPostCall = function(_, callback) callbacks[#callbacks + 1] = callback end}
+    function PlainLines(tooltip)
+      return (table.concat(tooltip.lines, ", "):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+    end
     function Hover(tooltip, id, name, appended)
       tooltip.lines, tooltip.name, tooltip.primary = {}, name, {id = id}
       local data = appended and {id = id} or tooltip.primary
       for _, callback in ipairs(callbacks) do callback(tooltip, data) end
-      return table.concat(tooltip.lines, ", ")
+      return PlainLines(tooltip)
     end
     ChatFrameUtil = {InsertLink = function(link) chat[#chat + 1] = link end}
     function IsModifiedClick() return shift end
+    function IsShiftKeyDown() return shift end
     function UnitClass() return "Druid", playerClass or "DRUID" end
     MenuUtil = {CreateContextMenu = function(owner, generate)
       guideMenu = {radios = {}, titles = {}}
@@ -1040,6 +1044,7 @@ try {
       function frame:IsOwned(owner) return self.owner == owner end
       function frame:GetItem() return self.name, self.link end
       function frame:GetPrimaryTooltipData() return self.primary end
+      function frame:Rebuild() Hover(self, self.primary.id, self.name) end
       function frame:IsForbidden() return self.forbidden end
       return frame
     end
@@ -1544,7 +1549,7 @@ try {
       expectTag(CharacterNeckSlot.regions[1], "T1 #8", purple)
       expectTag(CharacterBackSlot.regions[1], "T1 #3", purple)
       expectTag(CharacterTrinket0Slot.regions[1], "SIT")
-      expectTag(weapon, "T1#6", purple)
+      expectTag(weapon, "T1#3", purple)
       -- Wowhead ranks these higher than WoWTBC T1 #7 and #3.
       expectTag(hands, "T1 #5", purple)
       expectTag(feet, "T1 #2", purple)
@@ -1882,7 +1887,13 @@ try {
     expectCenteredTag(choice, choice.Icon)
     expectCenteredTag(guaranteed, guaranteed.Icon)
     local rewardTag = bagTag(choice)
-    assert(table.concat(rewardTag.regions[1].rgba, ",") == table.concat(redBorder, ","), "Quest and bag badges should share their red border")
+    assert(table.concat(rewardTag.regions[1].rgba, ",") == "0.92,0.26,0.28,1", "Rank five uses the lower-rank border")
+    questRewards[1][4], questRewards[1][5] = 13360, "Gift of the Elven Magi"
+    QuestInfo_ShowRewards()
+    assert(bagLabel(choice) == "T1" and table.concat(rewardTag.regions[1].rgba, ",") == "1,0.72,0.3,1",
+      "A reused reward button must switch to the orange T1 #4 border, not green PRE #1")
+    questRewards[1][4], questRewards[1][5] = 21318, "Earth Warder's Gloves"
+    QuestInfo_ShowRewards()
     assert(not rewardTag.mouseClick and not rewardTag.mouseMotion and not rewardTag.vendorGuard,
       "A quest badge must leave reward selection and hover alone")
     local badgeStyle = Module.options.args.badgeStyle
@@ -2087,12 +2098,64 @@ try {
     expectDefaultLabels("T1")
     expectClicksOnSlots("guard")
     local tbcTooltip = Hover(GameTooltip, 18727, "Crimson Felt Hat")
-    assert(has(tbcTooltip, "Balance Druid:") and has(tbcTooltip, "WoWTBC Pre-Raid #5: Alt")
-      and has(tbcTooltip, "WoWTBC Realistic #3: Alt") and has(tbcTooltip, "WoWTBC T1 #10: Alt")
+    assert(has(tbcTooltip, "Balance Druid · T1:") and not has(tbcTooltip, "WoWTBC Pre-Raid")
+      and not has(tbcTooltip, "WoWTBC Realistic") and has(tbcTooltip, "WoWTBC #10: Alternative")
+      and has(tbcTooltip, "PRE: #3: Alternative") and has(table.concat(GameTooltip.lines), "|cff61c2ff#3: Alternative|r")
       and has(tbcTooltip, "Do not sell") and not has(tbcTooltip, "Wowhead:"),
       "Keep class heading, guide ranks, and warning on the item tooltip: " .. tbcTooltip)
+    do
+      local wraps = Hover(GameTooltip, 226775, "Feralheart Wraps")
+      assert(wraps:find("^ , FictiveFixesForever, Balance Druid") and has(wraps, "Restoration Druid")
+        and not wraps:find("FictiveFixesForever", 5, true), "One spaced heading must cover both specs: " .. wraps)
+      local cloak = Hover(GameTooltip, 272411, "Arcanoweave Cloak")
+      assert(has(cloak, "Balance Druid · T1:,   Wowhead #3: Pre-BiS,   WoWTBC #3: Alternative,   PRE: #1: BiS"), cloak)
+      local staff = Hover(GameTooltip, 20069, "Ironbark Staff")
+      assert(has(staff, "Balance Druid · T1:,   Wowhead #3: Pre-BiS,   WoWTBC #6: Alternative"), staff)
+      Hover(GameTooltip, 278551, "Matron's Call")
+      assert(has(table.concat(GameTooltip.lines), "|cffcc8fff#2: Great|r"), "Second place uses purple regardless of rating")
+      local dagger = "Gift of the Elven Magi"
+      local current = "Restoration Druid · T1:,   Wowhead #4: Good,   WoWTBC #5: Alternative"
+      local earlier = "Restoration Druid · PRE:,   Wowhead #1: BiS,   WoWTBC #1: BiS,   WoWTBC Realistic #1: BiS"
+      local modes = Module.options.args.tooltipMode
+      local compact = Hover(GameTooltip, 13360, dagger)
+      assert(has(compact, current .. ",   PRE: #1: BiS") and has(compact, "Hold Shift") and not has(compact, earlier), compact)
+      local colored = table.concat(GameTooltip.lines)
+      assert(has(colored, "|cffffd064Restoration Druid|r · |cffcc8fffT1|r") and has(colored, "|cffffffffWowhead|r |cffffb84d#4: Good|r")
+        and has(colored, "|cffeb4247#5: Alternative|r") and has(colored, "|cff8ee4acPRE|r: |cff8fe3b0#1: BiS|r"), colored)
+      GameTooltip:Show()
+      shift = true
+      events.MODIFIER_STATE_CHANGED(Module, "MODIFIER_STATE_CHANGED", "LSHIFT")
+      local expanded = PlainLines(GameTooltip)
+      assert(expanded:find("^ , FictiveFixesForever, ") and not expanded:find("FictiveFixesForever", 5, true))
+      assert(has(expanded, current .. ", " .. earlier) and not has(expanded, "Hold Shift") and has(expanded, "Do not sell"), expanded)
+      shift = nil
+      events.MODIFIER_STATE_CHANGED(Module, "MODIFIER_STATE_CHANGED", "LSHIFT")
+      assert(PlainLines(GameTooltip) == compact, "Return to the compact view without moving the mouse")
+      modes.set(nil, "all")
+      assert(Hover(GameTooltip, 13360, dagger) == expanded and modes.get() == "all")
+      modes.set(nil, "current")
+      local latest = Hover(GameTooltip, 13360, dagger)
+      assert(has(latest, current) and not has(latest, "#1: BiS") and has(latest, "Hold Shift"))
+      assert(has(Hover(ItemRefTooltip, 13961, "Halycon's Muzzle"), "Balance Druid · PRE:"), "Keep PRE-only items visible")
+      shift = true
+      assert(Hover(GameTooltip, 13360, dagger) == expanded)
+      shift = nil
+      modes.set(nil, "summary")
+      assert(Hover(GameTooltip, 13360, dagger) == compact)
+      GameTooltip:Hide()
+      local link = MakeLink(13360, dagger)
+      local matches = Module:AlertMatches(link)
+      assert(matches[1].tier == "T1" and matches[1].rank == "Good" and matches[1].priority == 2)
+      local opts = Module.options.args.alerts
+      opts.set({"minimum"}, 4)
+      assert(not Module:AlertMatches(link), "Pre-raid BiS must not bypass the T1 alert threshold")
+      opts.set({"minimum"}, 1)
+    end
+    shift = true
     local eyeTooltip = Hover(GameTooltip, 13968, "Eye of the Beast")
-    assert(has(eyeTooltip, "Balance Druid:,   Wowhead #4: Pre-BiS,   WoWTBC Pre-Raid #–/1: BiS,   WoWTBC Realistic #–/1: BiS")
+    shift = nil
+    assert(has(eyeTooltip, "Balance Druid · T1:,   Wowhead #4: Pre-BiS, Balance Druid · PRE:,   WoWTBC #–/1: BiS,   WoWTBC Realistic #–/1: BiS")
+      and has(table.concat(GameTooltip.lines), "#–|r/|cff8fe3b01|r")
       and not has(eyeTooltip, "WoWTBC T1"),
       "Split tooltip ranks into an indented line for each guide: " .. eyeTooltip)
     setBagItem(0, 123, "Unlisted item")
@@ -2140,7 +2203,7 @@ try {
     setBagItem(0, 13961, "Halycon's Muzzle")
     expectDefaultLabels("PRE")
     local muzzleTooltip = Hover(GameTooltip, 13961, "Halycon's Muzzle")
-    assert(has(muzzleTooltip, "Balance Druid:,   WoWTBC Pre-Raid #6: Alt,   WoWTBC Realistic #5: Alt"),
+    assert(has(muzzleTooltip, "Balance Druid · PRE:,   WoWTBC #6: Alternative,   WoWTBC Realistic #5: Alternative"),
       "Show another Druid spec's separated guide ranks on its item tooltip: " .. muzzleTooltip)
     assert(bagLabel(BaganatorSlot) == "PRE" and hasClassIcon(bagTag(BaganatorSlot), "DRUID", DRUID_ICON_COORDS),
       "Show only PRE and the Druid icon on item badges")
@@ -2435,15 +2498,16 @@ try {
     assert(Hover(GameTooltip, 10250, "Master's Hat of the Owl") == "")
     local warning = "Do not sell: keep this for a BiS guide for your class."
     local magicTooltip = Hover(GameTooltip, 10250, "Master's Hat of Magic")
-    assert(has(magicTooltip, "Balance Druid:") and has(magicTooltip, "Wowhead #6: BoE/Craftable") and has(magicTooltip, warning),
+    assert(has(magicTooltip, "Balance Druid · T1:") and has(magicTooltip, "Wowhead #6: BoE/Craftable") and has(magicTooltip, warning),
       "Show current-class ranks and the keep warning; got: " .. magicTooltip)
     assert(GameTooltip:IsOwned(otherOwner) and GameTooltip.anchor == "ANCHOR_CURSOR",
       "Tooltip badges must not move ordinary item tooltips; owned=" .. tostring(GameTooltip:IsOwned(otherOwner))
         .. ", anchor=" .. tostring(GameTooltip.anchor))
     local cowlWarning = warning
     local cowlTooltip = Hover(ItemRefTooltip, 226773, "Feralheart Cowl")
-    assert(has(cowlTooltip, "Balance Druid:") and has(cowlTooltip, "Wowhead #")
-      and has(cowlTooltip, "WoWTBC Pre-Raid #") and has(cowlTooltip, ": BiS") and has(cowlTooltip, cowlWarning))
+    assert(cowlTooltip:find("^ , FictiveFixesForever, "), "Linked items need the same spaced heading")
+    assert(has(cowlTooltip, "Balance Druid · T1:,   Wowhead #5: Pre-BiS,   WoWTBC #5: Alternative")
+      and has(cowlTooltip, "Restoration Druid · PRE:") and has(cowlTooltip, cowlWarning))
     assert(Hover(GameTooltip, 226773, "Feralheart Cowl", true) == "")
     assert(Hover(GameTooltip, 123, "Unlisted item") == "")
     local function tooltipBounds(frame)
@@ -3132,14 +3196,15 @@ try {
     assert(pressAction(window, "True BiS"))
     guideMenu.radios["Hybrid BiS"].click()
     pick("Back")
-    assert(row(1).item[1] == 13397 and has(Hover(GameTooltip, 13397, "Stoneskin Gargoyle Cape"), "Wowhead: Set pick"))
+    assert(row(1).item[1] == 13397 and has(Hover(GameTooltip, 13397, "Stoneskin Gargoyle Cape"), "Wowhead Set pick"))
+    assert(has(table.concat(GameTooltip.lines), "|cffadbdcfSet pick|r"), "An unranked set pick should be grey")
     assert(pressAction(window, "WoWTBC Pre-Raid") and not pressAction(window, "Hybrid BiS"))
     pick("Head")
     assert(row(1).item[1] == 226792)
     assert(pressAction(window, "WoWTBC Realistic"))
     assert(row(1).item[1] == 12587, "WoWTBC modes keep their own primary picks")
     assert(pressAction(window, "WoWTBC T1") and row(1).item[1] == 278488)
-    assert(pressAction(window, "Phase 1") and row(1).item[1] == 278488 and not row(2):IsShown())
+    assert(pressAction(window, "T1") and row(1).item[1] == 278488 and not row(2):IsShown())
     pick("Hands")
     assert(row(1).item[1] == 271948 and pressAction(window, "True BiS"))
     assert(not guideMenu.radios["Slot rankings"], "The raid guide only publishes builds")
@@ -3148,7 +3213,7 @@ try {
     pick("Head")
     expectDefaultLabels("T1")
     expectClicksOnSlots("guard")
-    assert(has(Hover(GameTooltip, 226773, "Feralheart Cowl"), "Balance Druid:"))
+    assert(has(Hover(GameTooltip, 226773, "Feralheart Cowl"), "Balance Druid · T1:"))
     RunQuestTimers()
     assert(#screenNotices == notices, "Do not show queued loot notices from a previous tracked spec")
     assert(Module:GetRecentLoot()[1].id == 226773, "Keep the previous spec's loot in history")
@@ -3201,10 +3266,10 @@ try {
     setBagItem(0, 280977, "Grovekeeper Cover")
     expectDefaultLabels("T1")
     expectClicksOnSlots("guard")
-    assert(pressAction(window, "Phase 1") and has(Module.title.Text, "Phase 1 BiS"))
+    assert(pressAction(window, "T1") and has(Module.title.Text, "T1 BiS"))
     assert(row(1).item[1] == 280977 and row(2).item[1] == 252561, "Keep the current slot and the published Phase 1 order")
     assert(not pressAction(window, "WoWTBC.gg link") and not pressAction(window, "WoWTBC Realistic"))
-    assert(Addon.db.char.bisGuide == "druid-restoration" and has(Hover(GameTooltip, 280977, "Grovekeeper Cover"), "Restoration Druid · Phase 1"))
+    assert(Addon.db.char.bisGuide == "druid-restoration" and has(Hover(GameTooltip, 280977, "Grovekeeper Cover"), "Restoration Druid · T1"))
     expectDefaultLabels("T1")
     expectClicksOnSlots("guard")
     row(1):Fire("OnClick", "LeftButton")
@@ -3361,7 +3426,7 @@ try {
       assert(row(1).item[1] == 226798)
       assert(pressAction(window, "WoWTBC Realistic") and row(1).item[1] == 272469)
       assert(pressAction(window, "WoWTBC T1") and row(1).item[1] == 278987)
-      assert(pressAction(window, "Phase 1") and row(1).item[1] == 280987, "Wowhead favors Grovekeeper over Doomwarden")
+      assert(pressAction(window, "T1") and row(1).item[1] == 280987, "Wowhead favors Grovekeeper over Doomwarden")
       pick("Neck")
       assert(pressAction(window, "Slot rankings"))
       guideMenu.radios["Defensive BIS 5pc"].click()
@@ -3402,7 +3467,7 @@ try {
     pick("Head")
     assert(row(1).item[1] == 278488)
     pick("Chest")
-    assert(pressAction(window, "Phase 1") and row(1).item[1] == 280928 and has(Module.title.Text, "Unsealed Wrath"))
+    assert(pressAction(window, "T1") and row(1).item[1] == 280928 and has(Module.title.Text, "Unsealed Wrath"))
     assert(pressAction(window, "Shockadin") and row(1).item[1] == 278935 and has(Module.title.Text, "Shockadin"))
     pick("Trinkets")
     assert(row(1).item[1] == 19289 and pressAction(window, "Unsealed Wrath") and row(1).item[1] == 11815)
@@ -3440,7 +3505,7 @@ try {
     assert(Hover(GameTooltip, 19321, "The Immovable Object") == "", "Browsing Protection on a druid must not track it")
     assert(pressAction(window, "WoWTBC T1"))
     pick("Offhands")
-    assert(row(1).item[1] == 278216 and pressAction(window, "Phase 1") and row(1).item[1] == 278216)
+    assert(row(1).item[1] == 278216 and pressAction(window, "T1") and row(1).item[1] == 278216)
     pick("Head")
     assert(row(1).item[1] == 280937)
     pick("Trinkets")
@@ -3510,7 +3575,7 @@ try {
     row(4):Fire("OnClick", "LeftButton")
     assert(has(details.source.Text, "Raid-gated") and has(details.body.Text, "Onyxia and Ragnaros"))
     assert(pressAction(window, "WoWTBC T1") and row(1).item[1] == 278247)
-    assert(pressAction(window, "Phase 1") and row(1).item[1] == 278247)
+    assert(pressAction(window, "T1") and row(1).item[1] == 278247)
     assert(pressAction(window, "Slot rankings"))
     guideMenu.radios["Phase 1 BiS"].click()
     pick("Legs")
@@ -3539,7 +3604,7 @@ try {
     assert(row(1).item[1] == 13964)
     pick("Offhands")
     assert(row(1).item[1] == 13964, "The same item can be ranked separately for the main and off hand")
-    assert(has(Hover(GameTooltip, 226773, "Feralheart Cowl"), "Balance Druid:"), "Browsing another class must not change current-class labels")
+    assert(has(Hover(GameTooltip, 226773, "Feralheart Cowl"), "Balance Druid · T1:"), "Browsing another class must not change current-class labels")
     expectClicksOnSlots("guard")
     events.CHAT_MSG_LOOT(Module, "CHAT_MSG_LOOT", LOOT_ITEM_SELF:format(MakeLink(12587, "Eye of Rend")))
     RunQuestTimers()
@@ -3554,7 +3619,7 @@ try {
     expectDefaultLabels("PRE")
     setBagItem(0, 278924, "Mooncrusher Handguards")
     expectDefaultLabels("T1")
-    assert(has(Hover(GameTooltip, 278924, "Mooncrusher Handguards"), "Retribution Paladin · Shockadin"),
+    assert(has(Hover(GameTooltip, 278924, "Mooncrusher Handguards"), "Retribution Paladin · T1:,   Shockadin · Wowhead"),
       "A raid alternative in only the second build should keep its tier and source")
     assert(Module:AlertMatches(MakeLink(278924, "Mooncrusher Handguards"))[1].entry.guideName == "Retribution Paladin · Shockadin")
     setBagItem(0, 23203, "Libram of Fervor")
@@ -3680,9 +3745,11 @@ try {
       RunQuestTimers()
       assert(#Module.alertCards == 1 and #Module:GetRecentLoot() == 2, "Don't announce a roll and loot slot twice")
       local alert = Module.alertCards[1]
-      assert(alert.priority == 4 and has(alert.ranks[1].Text, "Balance") and has(alert.ranks[1].Text, "T1 #1"))
+      assert(alert.priority == 4 and has(alert.ranks[1].Text, "Balance") and has(alert.ranks[1].Text, "T1|r |cff8fe3b0#1|r"))
+      assert(table.concat(alert.ranks[1].TextColor, ",") == "0.56,0.89,0.69")
       local roll = Module.rollBadges[GroupLootFrame1]
       assert(roll:IsShown() and has(roll.label.Text, "Balance"))
+      assert(table.concat(roll.label.TextColor, ",") == "0.56,0.89,0.69", "Roll and loot ranks should match")
       Module:ToggleExcluded(entry)
       assert(not roll:IsShown(), "Excluding a drop must hide its active roll badge")
       Module:ToggleExcluded(entry)

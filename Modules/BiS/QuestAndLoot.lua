@@ -51,6 +51,7 @@ local function RefreshQuestRewardTags(module)
       end
       local iconWidth, iconHeight = button.Icon:GetSize()
       StyleItemBadge(tag, button, module.playerClass, specs, iconWidth * 0.9, iconHeight * 0.45)
+      tag.outline:SetColorTexture(unpack(BiS.Widgets.RankColor(specs.position)))
     end
     if tag then SetBadgeShown(tag, specs) end
   end

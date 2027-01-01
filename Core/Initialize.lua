@@ -22,6 +22,7 @@ local defaults = {
       WhisperCleanup = false,
     },
     bisBadgeStyle = "center",
+    bisTooltipMode = "summary",
     bisSpecIconPlacement = "topRight",
     bisSpecIconSize = 10,
     mbbButtonScale = 1,

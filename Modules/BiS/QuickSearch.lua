@@ -129,7 +129,6 @@ local function ShowTooltip(row, link, entry)
   GameTooltip:SetOwner(row, row.icon and "ANCHOR_LEFT" or "ANCHOR_RIGHT")
   if link then GameTooltip:SetHyperlink(link) else GameTooltip:SetText(row.label:GetText()) end
   if entry then
-    GameTooltip:AddLine(entry.guideName, unpack(COLOR.accent))
     W.AddGuideRanks(GameTooltip, entry)
     if entry.suffix then GameTooltip:AddLine("Guide rolls: " .. Catalog.SuffixLabel(entry.suffix), 1, 0.78, 0.36, true) end
     local comparison = M:Comparison(entry)
