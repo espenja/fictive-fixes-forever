@@ -244,17 +244,18 @@ local function RankLabel(entry, pick, wowtbcView, placement)
   local order = wowtbcView and entry.order[wowtbcView][placement] or entry.order.wowhead
   local rank = entry.rank
   if pick then rank = pick.contextLabel or (SPLIT_SLOTS[entry.slot] and pick.position) or "Set pick"
-  elseif wowtbcView then rank = order == 1 and "BiS" or "Alt" end
+  elseif wowtbcView then rank = order == 1 and entry[wowtbcView] == "BiS" and "BiS" or "Alt" end
   local tier, qualifier
   if RANK_COLOR[rank] then
     tier = rank
   else
-    tier, qualifier = rank:match("^([%a ]-)%s*%-%s*(.+)$")
+    -- Keep hyphenated conditions such as "Pre-Expertise Soft Cap BIS" intact.
+    qualifier = rank:match("^(.+) B[iI]S$")
+    if qualifier then tier = "BiS" else tier, qualifier = rank:match("^([%a ]-)%s*%-%s+(.+)$") end
     tier = tier or (rank == "BIS" and "BiS" or rank)
     if not RANK_COLOR[tier] then
       local first, rest = rank:match("^(%a+) (.+)$")
       if first == "BIS" then first = "BiS" end
-      if rest == "BIS" then rest = "BiS" end
       if RANK_COLOR[first] then tier, qualifier = first, rest
       elseif RANK_COLOR[rest] then tier, qualifier = rest, first end
     end
@@ -383,6 +384,8 @@ function Module:ShowSlot(index)
     note = "# = guide order, not a DPS rank."
     if slot[view].combinedWeapon then
       note = "# = position in WoWTBC's combined weapon list."
+    elseif slot[view].alternativesOnly then
+      note = "Off-hand alternatives for a one-handed weapon."
     end
   end
   self.note:SetText(note or "")
@@ -508,8 +511,9 @@ local function CreateGuideViews(module, body)
         module:ShowSlot(module.selected)
       end
       local function IsSetSelected(index) return (module.wowheadSet or 0) == index end
-      menu:CreateRadio("Slot rankings", IsSetSelected, ChooseSet, 0)
-      for index, set in ipairs(module.browseCatalog.wowhead.sets) do
+      local guide = module.browseCatalog.wowhead
+      if #guide.slots > 0 then menu:CreateRadio("Slot rankings", IsSetSelected, ChooseSet, 0) end
+      for index, set in ipairs(guide.sets) do
         menu:CreateRadio(set.name, IsSetSelected, ChooseSet, index)
       end
     end)

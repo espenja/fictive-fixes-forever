@@ -131,7 +131,7 @@ Module.options = {
     badgeStyle = {
       type = "select",
       name = "Item icon badge style",
-      desc = "Choose where BIS appears on bag and quest reward icons. The class icon stays separate at the icon's lower-right corner.",
+      desc = "Choose where T1 (raid guides) or PRE (pre-raid only) appears on bag and quest reward icons.",
       order = 2,
       values = {center = "Center", topLeft = "Upper-left", bottomLeft = "Lower-left"},
       sorting = {"center", "topLeft", "bottomLeft"},

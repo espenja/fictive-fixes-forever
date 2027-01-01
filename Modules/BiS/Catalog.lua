@@ -72,12 +72,12 @@ local function AddWoWTBCSource(entry, info)
   }
 end
 
-local function BuildCatalog(pack, preRaid)
-  local data, wowtbc
-  if preRaid then data = pack.phase1 else data, wowtbc = pack.wowhead, pack.wowtbc end
+local function BuildCatalog(pack, preRaid, data)
+  local wowtbc
+  if not preRaid then data, wowtbc = pack.wowhead, pack.wowtbc end
   local sets = data and data.sets
   local guideName = pack.spec .. " " .. pack.className
-  local phase = preRaid and "Phase 1" or nil
+  local phase = preRaid and (data.variant or "Phase 1") or nil
   local searchName = phase and (guideName .. " · " .. phase) or guideName
   local slots, bySlot, items, guideViews = {}, {}, {}, {all = not phase}
   local catalog = {slots = slots, items = items, guideViews = guideViews, pack = pack, name = guideName,
@@ -127,6 +127,7 @@ local function BuildCatalog(pack, preRaid)
             entry = AddEntry(slot, item)
           end
           entry.wowhead, entry.companion = row[1], row.companion
+          if data.raidTier and row[1] ~= "Pre-BiS" then slot.byItem[item[1]].tier = data.raidTier end
           entry.order.wowhead = position
           slot.wowhead[#slot.wowhead + 1] = entry
           entry.wowheadSource = item.source or row[2]
@@ -139,6 +140,7 @@ local function BuildCatalog(pack, preRaid)
           local slot, item = GetSlot(pick[2]), pick[3]
           local entry = slot.byItem[item[1]] or AddEntry(slot, item)
           entry.wowheadSource = entry.wowheadSource or pick[4]
+          if data.raidTier and not set.preRaid then entry.tier = data.raidTier end
           entry.wowheadUnranked = entry.wowheadUnranked or set.contextLabel or "Set pick"
           local entries = slot.wowheadSets[setIndex]
           if not entries then entries = {}; slot.wowheadSets[setIndex] = entries end
@@ -161,6 +163,7 @@ local function BuildCatalog(pack, preRaid)
           local info = wowtbc.items[id]
           local slot = GetSlot(label or (info.twoHanded and "2H Weapons" or "1H Weapons"))
           if position == "weapon" and not label then slot[rankKey].combinedWeapon = true end
+          if placement.alternativesOnly then slot[rankKey].alternativesOnly = true end
           local entry = slot.byItem[id] or AddEntry(slot, {id, info[1], faction = info.faction, suffix = info.suffix})
           entry.wowtbc = info
           local entries = slot[rankKey][lane]
@@ -169,7 +172,7 @@ local function BuildCatalog(pack, preRaid)
           if not order then order = {}; entry.order[rankKey] = order end
           order[lane] = index - 1
           -- A first pick in either ring or trinket slot wins over an alternative.
-          if index == 2 then
+          if index == 2 and not placement.alternativesOnly then
             entry[rankKey] = "BiS"
           elseif not entry[rankKey] then
             entry[rankKey] = "Alternative"
@@ -181,6 +184,7 @@ local function BuildCatalog(pack, preRaid)
 
   local function CompleteEntry(entry)
     entry.catalog, entry.guideName, entry.spec = catalog, searchName, pack.spec
+    entry.tier = entry.tier or (entry.t1Rank and "T1" or "PRE")
     local guides = {}
     entry.badgeLabels = {}
     for index, guide in ipairs(GUIDE_BADGES) do
@@ -203,6 +207,12 @@ local function BuildCatalog(pack, preRaid)
     local id = entry.item[1]
     entry.price = data and data.reals and data.reals[id]
     entry.acquisition = data and data.acquisition and data.acquisition[id]
+    -- Share raid routes with T1 cards without copying Wowhead's rank.
+    if not entry.acquisition and entry.t1Rank and pack.phase1 and pack.phase1.acquisition then
+      entry.acquisition = pack.phase1.acquisition[id]
+      local alternate = pack.phase1.alternate
+      if not entry.acquisition and alternate then entry.acquisition = alternate.acquisition[id] end
+    end
     if not entry.acquisition and entry.wowheadSource then
       local source = entry.wowheadSource
       entry.acquisition = {title = "Wowhead source", instructions = source, detail = highlight("key", source)}
@@ -215,7 +225,7 @@ local function BuildCatalog(pack, preRaid)
       CompleteEntry(entry)
       if entry.wowheadRepeats then
         for _, repeated in ipairs(entry.wowheadRepeats) do
-          repeated.wowtbc = entry.wowtbc
+          repeated.wowtbc, repeated.tier = entry.wowtbc, entry.tier
           for _, key in ipairs(WOWTBC_RANK_KEYS) do
             repeated[key] = entry[key]
             repeated.order[key] = entry.order[key]
@@ -236,7 +246,11 @@ end
 local function GetPhaseCatalog(catalog)
   if catalog.phase then return catalog end
   if not catalog.pack.phase1 then return end
-  if not catalog.phaseCatalog then catalog.phaseCatalog = BuildCatalog(catalog.pack, catalog) end
+  if not catalog.phaseCatalog then
+    local data = catalog.pack.phase1
+    catalog.phaseCatalog = BuildCatalog(catalog.pack, catalog, data)
+    if data.alternate then catalog.phaseCatalog.alternate = BuildCatalog(catalog.pack, catalog, data.alternate) end
+  end
   return catalog.phaseCatalog
 end
 
@@ -261,7 +275,10 @@ local function GetClassEntries(classToken, id)
         local catalog = GetCatalog(key)
         AddCatalog(catalog)
         local phase = GetPhaseCatalog(catalog)
-        if phase and phase ~= catalog then AddCatalog(phase) end
+        if phase then
+          AddCatalog(phase)
+          if phase.alternate then AddCatalog(phase.alternate) end
+        end
       end
     end
     classItems[classToken] = items
@@ -295,10 +312,14 @@ local function GetClassItemSpecs(classToken, id, link)
       hasSuffix = true
       name = link and LinkName(link)
     end
-    if (not entry.suffix or HasSuffix(name, entry.suffix)) and not (seen and seen[entry.spec]) then
-      if not specs then specs, seen = {}, {} end
-      seen[entry.spec] = true
-      specs[#specs + 1] = entry.spec
+    if not entry.suffix or HasSuffix(name, entry.suffix) then
+      if not specs then specs, seen = {tier = entry.tier}, {} end
+      -- A later raid pick can upgrade the badge even for the same spec.
+      if entry.tier == "T1" then specs.tier = "T1" end
+      if not seen[entry.spec] then
+        seen[entry.spec] = true
+        specs[#specs + 1] = entry.spec
+      end
     end
   end
   -- Bag updates can reuse this list only when every guide accepts any roll.
@@ -336,13 +357,19 @@ local function MatchesItemRoll(badge, link)
   return not badge.suffix or (link and HasSuffix(LinkName(link), badge.suffix))
 end
 
-local function HasPreRaidPick(preRaid, entry)
-  local pick = preRaid.items[entry.item[1]]
+local function HasPick(catalog, entry)
+  local pick = catalog.items[entry.item[1]]
   while pick do
     if pick.slot == entry.slot and pick.suffix == entry.suffix then return true end
     pick = pick.nextItemPick
   end
   return false
+end
+
+local function AlreadyListed(catalog, entry)
+  local base = catalog.preRaid
+  if not base then return false end
+  return HasPick(base, entry) or (catalog ~= base.phaseCatalog and HasPick(base.phaseCatalog, entry))
 end
 
 local aliases = {
@@ -398,7 +425,7 @@ local function FindItems(query, results, sourceLabels)
       -- items need a scan to preserve the guide's display order.
       if not entry.nextItemPick then
         if (not linkID or not entry.suffix or HasSuffix(linkName, entry.suffix))
-            and (not catalog.preRaid or not HasPreRaidPick(catalog.preRaid, entry)) then
+            and not AlreadyListed(catalog, entry) then
           results[#results + 1] = entry
         end
         return
@@ -414,7 +441,7 @@ local function FindItems(query, results, sourceLabels)
           matches = name ~= "" and entry.searchName:find(name, 1, true) or (query == "")
           if sourceQuery then source = SourceMatch(entry, sourceQuery) end
         end
-        if (matches or source) and (not catalog.preRaid or not HasPreRaidPick(catalog.preRaid, entry)) then
+        if (matches or source) and not AlreadyListed(catalog, entry) then
           results[#results + 1] = entry
           if source and sourceLabels then sourceLabels[entry] = source end
         end
@@ -425,7 +452,10 @@ local function FindItems(query, results, sourceLabels)
     local catalog = GetCatalog(key)
     Search(catalog)
     local phase = GetPhaseCatalog(catalog)
-    if phase then Search(phase) end
+    if phase then
+      Search(phase)
+      if phase.alternate then Search(phase.alternate) end
+    end
   end
 end
 

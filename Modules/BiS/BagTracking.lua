@@ -43,7 +43,7 @@ local function SetBagTag(module, button, visible, protect, classToken, specs)
       tag = CreateBadge(button.widgetContainer or button)
       module.bagTags[button] = tag
     end
-    StyleItemBadge(tag, button, classToken, specs, 28, 12)
+    StyleItemBadge(tag, button, classToken, specs, specs and specs.tier == "PRE" and 24 or 20, 12)
     if protect and not tag.vendorGuard then
       -- Consume clicks on our own frame without changing the secure bag button.
       local guard = CreateFrame("Button", nil, tag)

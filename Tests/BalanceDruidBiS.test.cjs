@@ -51,6 +51,7 @@ function guideAudit(html) {
   const expected = [];
   const reals = new Map();
   const sets = [];
+  const situations = [];
   const setLabels = {Wrist: "Wrists", Weapon: "2H Weapons", Idol: "Idols",
     "Ring 1": "Rings", "Ring 2": "Rings", "Trinket 1": "Trinkets", "Trinket 2": "Trinkets"};
   let heading;
@@ -60,7 +61,7 @@ function guideAudit(html) {
   for (const [, title, table] of article.matchAll(contents)) {
     if (title) {
       heading = text(title);
-      const isGuideSection = /^(?:Best in Slot |Reals Vendor )/.test(heading);
+      const isGuideSection = /^(?:Best in Slot |Reals Vendor |Situational Items )/.test(heading);
       skipDuplicateSection = isGuideSection && seenSections.has(heading);
       if (isGuideSection && !skipDuplicateSection) seenSections.add(heading);
       continue;
@@ -87,6 +88,22 @@ function guideAudit(html) {
         return links.map(([, id, name], i) => [slot, setLabels[slot] ?? slot, Number(id), text(name),
           links.length === 1 ? "" : ["Alliance", "Horde"][i], sources[i]].join("\t"));
       }));
+    }
+    if (columns === "Situation|Item|Source|Item Type" && heading?.startsWith("Situational Items")) {
+      const slotLabels = {Trinket: "Trinkets", Feet: "Feet", Chest: "Chest", "Main Hand": "1H Weapons", "Off Hand": "Offhands"};
+      for (const [situation, itemCell, sourceCell, slotCell] of rows) {
+        const slot = slotLabels[text(slotCell)];
+        assert(slot, `Unknown situational slot: ${text(slotCell)}`);
+        const links = [...itemCell.matchAll(itemLink)];
+        const source = text(sourceCell);
+        const sources = links.length === 1 ? [source] : source.split(" or ");
+        assert(links.length && sources.length === links.length);
+        for (const [i, [link, id, name]] of links.entries()) {
+          const after = text(itemCell.slice(links[i].index + link.length, links[i + 1]?.index));
+          const faction = after.match(/^\((Alliance|Horde)\)/)?.[1] ?? "";
+          situations.push(["Situational Items", text(situation), slot, Number(id), text(name), faction, sources[i]].join("\t"));
+        }
+      }
     }
     if (columns !== "Rank|Item|Source") continue;
     const label = labels[heading?.match(/^Best in Slot (.+) for Balance Druid in WoW: Forever$/)?.[1]];
@@ -147,8 +164,9 @@ function guideAudit(html) {
     end
     return table.concat(rows, "\\n")
   `, "read bundled Balance gear sets").split("\n");
-  assert.deepEqual(setPicks, sets.flatMap((rows, i) => rows.map(row => names[i] + "\t" + row)),
-    "Balance gear sets differ from Wowhead (set, position, slot, ID, name, faction, source)");
+  assert(situations.length, "No Balance situational gear found");
+  assert.deepEqual(setPicks, [...sets.flatMap((rows, i) => rows.map(row => names[i] + "\t" + row)), ...situations],
+    "Balance gear sets or situational picks differ from Wowhead (set, position, slot, ID, name, faction, source)");
   const vendor = execute(`
     local prices = {}
     for id, price in pairs(addonTable.BiSGuides["druid-balance"].wowhead.reals) do prices[#prices + 1] = id .. ":" .. price end
@@ -159,7 +177,7 @@ function guideAudit(html) {
   assert(updated, "No revision date found in the Wowhead guide's HTML");
   const snapshot = execute('return addonTable.BiSGuides["druid-balance"].wowhead.updated', "read bundled guide revision");
   assert.equal(snapshot, updated, "Review the updated guide before changing its bundled revision");
-  console.log(`Wowhead ${updated}: ${actual.length} ranked picks across ${new Set(actual.map(line => line.split("\t")[0])).size} slots, ${setPicks.length} picks across both sets, and ${vendor.length} Reals prices match.`);
+  console.log(`Wowhead ${updated}: ${actual.length} ranked picks across ${new Set(actual.map(line => line.split("\t")[0])).size} slots, ${setPicks.length - situations.length} picks across two sets, ${situations.length} situational picks, and ${vendor.length} Reals prices match.`);
 }
 
 function rankedGuideAudit(html, resto = false) {
@@ -175,7 +193,7 @@ function rankedGuideAudit(html, resto = false) {
   assert(tabStart >= 0, `Missing ${spec} gear set tabs`);
   const setTabs = html.slice(tabStart);
   const tabPattern = resto ? /\[tab name=\\"([^"\\]+)\\"\]/g : /\[tab name=\\"([^"\\]+)\\" icon=/g;
-  const setCount = resto ? 3 : 4;
+  const setCount = 3;
   const setNames = [...setTabs.matchAll(tabPattern)].slice(0, setCount)
     .map(match => resto ? match[1].replace(/^Pre-Raid /, "") : match[1]);
   const reals = [];
@@ -207,7 +225,7 @@ function rankedGuideAudit(html, resto = false) {
           if (isSet) {
             const position = text(rankOrSlot);
             const slot = ({"Ring 1": "Rings", "Ring 2": "Rings", "Trinket 1": "Trinkets", "Trinket 2": "Trinkets",
-              Wrist: "Wrists", "Main Hand": resto ? "1H Weapons" : "2H Weapons", "Off Hand": "Offhands", Ranged: "Idols"})[position] ?? position;
+              Wrist: "Wrists", "Main Hand": resto && id !== "266153" ? "1H Weapons" : "2H Weapons", "Off Hand": "Offhands", Ranged: "Idols"})[position] ?? position;
             expectedSets.push([setNames[set - 1], position, slot, id, name, suffix, source]);
           } else {
             const itemSource = links.length === 1 ? "" : resto ? text(sourceCell.split(/<br\b[^>]*>/i)[index])
@@ -247,8 +265,9 @@ function rankedGuideAudit(html, resto = false) {
   const actualSets = execute(`
     local records = {}
     local pack = addonTable.BiSGuides[${JSON.stringify(key)}]
-    for _, data in ipairs(${resto ? "{pack.phase1, pack.wowhead}" : "{pack.wowhead}"}) do
+    for _, data in ipairs({pack.phase1, pack.wowhead}) do
       for _, set in ipairs(data.sets) do
+        ${resto ? "" : 'if data == pack.wowhead and set.name ~= "Recommended Pre-BiS" then break end'}
         for _, pick in ipairs(set.picks) do
           records[#records + 1] = table.concat({set.name, pick[1], pick[2], pick[3][1], pick[3][2],
             pick[3].suffix or "", pick[4]}, "\\t")
@@ -301,45 +320,58 @@ function tankGuideAudit(html) {
         const links = [...itemCell.matchAll(/href="[^"]*\/item=(\d+)\/[^"?]+(?:\?bonus=(\d+))?"[^>]*>([\s\S]*?)<\/a>/g)];
         assert(links.length, `Missing Tank item link: ${text(itemCell)}`);
         const source = text(sourceCell);
+        const token = sourceCell.match(/href="[^"]*\/item=(\d+)\/[^"]+"[^>]*>([\s\S]*?)<\/a>/);
         const niche = header.startsWith("Niche");
         const [tier, ...qualifier] = text(rankCell.replace(/](?=<span)/, " ")).split(" ");
         const rank = (tier.toUpperCase() === "BIS" ? "BiS" : tier) + (qualifier.length ? ` - ${qualifier.join(" ")}` : "");
         for (const [linkIndex, link] of links.entries()) {
           const [anchor, id, bonus, label] = link;
           const name = text(label);
+          const part = links.length > 1 ? sourceCell.split(/<br\b[^>]*>/i)[linkIndex] : "";
+          const itemSource = text(part);
+          const faction = /side_horde|Warsong Outriders|The Defilers|Revantusk/.test(part) || id === "12544" ? "Horde"
+            : /side_alliance|Silverwing Sentinels|The League of Arathor|Saving Sharpbeak/.test(part) || ["20059", "260205"].includes(id) ? "Alliance" : "";
           if (niche) {
-            expectedNiches.push([text(rankCell), slot, id, name, source].join("\t"));
+            expectedNiches.push([text(rankCell), slot, id, name, sourceText(itemSource || source), faction].join("\t"));
             continue;
           }
           const rolls = text(itemCell.slice(link.index + anchor.length)).match(/^\((.*)\)$/)?.[1];
           const suffixes = rolls ? rolls.split(/,\s*/).map(suffixText).join(",") : "";
-          const itemSource = links.length > 1 ? text(sourceCell.split(/<br\b[^>]*>/i)[linkIndex]) : "";
-          const faction = /Warsong Outriders|The Defilers|Revantusk/.test(itemSource) || id === "12544" ? "Horde"
-            : /Silverwing Sentinels|The League of Arathor|Saving Sharpbeak/.test(itemSource) ? "Alliance" : "";
-          expectedRanks.push([slot, index + 1, rank, id, name, suffixes, bonus ?? "", sourceText(source), itemSource, faction].join("\t"));
+          expectedRanks.push([slot, index + 1, rank, id, name, suffixes, bonus ?? "", sourceText(source), itemSource, faction,
+            token?.[1] ?? "", token ? text(token[2]) : ""].join("\t"));
           const price = source.match(/^(\d+) Tarnished Undermine Real$/);
           if (price) prices.push(`${id}:${price[1]}`);
         }
       });
     }
   }
-  for (const card of html.split(/<div class="wow-gear-slot"\s/).slice(1)) {
-    const item = card.match(/<a class="wow-gear-slot-name"([^>]*)>([^<]*)<\/a>/);
-    if (!item) continue;
-    const [, attributes, label] = item;
-    const id = attributes.match(/href="[^"]*\/item=(\d+)\//)?.[1];
-    if (!id) continue;
-    const number = card.match(/data-slot-id="(\d+)"/)?.[1];
-    assert(placements[number], `Unknown Feral Tank gear planner slot: ${number}`);
-    const [position, group = position] = placements[number];
-    const name = text(label);
-    const suffix = name.match(/ of the Champion$/)?.[0] ?? "";
-    const bonus = attributes.match(/bonus=(\d+)/)?.[1] ?? "";
-    expectedSet.push([position, group, id, name, suffix, bonus].join("\t"));
+  const tabs = new Map([...html.matchAll(/<button\b[^>]*data-href="#(bis-sets-[^"]+)"[^>]*>(.*?)<\/button>/g)]
+    .map(([, id, label]) => [id, text(label)]));
+  const panels = html.split(/id="tab-(bis-sets-[^"]+)"/);
+  assert.equal(tabs.size, 3, "Save all three Feral Tank build tabs");
+  for (let i = 1; i < panels.length; i += 2) {
+    const tab = tabs.get(panels[i]);
+    assert(tab, `Unknown Tank gear pane: ${panels[i]}`);
+    const before = expectedSet.length;
+    for (const card of panels[i + 1].split(/<div class="wow-gear-slot"\s/).slice(1)) {
+      const item = card.match(/<a class="wow-gear-slot-name"([^>]*)>([^<]*)<\/a>/);
+      if (!item) continue;
+      const [, attributes, label] = item;
+      const id = attributes.match(/href="[^"]*\/item=(\d+)\//)?.[1];
+      if (!id) continue;
+      const number = card.match(/data-slot-id="(\d+)"/)?.[1];
+      assert(placements[number], `Unknown Feral Tank gear planner slot: ${number}`);
+      const [position, group = position] = placements[number];
+      const name = text(label);
+      const suffix = name.match(/ of the Champion$/)?.[0] ?? "";
+      const bonus = attributes.match(/bonus=(\d+)/)?.[1] ?? "";
+      expectedSet.push([tab, position, group, id, name, suffix, bonus, id === "20071" ? "Alliance" : ""].join("\t"));
+    }
+    assert(expectedSet.length > before, `Open ${tab} and wait for the gear planner to load`);
   }
   assert(expectedRanks.length && expectedSet.length && expectedNiches.length && prices.length,
-    "Save the rendered Wowhead Tank guide content after the gear planner loads");
-  const data = 'local guide = addonTable.BiSGuides["druid-feral-tank"].wowhead';
+    "Save the rendered Wowhead Tank guide content after all gear planners load");
+  const data = 'local pack = addonTable.BiSGuides["druid-feral-tank"]; local guide = pack.phase1';
   const actualRanks = execute(`${data}
     local records = {}
     for _, slot in ipairs(guide.slots) do
@@ -347,7 +379,7 @@ function tankGuideAudit(html) {
         for _, item in ipairs(row[3]) do
           records[#records + 1] = table.concat({slot.label, index, row[1], item[1], item[2],
             item.suffix and table.concat(item.suffix, ",") or "", item.bonus or "", (row[2]:gsub(" / ", " ")),
-            item.source or "", item.faction or ""}, "\\t")
+            item.source or "", item.faction or "", item.token and item.token[1] or "", item.token and item.token[2] or ""}, "\\t")
         end
       end
     end
@@ -355,16 +387,22 @@ function tankGuideAudit(html) {
   `, "read Feral Tank slot rankings").split("\n");
   const actualSet = execute(`${data}
     local records = {}
-    for _, pick in ipairs(guide.sets[1].picks) do
-      local item = pick[3]
-      records[#records + 1] = table.concat({pick[1], pick[2], item[1], item[2], item.suffix or "", item.bonus or ""}, "\\t")
+    for _, mode in ipairs({guide, pack.wowhead}) do
+      for _, set in ipairs(mode.sets) do
+        if not set.contextLabel then
+          for _, pick in ipairs(set.picks) do
+            local item = pick[3]
+            records[#records + 1] = table.concat({set.name, pick[1], pick[2], item[1], item[2], item.suffix or "", item.bonus or "", item.faction or ""}, "\\t")
+          end
+        end
+      end
     end
     return table.concat(records, "\\n")
-  `, "read Feral Tank overall set").split("\n");
+  `, "read Feral Tank gear planners").split("\n");
   const actualNiches = execute(`${data}
     local records = {}
-    for _, pick in ipairs(guide.sets[2].picks) do
-      records[#records + 1] = table.concat({pick[1], pick[2], pick[3][1], pick[3][2], pick[4]}, "\\t")
+    for _, pick in ipairs(guide.sets[3].picks) do
+      records[#records + 1] = table.concat({pick[1], pick[2], pick[3][1], pick[3][2], (pick[4]:gsub(" / ", " ")), pick[3].faction or ""}, "\\t")
     end
     return table.concat(records, "\\n")
   `, "read Feral Tank situational trinkets").split("\n");
@@ -380,15 +418,111 @@ function tankGuideAudit(html) {
   console.log(`Wowhead Feral Tank: ${actualRanks.length} ranked picks, ${actualSet.length} set placements, ${actualNiches.length} situational trinkets, and ${prices.length} published Reals prices match.`);
 }
 
-function paladinGuideAudit(html, spec) {
-  const protection = spec === "Protection";
+function retributionGuideAudit(html) {
+  const labels = {head: "Head", shoulder: "Shoulders", back: "Back", chest: "Chest", wrist: "Wrists", hand: "Hands",
+    waist: "Waist", leg: "Legs", feet: "Feet", neck: "Neck", ring: "Rings", trinket: "Trinkets",
+    "two-hand-weapon": "2H Weapons", libram: "Relics"};
+  const positions = {1: "Head", 2: "Neck", 3: "Shoulders", 5: "Chest", 6: "Waist", 7: "Legs", 8: "Feet", 9: "Wrists",
+    10: "Hands", 11: "Ring 1", 12: "Ring 2", 13: "Trinket 1", 14: "Trinket 2", 15: "Back", 16: "Main Hand", 18: "Relics"};
+  const names = new Map([...html.matchAll(/<button\b[^>]*data-href="#(best-in-slot-sets-[^"]+)"[^>]*>([\s\S]*?)<\/button>/gi)]
+    .map(m => [m[1], text(m[2])]));
+  const modes = {"pre-raid": "wowhead", "unsealed-wrath": "phase1", shockadin: "phase1.alternate"};
+  const prices = new Set();
+  const panels = html.split(/<div\b[^>]*id="tab-/i).slice(1);
+  for (const [mode, field] of Object.entries(modes)) {
+    const ranks = [], sets = [], indexes = new Map();
+    for (const panel of panels) {
+      const id = panel.slice(0, panel.indexOf('"'));
+      if (names.has(id)) {
+        const name = names.get(id);
+        const build = name.startsWith("Pre-Raid:") ? "pre-raid" : name.endsWith("(UW)") ? "unsealed-wrath" : "shockadin";
+        if (mode !== build) continue;
+        assert.match(panel, /<section class="gear-planner"[^>]*data-tab="gear"/, `Load ${name} before saving HTML`);
+        const start = sets.length;
+        for (const card of panel.split(/<div class="wow-gear-slot"\s/).slice(1)) {
+          const item = card.match(/<a class="wow-gear-slot-name"[^>]*href="[^"]*\/forever\/item=(\d+)\/[^"?]+"[^>]*>([^<]*)<\/a>/);
+          if (!item) continue;
+          const pos = positions[card.match(/data-slot-id="(\d+)"/)?.[1]];
+          assert(pos, `Unknown ${name} position`);
+          const slot = pos.startsWith("Ring") ? "Rings" : pos.startsWith("Trinket") ? "Trinkets" : pos === "Main Hand" ? "2H Weapons" : pos;
+          sets.push([name, pos, slot, item[1], text(item[2])].join("\t"));
+        }
+        assert.equal(sets.length - start, 16, `Incomplete ${name} Gear pane`);
+        continue;
+      }
+      const section = id.match(/^(.+)-rankings-(.+)$/);
+      if (!section) continue;
+      const slot = labels[section[1]];
+      const scope = section[2] === "pre-raid-fast-shockadin" ? "pre-raid" : section[2];
+      assert(slot && modes[scope], `Unknown Retribution table: ${id}`);
+      if (scope !== mode) continue;
+      const table = panel.match(/<table\b[^>]*>([\s\S]*?)<\/table>/i);
+      assert(table, `Missing ${id} table`);
+      const [header, ...rows] = [...table[1].matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map(row =>
+        [...row[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(m => m[1]));
+      assert.deepEqual(header.map(text), ["Rank", "Item", "Source"]);
+      for (const [rank, items, source] of rows) {
+        const index = (indexes.get(slot) ?? 0) + 1;
+        indexes.set(slot, index);
+        const picks = items.split(/<br\b[^>]*>/i);
+        const sources = source.split(/<br\b[^>]*>/i).map(text);
+        assert(picks.length === 1 || sources.length === 1 || picks.length === sources.length);
+        picks.forEach((cell, i) => {
+          const item = cell.match(/href="[^"]*\/forever\/item=(\d+)\//);
+          assert(item, `Missing ${id} item in row ${index}`);
+          const faction = cell.match(/side_(alliance|horde)\.gif/i)?.[1];
+          const name = text(cell);
+          ranks.push([slot, index, text(rank), item[1], name, sources.join(" / "),
+            picks.length > 1 && sources.length > 1 ? sources[i] : "", faction ? faction[0].toUpperCase() + faction.slice(1) : "",
+            name.match(/ of Healing$/)?.[0] ?? ""].join("\t"));
+          const price = text(source).match(/(\d+)x Tarnished Undermine Real$/);
+          if (price) prices.add(`${item[1]}:${price[1]}`);
+        });
+      }
+    }
+    assert.equal(indexes.size, Object.keys(labels).length);
+    assert.equal(sets.length, mode === "pre-raid" ? 48 : 16);
+    const data = `local guide = addonTable.BiSGuides["paladin-retribution"].${field}`;
+    const bundled = execute(`${data}
+      local rows = {}
+      for _, slot in ipairs(guide.slots) do
+        for i, row in ipairs(slot.rows) do
+          for _, item in ipairs(row[3]) do
+            rows[#rows + 1] = table.concat({slot.label, i, row[1], item[1], item[2], row[2], item.source or "",
+              item.faction or "", item.suffix or ""}, "\\t")
+          end
+        end
+      end
+      for _, set in ipairs(guide.sets) do
+        for _, pick in ipairs(set.picks) do
+          rows[#rows + 1] = table.concat({set.name, pick[1], pick[2], pick[3][1], pick[3][2]}, "\\t")
+        end
+      end
+      return table.concat(rows, "\\n")
+    `, `read Retribution ${mode}`).split("\n");
+    assert.deepEqual(bundled, [...ranks, ...sets], `Retribution ${mode} rankings or sets differ`);
+    console.log(`Wowhead Retribution ${mode}: ${ranks.length} ranked picks, ${sets.length} set placements match.`);
+  }
+  const bundledPrices = execute(`
+    local prices = {}
+    for id, cost in pairs(addonTable.BiSGuides["paladin-retribution"].wowhead.reals) do prices[#prices + 1] = id .. ":" .. cost end
+    return table.concat(prices, "\\n")
+  `, "read Retribution Reals prices").split("\n");
+  assert.deepEqual(bundledPrices.sort(), [...prices].sort());
+  console.log(`Wowhead Retribution: ${prices.size} Reals prices match.`);
+}
+
+function protectionGuideAudit(html) {
+  const spec = "Protection";
+  html = html.replace(/<noscript\b[^>]*>[\s\S]*?<\/noscript>/gi, "");
   const slots = {
     "Head Armor": "Head", "Shoulder Armor": "Shoulders", "Back Armor": "Back", "Chest Armor": "Chest",
     "Wrist Armor": "Wrists", "Hand Armor": "Hands", "Waist Armor": "Waist", "Leg Armor": "Legs", "Feet Armor": "Feet",
-    "Neck Jewelry": "Neck", "Ring Jewelry": "Rings", Trinkets: "Trinkets", "Two-Handed Weapons": "2H Weapons", Librams: "Relics",
+    "Neck Jewelry": "Neck", "Ring Jewelry": "Rings", "Offensive Trinkets": "Trinkets", "Defensive Trinkets": "Trinkets", Librams: "Relics",
     "One-Handed Weapons": "1H Weapons", Shields: "Offhands",
   };
   const rankings = [], builds = [], prices = [];
+  let trinketRows = 0;
   for (const section of html.split(/<h3\b[^>]*>/i)) {
     const heading = section.match(new RegExp(`^Best in Slot (.+?) for ${spec} Paladin in WoW: Forever</h3>`));
     if (!heading) continue;
@@ -400,32 +534,29 @@ function paladinGuideAudit(html, spec) {
       [...row[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(cell => cell[1]));
     assert.deepEqual(columns.map(text), ["Rank", "Item", "Source"]);
     for (const [index, [rank, items, source]] of rows.entries()) {
-      const byItem = items.split(/<br\b[^>]*>/i);
-      const sources = source.split(/<br\b[^>]*>/i).map(text);
-      assert(byItem.length === 1 || byItem.length === sources.length);
-      byItem.forEach((cell, itemIndex) => {
-        const link = cell.match(/<a\b[^>]*href="[^"]*\/forever\/item=(\d+)\/[^"?]+"[^>]*>([\s\S]*?)<\/a>/i);
-        assert(link, `Missing ranked item in ${heading[1]} row ${index + 1}`);
-        const faction = cell.match(/side_(alliance|horde)\.gif/i)?.[1];
-        const name = text(cell);
-        const suffix = name.match(/ of the (?:Defender|Sorcerer)$/)?.[0] ?? "";
-        rankings.push([slot, index + 1, text(rank), link[1], protection ? name : text(link[2]), sources.join(" / "),
-          byItem.length > 1 ? sources[itemIndex] : "", faction ? faction[0].toUpperCase() + faction.slice(1) : "", suffix].join("\t"));
-        const cost = sources[itemIndex]?.match(/^(?:Sold by Pix Xizzix for )?(\d+)x? Tarnished Undermine Real$/);
-        if (cost) prices.push(`${link[1]}:${cost[1]}`);
-      });
+      const link = items.match(/href="[^"]*\/forever\/item=(\d+)\//);
+      assert(link, `Missing item in ${heading[1]} row ${index + 1}`);
+      assert.equal((items.match(/href="[^"]*\/forever\/item=/g) ?? []).length, 1);
+      const name = text(items);
+      const suffix = name.match(/ of the Defender$/)?.[0] ?? "";
+      const sourceText = source.split(/<br\b[^>]*>/i).map(text).join(" / ");
+      const order = slot === "Trinkets" ? ++trinketRows : index + 1;
+      rankings.push([slot, order, text(rank), link[1], name, sourceText, suffix].join("\t"));
+      const cost = sourceText.match(/^(\d+)x? Tarnished Undermine Real$/);
+      if (cost) prices.push(`${link[1]}:${cost[1]}`);
     }
   }
   const gearSlots = {1: "Head", 2: "Neck", 3: "Shoulders", 5: "Chest", 6: "Waist", 7: "Legs", 8: "Feet",
     9: "Wrists", 10: "Hands", 11: "Ring 1", 12: "Ring 2", 13: "Trinket 1", 14: "Trinket 2", 15: "Back",
     16: "Main Hand", 17: "Off Hand", 18: "Relics"};
-  const tabPrefix = protection ? /<div\b[^>]*id="tab-bis-lists-/i : /<div\b[^>]*id="tab-best-in-slot-sets-unsealed-wrath-/i;
-  const tabLabels = protection ? {defensive: "Defensive", balanced: "Balanced", offensive: "Offensive", budget: "Budget"}
-    : {"6-set-soulforge": "6-set Soulforge", "4-set-soulforge": "4-set Soulforge"};
+  const tabPrefix = /<div\b[^>]*id="tab-bis-lists-/i;
+  const tabLabels = {"defensive-balanced": "Defensive/Balanced", "standard-offensive": "Standard Offensive",
+    "soc-offensive": "SoC Offensive", "shockprot-offensive": "Shockprot Offensive",
+    "pre-raid-bis": "Pre-Raid BIS", "budget-pre-raid": "Budget Pre-Raid"};
   const foundBuilds = [];
   for (const tab of html.split(tabPrefix).slice(1)) {
     const name = tabLabels[tab.slice(0, tab.indexOf('"'))];
-    if (!name) continue;
+    assert(name, "Unknown Protection gear tab");
     foundBuilds.push(name);
     const gear = tab.match(/<section class="gear-planner"[^>]*data-tab="gear"[^>]*>/i);
     assert(gear, `Load the ${name} Gear pane before saving HTML`);
@@ -434,25 +565,26 @@ function paladinGuideAudit(html, spec) {
       const anchor = card.match(/<a class="wow-gear-slot-name"[^>]*href="[^"]*\/forever\/item=(\d+)\/[^"?]+"[^>]*>([^<]*)<\/a>/);
       if (!anchor) continue;
       const position = gearSlots[card.match(/data-slot-id="(\d+)"/)?.[1]];
-      assert(position, "Unknown Retribution gear planner position");
+      assert(position, "Unknown Protection gear planner position");
       const group = position.startsWith("Ring") ? "Rings" : position.startsWith("Trinket") ? "Trinkets"
-        : position === "Main Hand" ? (protection ? "1H Weapons" : "2H Weapons") : position === "Off Hand" ? "Offhands" : position;
+        : position === "Main Hand" ? "1H Weapons" : position === "Off Hand" ? "Offhands" : position;
       const itemName = text(anchor[2]);
       picks.push([name, position, group, anchor[1], itemName, itemName.match(/ of the Defender$/)?.[0] ?? ""].join("\t"));
     }
-    assert.equal(picks.length, protection ? 17 : 16, `Incomplete ${name} Gear pane in snapshot`);
+    assert.equal(picks.length, 17, `Incomplete ${name} Gear pane in snapshot`);
     builds.push(...picks);
   }
-  assert.deepEqual(foundBuilds.sort(), Object.values(tabLabels).sort());
+  assert.deepEqual(foundBuilds, Object.values(tabLabels));
   assert(rankings.length && prices.length, `Save the rendered ${spec} guide with all Gear panes loaded`);
-  const data = `local guide = addonTable.BiSGuides["paladin-${spec.toLowerCase()}"].wowhead`;
+  const data = `local pack = addonTable.BiSGuides["paladin-protection"]
+    local guide = pack.phase1`;
   const actualRanks = execute(`${data}
     local records = {}
     for _, slot in ipairs(guide.slots) do
       for index, row in ipairs(slot.rows) do
         for _, item in ipairs(row[3]) do
           records[#records + 1] = table.concat({slot.label, index, row[1], item[1], item[2], row[2],
-            item.source or "", ${protection ? '""' : 'item.faction or ""'}, item.suffix or ""}, "\\t")
+            item.suffix or ""}, "\\t")
         end
       end
     end
@@ -460,9 +592,11 @@ function paladinGuideAudit(html, spec) {
   `, `read ${spec} slot rankings`).split("\n");
   const actualBuilds = execute(`${data}
     local records = {}
-    for _, set in ipairs(guide.sets) do
-      for _, pick in ipairs(set.picks) do
-        records[#records + 1] = table.concat({set.name, pick[1], pick[2], pick[3][1], pick[3][2], pick[3].suffix or ""}, "\\t")
+    for _, guideData in ipairs({guide, pack.wowhead}) do
+      for _, set in ipairs(guideData.sets) do
+        for _, pick in ipairs(set.picks) do
+          records[#records + 1] = table.concat({set.name, pick[1], pick[2], pick[3][1], pick[3][2], pick[3].suffix or ""}, "\\t")
+        end
       end
     end
     return table.concat(records, "\\n")
@@ -472,7 +606,7 @@ function paladinGuideAudit(html, spec) {
     for id, price in pairs(guide.reals) do rows[#rows + 1] = id .. ":" .. price end
     return table.concat(rows, "\\n")
   `, `read ${spec} Reals prices`).split("\n");
-  assert.deepEqual(actualRanks, rankings, `${spec} Wowhead slot ranks, faction icons, sources, or suffixes differ`);
+  assert.deepEqual(actualRanks, rankings, `${spec} Wowhead Phase 1 slot ranks, sources, or suffixes differ`);
   assert.deepEqual(actualBuilds, builds, `${spec} Wowhead builds differ`);
   const publishedIds = new Set(prices.map(price => price.split(":")[0]));
   assert.deepEqual(actualPrices.filter(row => publishedIds.has(row.split(":")[0])).sort(), prices.sort());
@@ -483,7 +617,7 @@ function holyGuideAudit(html) {
   const slots = {
     "Head Armor": "Head", "Shoulder Armor": "Shoulders", "Back Armor": "Back", "Chest Armor": "Chest",
     "Wrist Armor": "Wrists", "Hand Armor": "Hands", "Waist Armor": "Waist", "Leg Armor": "Legs", "Feet Armor": "Feet",
-    "Neck Jewelry": "Neck", "Ring Jewelry": "Rings", Trinkets: "Trinkets", Weapons: "Weapons", Offhands: "Offhands", Librams: "Relics",
+    "Neck Jewelry": "Neck", "Ring Jewelry": "Rings", Trinkets: "Trinkets", Weapons: "Weapons", "Shields and Offhands": "Offhands", Librams: "Relics",
   };
   function tables(section) {
     return [...section.matchAll(/<table\b[^>]*>([\s\S]*?)<\/table>/gi)].map(table =>
@@ -496,7 +630,8 @@ function holyGuideAudit(html) {
     return links.map(([, id, name]) => [id, text(name)]);
   }
   const ranked = [], prices = [];
-  const sections = html.split(/<h3\b[^>]*>/i);
+  assert.match(html, /Raid Best In Slot Gear for Holy Paladin in WoW: Forever/);
+  const sections = html.replace(/<noscript\b[^>]*>[\s\S]*?<\/noscript>/gi, "").split(/<h3\b[^>]*>/i);
   for (const section of sections.slice(1)) {
     const heading = section.match(/^Best in Slot (.+?) for Holy Paladin in WoW: Forever<\/h3>/);
     if (!heading) continue;
@@ -505,17 +640,26 @@ function holyGuideAudit(html) {
     const [columns, ...rows] = tables(section)[0];
     assert.deepEqual(columns.map(text), ["Rank", "Item", "Source"]);
     for (const [index, [rank, cell, source]] of rows.entries()) {
-      for (const [id, name] of items(cell)) {
-        ranked.push([slot, index + 1, text(rank), id, name, text(source)].join("\t"));
+      const token = /href="[^"]*\/forever\/item=/.test(source) ? items(source)[0] : ["", ""];
+      const variants = items(cell);
+      for (const [indexInRow, [id, name]] of variants.entries()) {
+        const faction = /Lamellar|Darkspear|Battle Healer/.test(name) ? "Horde" :
+          /Luminous|Theramore|Caretaker/.test(name) ? "Alliance" : "";
+        let variantSource = "";
+        if (variants.length > 1) {
+          const [, factions, standing] = text(source).match(/^(.+) (\(\w+\))$/);
+          variantSource = factions.split("/")[indexInRow] + " " + standing;
+        }
+        ranked.push([slot, index + 1, text(rank), id, name, text(source), faction, variantSource, ...token].join("\t"));
         const price = text(source).match(/^Pix Xizzix \(Stranglethorn Vale\): (\d+)$/);
         if (price) prices.push(`${id}:${price[1]}`);
       }
     }
   }
-  const preRaid = html.split(/<h2\b[^>]*id="pre-raid-best-in-slot-gear"[^>]*>/i)[1]?.split(/<h3\b[^>]*>Best in Slot /i, 1)[0];
-  assert(preRaid, "Save the rendered Holy Wowhead guide with the pre-raid gear pane loaded");
-  const gear = tables(preRaid).find(([header]) => header?.map(text).join("|") === "Slot|Name|Source");
-  assert(gear, "Missing Holy pre-raid Gear table");
+  const raid = html.split(/<h2\b[^>]*id="pre-raid-best-in-slot-gear"[^>]*>/i)[1]?.split(/<h3\b[^>]*>Best in Slot /i, 1)[0];
+  assert(raid, "Save the rendered Holy raid guide with the Gear pane loaded");
+  const gear = tables(raid).find(([header]) => header?.map(text).join("|") === "Slot|Name|Source");
+  assert(gear, "Missing Holy raid Gear table");
   const placementGroups = {Wrist: "Wrists", "Ring 1": "Rings", "Ring 2": "Rings", "Trinket 1": "Trinkets",
     "Trinket 2": "Trinkets", "Main Hand": "Weapons", "Off Hand": "Offhands", Ranged: "Relics"};
   const build = gear.slice(1).map(([label, cell, source]) => {
@@ -526,7 +670,7 @@ function holyGuideAudit(html) {
   const plannerPositions = {1: "Head", 2: "Neck", 3: "Shoulders", 5: "Chest", 6: "Waist", 7: "Legs", 8: "Feet",
     9: "Wrist", 10: "Hands", 11: "Ring 1", 12: "Ring 2", 13: "Trinket 1", 14: "Trinket 2", 15: "Back",
     16: "Main Hand", 17: "Off Hand", 18: "Ranged"};
-  const planner = preRaid.split(/<div class="wow-gear-slot"\s/).slice(1).flatMap(card => {
+  const planner = raid.split(/<div class="wow-gear-slot"\s/).slice(1).flatMap(card => {
     const item = card.match(/<a class="wow-gear-slot-name"[^>]*href="[^"]*\/forever\/item=(\d+)\//);
     if (!item) return [];
     const position = plannerPositions[card.match(/data-slot-id="(\d+)"/)?.[1]];
@@ -535,15 +679,20 @@ function holyGuideAudit(html) {
   });
   assert.deepEqual(planner.sort(), build.map(row => {
     const [position, , id] = row.split("\t");
+    if (position === "Legs") {
+      assert.equal(id, "278414", "Review Holy Gear table and planner legs when either changes");
+      return "Legs:278967"; // The planner uses Kilt of Eternal Devotion instead of Miststalker Leggings.
+    }
     return `${position}:${id}`;
   }).sort(), "Holy Gear table and embedded planner disagree");
-  const data = 'local guide = addonTable.BiSGuides["paladin-holy"].wowhead';
+  const data = 'local guide = addonTable.BiSGuides["paladin-holy"].phase1';
   const actualRanks = execute(`${data}
     local rows = {}
     for _, slot in ipairs(guide.slots) do
       for position, row in ipairs(slot.rows) do
         for _, item in ipairs(row[3]) do
-          rows[#rows + 1] = table.concat({slot.label, position, row[1], item[1], item[2], row[2]}, "\\t")
+          rows[#rows + 1] = table.concat({slot.label, position, row[1], item[1], item[2], row[2],
+            item.faction or "", item.source or "", item.token and item.token[1] or "", item.token and item.token[2] or ""}, "\\t")
         end
       end
     end
@@ -558,13 +707,20 @@ function holyGuideAudit(html) {
   `, "read Holy Wowhead build").split("\n");
   const actualPrices = execute(`${data}
     local rows = {}
-    for id, price in pairs(guide.reals) do rows[#rows + 1] = id .. ":" .. price end
+    for _, slot in ipairs(guide.slots) do
+      for _, row in ipairs(slot.rows) do
+        for _, item in ipairs(row[3]) do
+          local price = addonTable.BiSGuides["paladin-holy"].wowhead.reals[item[1]]
+          if price then rows[#rows + 1] = item[1] .. ":" .. price end
+        end
+      end
+    end
     return table.concat(rows, "\\n")
   `, "read Holy Wowhead Reals prices").split("\n");
   assert.deepEqual(actualRanks, ranked, "Holy Wowhead rank, ID, name, or source differs");
   assert.deepEqual(actualBuild, build, "Holy Wowhead build differs");
   assert.deepEqual(actualPrices.sort(), prices.sort());
-  console.log(`Wowhead Holy: ${ranked.length} ranked picks, ${build.length} build placements, and ${prices.length} Reals prices match.`);
+  console.log(`Wowhead Holy Phase 1: ${ranked.length} ranked picks, ${build.length} build placements, and ${prices.length} Reals prices match.`);
 }
 
 function wowtbcAudit(json, variant = "balance") {
@@ -577,8 +733,18 @@ function wowtbcAudit(json, variant = "balance") {
   const items = new Map(gearData.map(item => [item.id, item]));
   const ids = new Set();
   const modes = ["pre-raid", "pre-raid-realistic", ...(bisList.t1 ? ["t1"] : [])];
-  const expected = modes.flatMap((view, mode) =>
-    Object.entries(bisList[view].gear).flatMap(([slot, gear]) => gear.map(pick => {
+  const placements = modes.map(view => {
+    const phase = bisList[view];
+    const groups = Object.entries(phase.gear);
+    if (variant === "balance" && phase.offHandOptions) {
+      assert(!phase.gear["off hand"], "Conditional off-hands must not replace an equipped off-hand");
+      const weapon = groups.findIndex(([slot]) => slot === "weapon");
+      groups.splice(weapon + 1, 0, ["off hand", phase.offHandOptions]);
+    }
+    return groups;
+  });
+  const expected = placements.flatMap((groups, mode) =>
+    groups.flatMap(([slot, gear]) => gear.map(pick => {
       const item = items.get(pick.id);
       assert.equal(pick.name, item.name);
       ids.add(item.id);
@@ -594,7 +760,7 @@ function wowtbcAudit(json, variant = "balance") {
         for index = 2, #placement do
           local id = placement[index]
           local item = guide.items[id]
-          rows[#rows + 1] = table.concat({mode, placement[1], index == 2 and "BiS" or "Alternative",
+          rows[#rows + 1] = table.concat({mode, placement[1], index == 2 and not placement.alternativesOnly and "BiS" or "Alternative",
             id, item[1], item[2], item[3] or "", item.twoHanded and "2H" or "", item.requirement or ""}, "\\t")
         end
       end
@@ -615,6 +781,9 @@ function wowtbcAudit(json, variant = "balance") {
       assert(circlet.order.t1Rank[1] == 9 and not circlet.order.wowtbcRank
         and circlet.wowtbcSource:find("Del'lynar Songwood", 1, true),
         "Keep the confirmed raid drop out of Pre-Raid and show its boss in T1")
+      local grimoire = catalog.items[17067]
+      assert(grimoire.badgeLabels[4] == "WoWTBC T1 #1: Alt" and not grimoire.order.wowtbcRank,
+        "The first conditional off-hand is not T1 BiS or a Pre-Raid pick")
     `, "check Balance T1 catalog labels");
   }
   if (variant.startsWith("feral ") || className === "paladin") {
@@ -641,8 +810,7 @@ function wowtbcAudit(json, variant = "balance") {
     console.log(`WoWTBC.gg ${className} ${variant}: ${prices.length} Reals prices match.`);
   }
   const modeNames = ["Pre-Raid", "Realistic", ...(bisList.t1 ? ["T1"] : [])];
-  const counts = ["pre-raid", "pre-raid-realistic", ...(bisList.t1 ? ["t1"] : [])]
-    .map((key, index) => `${Object.values(bisList[key].gear).reduce((count, gear) => count + gear.length, 0)} ${modeNames[index]}`);
+  const counts = placements.map((groups, i) => `${groups.reduce((count, [, gear]) => count + gear.length, 0)} ${modeNames[i]}`);
   console.log(`WoWTBC.gg ${className} ${variant}: ${counts.join(", ")} placements (${ids.size} distinct items) match.`);
 }
 
@@ -767,6 +935,7 @@ try {
       function frame:SetTextColor(r, g, b) self.TextColor = {r, g, b} end
       function frame:SetVertexColor(...) self.tint = {...} end
       function frame:SetAtlas(atlas) self.atlas = atlas end
+      function frame:SetDesaturated(value) self.desaturated = value end
       function frame:GetRight() return self:GetLeft() + self:GetWidth() end
       frame.Raise, frame.SetAltArrowKeyMode = noop, noop
       function frame:SetParent(parent)
@@ -1267,6 +1436,19 @@ try {
   const runtimeStart = scripts.indexOf(`${bisDir}/Catalog.lua`);
   assert(runtimeStart > 0, "Load the guide files before the BiS runtime");
   for (const script of scripts.slice(0, runtimeStart)) load(script);
+  if (args.length) {
+    load(scripts[runtimeStart]);
+    const snapshot = fs.readFileSync(args[1] === "-" ? 0 : args[1], "utf8");
+    if (args[0] === "--guide") guideAudit(snapshot);
+    else if (args[0] === "--feral-guide" || args[0] === "--resto-guide") rankedGuideAudit(snapshot, args[0] === "--resto-guide");
+    else if (args[0] === "--tank-guide") tankGuideAudit(snapshot);
+    else if (args[0] === "--ret-guide") retributionGuideAudit(snapshot);
+    else if (args[0] === "--prot-guide") protectionGuideAudit(snapshot);
+    else if (args[0] === "--holy-guide") holyGuideAudit(snapshot);
+    else wowtbcAudit(snapshot, ({"--feral-wowtbc": "feral dps", "--resto-wowtbc": "restoration", "--tank-wowtbc": "feral tank",
+      "--ret-wowtbc": "retribution", "--prot-wowtbc": "protection", "--holy-wowtbc": "holy"})[args[0]]);
+    return;
+  }
   const runtime = scripts.slice(runtimeStart);
   const loadBiS = () => { for (const script of runtime) load(script); };
   execute(`
@@ -1320,13 +1502,16 @@ try {
       PaperDollFrame = CreateFrame("Frame", nil, CharacterFrame)
       CharacterFrame:SetSize(500, 500)
       PaperDollFrame:SetSize(500, 500)
-      for _, name in ipairs({"HeadSlot", "MainHandSlot", "Finger0Slot", "Finger1Slot", "HandsSlot", "FeetSlot", "ShirtSlot"}) do
+      for _, name in ipairs({"HeadSlot", "NeckSlot", "BackSlot", "Trinket0Slot", "MainHandSlot", "Finger0Slot", "Finger1Slot", "HandsSlot", "FeetSlot", "ShirtSlot"}) do
         local slot = CreateFrame("Button", "Character" .. name, PaperDollFrame)
         slot:SetSize(32, 32)
         slot:SetPoint("CENTER")
       end
       CharacterFrame:Hide()
       inventory.HeadSlot = MakeLink(278457, "Starsong Circlet")
+      inventory.NeckSlot = MakeLink(12103, "Star of Mystaria")
+      inventory.BackSlot = MakeLink(272411, "Arcanoweave Cloak")
+      inventory.Trinket0Slot = MakeLink(278419, "Old Gloomlurker Eye")
       inventory.MainHandSlot = MakeLink(20069, "Ironbark Staff")
       inventory.Finger0Slot = MakeLink(22339, "Rune Band of Wizardry")
       inventory.HandsSlot = MakeLink(281003, "Grovekeeper Grips")
@@ -1339,43 +1524,59 @@ try {
       local ring = assert(CharacterFinger0Slot.regions[1])
       local hands = assert(CharacterHandsSlot.regions[1])
       local feet = assert(CharacterFeetSlot.regions[1])
-      assert(head:IsShown() and head.Text == "BiS" and weapon:IsShown() and weapon.Text:match("^#%d+$"))
-      assert(head.raidBiSStar and head.raidBiSStar:IsShown(), "Show a star for a raid-tier BiS item")
-      assert(tonumber(weapon.Text:match("^#(%d+)$")) > 1 and weapon.raidBiSStar and weapon.raidBiSStar:IsShown(),
-        "Show the star for an item ranked below first on the raid-tier list")
-      assert(hands.raidBiSStar and hands.raidBiSStar:IsShown() and feet.raidBiSStar and feet.raidBiSStar:IsShown(),
-        "Show stars for the reported T1 #7 gloves and T1 #3 boots")
-      assert(hands.raidBiSStar:GetWidth() == 30 and hands.raidBiSStar:GetHeight() == 30,
-        "Render raid stars at 2.5 times their previous 12-pixel size")
-      local headSide, headRelative, headAnchor, headX = head.raidBiSStar:GetPoint()
-      local handsSide, handsRelative, handsAnchor, handsX = hands.raidBiSStar:GetPoint()
-      local feetSide, feetRelative, feetAnchor, feetX = feet.raidBiSStar:GetPoint()
-      assert(headSide == "LEFT" and headRelative == CharacterHeadSlot and headAnchor == "RIGHT"
-        and handsSide == "RIGHT" and handsRelative == CharacterHandsSlot and handsAnchor == "LEFT"
-        and feetSide == "RIGHT" and feetRelative == CharacterFeetSlot and feetAnchor == "LEFT"
-        and handsX == feetX,
-        "Align side-column stars in fixed columns outside the ranks")
-      local weaponSide, weaponRelative, weaponAnchor = weapon.raidBiSStar:GetPoint()
-      assert(weaponSide == "BOTTOM" and weaponRelative == weapon and weaponAnchor == "TOP",
-        "Place bottom-slot stars above the rank text, in its row")
-      assert(head.fontSize == 13 and weapon.fontSize == 13 and ring.fontSize == 13)
-      assert(select(4, head:GetPoint()) == 8 and select(4, ring:GetPoint()) == -8 and select(5, weapon:GetPoint()) == 8,
-        "Keep a gap on the inside of both gear columns and above the weapon slots")
-      assert(table.concat(head.TextColor, ",") == "0.56,0.89,0.69")
-      assert(ring.Text == "BiS" and ring.raidBiSStar and ring.raidBiSStar:IsShown()
-        and not CharacterFinger1Slot.regions[1] and not CharacterShirtSlot.regions[1],
-        "Star an item included in the raid-tier list; skip empty and cosmetic slots")
+      local gold, purple, green, silver = "1,0.94,0.42", "0.8,0.56,1", "0.56,0.89,0.69", "0.78,0.81,0.86"
+      local function expectTag(label, text, tint)
+        assert(label:IsShown() and label.Text == text, "Expected " .. text .. ", got " .. tostring(label.Text))
+        local star = label.raidBiSStar
+        if tint then
+          assert(star and star:IsShown() and table.concat(star.tint, ",") == tint, "Wrong star for " .. text)
+          assert(star.atlas == "PetJournal-FavoritesIcon" and star.desaturated == (tint ~= gold),
+            "Keep the Alchemy star's gold shading only for raid BiS")
+          assert(star:GetWidth() == 20 and star:GetHeight() == 20)
+          local point, relative, anchor, x, y = star:GetPoint()
+          assert(point == "BOTTOM" and relative == label and anchor == "TOP" and x == 0 and y == 0,
+            "Center the star directly above the rank")
+        else
+          assert(not star or not star:IsShown(), "Unexpected star for " .. text)
+        end
+      end
+      expectTag(head, "BiS", gold)
+      expectTag(CharacterNeckSlot.regions[1], "T1 #8", purple)
+      expectTag(CharacterBackSlot.regions[1], "T1 #3", purple)
+      expectTag(CharacterTrinket0Slot.regions[1], "SIT")
+      expectTag(weapon, "T1#6", purple)
+      -- Wowhead ranks these higher than WoWTBC T1 #7 and #3.
+      expectTag(hands, "T1 #5", purple)
+      expectTag(feet, "T1 #2", purple)
+      local function expectLabel(label, point, relativeTo, relativePoint, x, y)
+        local actualPoint, actualRelative, actualAnchor, actualX, actualY = label:GetPoint()
+        assert(actualPoint == point and actualRelative == relativeTo and actualAnchor == relativePoint
+          and actualX == x and actualY == y, "Keep the two-row tag aligned with its equipment slot")
+      end
+      expectLabel(head, "CENTER", CharacterHeadSlot, "RIGHT", 29, -8)
+      expectLabel(hands, "CENTER", CharacterHandsSlot, "LEFT", -29, -8)
+      expectLabel(feet, "CENTER", CharacterFeetSlot, "LEFT", -29, -8)
+      expectLabel(weapon, "BOTTOM", CharacterMainHandSlot, "TOP", 0, 5)
+      assert(head.fontSize == 11 and weapon.fontSize == 10 and ring.fontSize == 11)
+      assert(table.concat(head.TextColor, ",") == gold)
+      expectTag(ring, "T1 #4", purple)
+      assert(not CharacterFinger1Slot.regions[1] and not CharacterShirtSlot.regions[1], "Skip empty and cosmetic slots")
+      inventory.MainHandSlot = MakeLink(18048, "Mastersmith's Hammer")
+      events.PLAYER_EQUIPMENT_CHANGED(Module)
+      expectTag(weapon, "PRE", green)
       inventory.HeadSlot = MakeLink(278615, "Crown of the Hollow Queen")
       events.PLAYER_EQUIPMENT_CHANGED(Module)
-      assert(head.Text == "#2" and table.concat(head.TextColor, ",") == "0.8,0.56,1"
-        and head.raidBiSStar:IsShown(), "Star a #2 item in the raid-tier list")
+      expectTag(head, "T1 #2", purple)
+      assert(table.concat(head.TextColor, ",") == purple)
       inventory.HeadSlot = MakeLink(226786, "Feralheart Headdress")
       events.PLAYER_EQUIPMENT_CHANGED(Module)
-      assert(head.Text == "#2" and not head.raidBiSStar:IsShown(),
-        "Do not star an item ranked only in the pre-raid list")
+      expectTag(head, "PRE #2", silver)
+      inventory.HeadSlot = MakeLink(270123, "Ragnar's Favorite Hat")
+      events.PLAYER_EQUIPMENT_CHANGED(Module)
+      expectTag(head, "R #8")
       for _, pick in ipairs({
-        {278280, "Tempestwing Circlet", "#4", "1,0.72,0.3"},
-        {10250, "Master's Hat of Magic", "#6", "0.92,0.26,0.28"},
+        {278280, "Tempestwing Circlet", "T1 #4", "1,0.72,0.3"},
+        {10250, "Master's Hat of Magic", "T1 #6", "0.92,0.26,0.28"},
       }) do
         inventory.HeadSlot = MakeLink(pick[1], pick[2])
         events.PLAYER_EQUIPMENT_CHANGED(Module)
@@ -1389,6 +1590,13 @@ try {
       group, primary = 2, 3
       events.ACTIVE_TALENT_GROUP_CHANGED(Module)
       assert(head.Text == "Unlisted", "The active talent tree wins over the tracked Balance guide even without point totals")
+      inventory.HeadSlot = MakeLink(280977, "Grovekeeper Cover")
+      events.PLAYER_EQUIPMENT_CHANGED(Module)
+      expectTag(head, "BiS", gold)
+      inventory.HeadSlot = MakeLink(226786, "Feralheart Headdress")
+      events.PLAYER_EQUIPMENT_CHANGED(Module)
+      expectTag(head, "T1 #7", purple)
+      inventory.HeadSlot = MakeLink(278457, "Starsong Circlet")
       primary = nil
       events.PLAYER_TALENT_UPDATE(Module)
       assert(not head:IsShown(), "Do not guess a spec when the game provides neither a tree nor points")
@@ -1401,11 +1609,12 @@ try {
       inventory.HeadSlot = MakeLink(278615, "Crown of the Hollow Queen")
       events.PLAYER_EQUIPMENT_CHANGED(Module)
       CharacterFrame:Show()
-      assert(head:IsVisible() and head.Text == "#2", "Reopening the character frame refreshes gear changed while closed")
+      assert(head:IsVisible() and head.Text == "T1 #2", "Reopening the character frame refreshes gear changed while closed")
       PaperDollFrame:Hide()
       assert(not head:IsVisible(), "Other character tabs do not show gear ranks")
       inventory.HeadSlot, inventory.MainHandSlot, inventory.Finger0Slot = nil, nil, nil
       inventory.HandsSlot, inventory.FeetSlot = nil, nil
+      inventory.NeckSlot, inventory.BackSlot, inventory.Trinket0Slot = nil, nil, nil
       PaperDollFrame:Show()
       assert(not head:IsShown() and not head.raidBiSStar:IsShown() and not weapon:IsShown() and not ring:IsShown()
         and not hands:IsShown() and not hands.raidBiSStar:IsShown() and not feet:IsShown() and not feet.raidBiSStar:IsShown(),
@@ -1463,12 +1672,9 @@ try {
     do
       local tracker = QuestieLoader:ImportModule("QuestieTracker")
       local function questieHasBadge()
-        local prefix = questieTitleText.Text:match("^(|cff%x%x%x%x%x%x%[BIS%]|r )")
-        if not prefix then return false end
-        local r, g, b = prefix:match("^|cff(%x%x)(%x%x)(%x%x)")
-        return r ~= nil and tonumber(r, 16) > 1.5 * math.max(tonumber(g, 16), tonumber(b, 16))
+        return questieTitleText.Text:match("^|cff%x%x%x%x%x%x%[(%w+)%]|r |cff88ff88Winterfall Activity|r$")
       end
-      assert(bagLabel(questTitle) == "BIS" and questieHasBadge(),
+      assert(bagLabel(questTitle) == "PRE" and questieHasBadge() == "PRE",
         "Match the unopened quest on the map and put the Questie badge inline without changing the title color")
       assert(questieRecipeTitleText:GetText() == "Elixir of Nature Power",
         "Ignore recipe title lines that have no quest metadata")
@@ -1491,7 +1697,7 @@ try {
       QuestLogQuests_Update(9001, 25)
       local function expectCompactBadge()
         local tag = assert(bagTag(questTitle))
-        assert(bagLabel(questTitle) == "BIS" and tag:GetBottom() >= nextMapQuest:GetTop()
+        assert(bagLabel(questTitle) == "PRE" and tag:GetBottom() >= nextMapQuest:GetTop()
           and tag:GetTop() < questMarker:GetTop() and tag:GetRight() < questTitleText:GetLeft()
           and not tag.mouseClick and not tag.mouseMotion,
           "Keep the compact badge clear of the next row and title without covering the whole marker")
@@ -1508,19 +1714,27 @@ try {
       expectCompactBadge()
       QuestLogQuests_Update(9001, 46)
       expectUnderMarker()
+      questTitleData[9001].reward = {278457, "Starsong Circlet"}
+      Module:OnQuestTitleDataChanged()
+      RunQuestTimers()
+      assert(bagLabel(questTitle) == "T1" and questieHasBadge() == "T1", "A later raid reward outranks a pre-raid choice")
+      questTitleData[9001].reward = nil
+      Module:OnQuestTitleDataChanged()
+      RunQuestTimers()
+      assert(bagLabel(questTitle) == "PRE" and questieHasBadge() == "PRE", "Reused quest titles must drop a stale T1 label")
       tracker:Update(9002)
       assert(not questieHasBadge(), "Uncached rewards must not tag the Questie title")
       inCombat = true
       questTitleData[9002].pending = false
       events.QUEST_DATA_LOAD_RESULT(Module, "QUEST_DATA_LOAD_RESULT", 9002, true)
       RunQuestTimers()
-      assert(bagLabel(nativeTitle) == "BIS", "The native tracker must update when a guaranteed reward loads")
+      assert(bagLabel(nativeTitle) == "T1", "The native tracker must update when a guaranteed reward loads")
       expectBesideTitle(nativeTitle, nativeTitleText)
       assert(bagTag(nativeTitle):GetLeft() + bagTag(nativeTitle):GetWidth() < nativeMarker:GetLeft(),
         "The larger Blizzard tracker badge must not cover the quest marker")
       assert(not questieHasBadge(), "Do not redraw protected Questie rows in combat")
       FinishCombat()
-      assert(questieHasBadge(), "Show the newly loaded Questie badge after combat")
+      assert(questieHasBadge() == "T1", "Show the newly loaded Questie badge after combat")
       QuestLogQuests_Update(9003)
       assert(not bagLabel(questTitle) and questieHasBadge(), "Recycling a list row must not keep the previous quest's badge")
       assert(nextMapQuest:GetTop() == questTitle:GetBottom() + 6, "Recycled map rows must not retain badge padding")
@@ -1534,7 +1748,7 @@ try {
       questTitleData[9004].choices[2][2] = "Master's Hat of Magic"
       events.GET_ITEM_INFO_RECEIVED(Module, "GET_ITEM_INFO_RECEIVED", 10250, true)
       RunQuestTimers()
-      assert(bagLabel(questTitle) == "BIS", "Reward refresh must use the item-only link index for suffix checks")
+      assert(bagLabel(questTitle) == "T1", "Reward refresh must use the item-only link index for suffix checks")
       QuestLogQuests_Update(9001)
       tracker:Update(9001, "quest")
       nativeTitle.poiQuestID = 9002
@@ -1543,7 +1757,7 @@ try {
       assert(not bagLabel(questTitle) and not bagLabel(nativeTitle) and not questieHasBadge(),
         "Disabling BiS must clear title badges on all three surfaces")
       Module:OnEnable()
-      assert(bagLabel(questTitle) == "BIS" and bagLabel(nativeTitle) == "BIS" and questieHasBadge())
+      assert(bagLabel(questTitle) == "PRE" and bagLabel(nativeTitle) == "T1" and questieHasBadge())
     end
     do
       local function fire(event, ...)
@@ -1553,7 +1767,7 @@ try {
       fire("QUEST_ACCEPTED", 9003)
       fire("QUEST_ACCEPTED", 9001)
       RunQuestTimers()
-      assert(#screenNotices == 1 and has(screenNotices[1], "Winterfall Activity") and has(screenNotices[1], "Earth Warder's Gloves"),
+      assert(#screenNotices == 1 and has(screenNotices[1], "PRE quest: Winterfall Activity") and has(screenNotices[1], "Earth Warder's Gloves"),
         "Only accepting the quest with a guide choice should show a notice, naming the quest and reward")
       fire("QUEST_LOG_UPDATE")
       fire("QUEST_DATA_LOAD_RESULT", 9001, true)
@@ -1567,7 +1781,7 @@ try {
       questTitleData[9002].pending = false
       fire("QUEST_DATA_LOAD_RESULT", 9002, true)
       RunQuestTimers()
-      assert(#screenNotices == 2 and has(screenNotices[2], "Feralheart Quest") and has(screenNotices[2], "Feralheart Cowl"),
+      assert(#screenNotices == 2 and has(screenNotices[2], "T1 quest: Feralheart Quest") and has(screenNotices[2], "Feralheart Cowl"),
         "Announce the guaranteed reward once its quest data is ready")
 
       questTitleData[9004].choices[2][2] = "Master's Hat of the Owl"
@@ -1607,8 +1821,8 @@ try {
       fire("CHAT_MSG_LOOT", "[Bonus + loot] 3 × " .. cowl .. ".")
       fire("CHAT_MSG_LOOT", LOOT_ITEM_PUSHED_SELF:format(cowl))
       RunQuestTimers()
-      assert(#screenNotices == 7 and screenNotices[4] == "BIS loot: Feralheart Cowl"
-        and screenNotices[5] == "BIS loot: Master's Hat of Magic" and screenNotices[6] == screenNotices[4]
+      assert(#screenNotices == 7 and screenNotices[4] == "T1 loot: Feralheart Cowl"
+        and screenNotices[5] == "T1 loot: Master's Hat of Magic" and screenNotices[6] == screenNotices[4]
         and screenNotices[7] == screenNotices[4], "Single, stacked, localized and delivered loot notices should show the item name once")
 
       local gloves = MakeLink(21318, "Earth Warder's Gloves")
@@ -1623,7 +1837,7 @@ try {
       assert(#screenNotices == 8, "The item granted, not an available choice or a different roll, determines the alert")
       fire("QUEST_LOOT_RECEIVED", 9001, gloves, 1)
       RunQuestTimers()
-      local rewardNotice = "BIS quest reward: Earth Warder's Gloves"
+      local rewardNotice = "PRE quest reward: Earth Warder's Gloves"
       assert(#screenNotices == 9 and screenNotices[9] == rewardNotice, "Receiving the chosen quest reward must alert without loot chat")
       fire("CHAT_MSG_LOOT", glovesChat)
       fire("QUEST_LOOT_RECEIVED", 9001, gloves, 1)
@@ -1632,7 +1846,7 @@ try {
       fire("CHAT_MSG_LOOT", LOOT_ITEM_SELF:format(cowl))
       RunQuestTimers()
       assert(#screenNotices == 12 and screenNotices[10] == rewardNotice
-        and screenNotices[11] == "BIS quest reward: Feralheart Cowl" and screenNotices[12] == "BIS loot: Feralheart Cowl",
+        and screenNotices[11] == "T1 quest reward: Feralheart Cowl" and screenNotices[12] == "T1 loot: Feralheart Cowl",
         "Coalesce the two event orders without suppressing a second acquisition of the same item")
       fire("QUEST_LOOT_RECEIVED", 9001, gloves, 1)
       Module:OnDisable()
@@ -1648,7 +1862,7 @@ try {
       local tx, ty, tw, th = tag:GetRect()
       local scale = tag:GetEffectiveScale() / icon:GetEffectiveScale()
       assert(math.abs((tx + tw / 2) * scale - (x + w / 2)) < 0.01
-        and math.abs((ty + th / 2) * scale - (y + h / 2)) < 0.01, "BIS should be centered on the icon")
+        and math.abs((ty + th / 2) * scale - (y + h / 2)) < 0.01, "The tier should be centered on the icon")
       tw, th = tw * scale, th * scale
       if anchor then
         assert(tw >= w * 0.7 and tw < w and th >= h * 0.4 and th < h * 0.55,
@@ -1657,13 +1871,13 @@ try {
         assert(tw < w and th <= h / 3, "Bag badges should stay compact")
       end
     end
-    assert(bagLabel(defaultSlot) == "BIS", "Enabling BiS must label items in a bag already open")
+    assert(bagLabel(defaultSlot) == "T1", "Enabling BiS must label items in a bag already open")
     local redBorder = bagTag(defaultSlot).regions[1].rgba
     assert(redBorder[1] > 0.8 and redBorder[2] < 0.35 and redBorder[3] < 0.35)
     expectCenteredTag(defaultSlot)
     local rewardButtons = QuestInfoRewardsFrame.RewardButtons
     local choice, guaranteed, currency = table.unpack(rewardButtons)
-    assert(bagLabel(choice) == "BIS" and bagLabel(guaranteed) == "BIS" and not bagLabel(currency),
+    assert(bagLabel(choice) == "PRE" and bagLabel(guaranteed) == "T1" and not bagLabel(currency),
       "An open quest must label guide choices and guaranteed items, not currencies sharing their index")
     expectCenteredTag(choice, choice.Icon)
     expectCenteredTag(guaranteed, guaranteed.Icon)
@@ -1682,14 +1896,14 @@ try {
       and hasClassIcon(topTag, "DRUID", DRUID_ICON_COORDS)
       and questTopPoint[1] == choice.Icon and questTopPoint[2] == "TOPLEFT"
       and hasClassIcon(questTopTag, "DRUID", DRUID_ICON_COORDS),
-      "Move separate BIS labels to the upper-left while keeping class icons at lower-right")
+      "Move separate tier labels to the upper-left while keeping class icons at lower-right")
     badgeStyle.set(nil, "bottomLeft")
     local bottomTag, bottomPoint = bagTag(defaultSlot), bagTag(defaultSlot).points.BOTTOMLEFT
     assert(bottomPoint[1] == defaultSlot.Icon and bottomPoint[2] == "BOTTOMLEFT"
-      and hasClassIcon(bottomTag, "DRUID", DRUID_ICON_COORDS), "Place the BIS label at the lower-left")
+      and hasClassIcon(bottomTag, "DRUID", DRUID_ICON_COORDS), "Place the tier label at the lower-left")
     badgeStyle.set(nil, "center")
     assert(bagTag(defaultSlot).points.CENTER[1] == defaultSlot.Icon
-      and bagTag(choice).points.CENTER[1] == choice.Icon, "Restore the centered BIS label")
+      and bagTag(choice).points.CENTER[1] == choice.Icon, "Restore the centered tier label")
     local cowlSpecs = addonTable.BiS.Catalog.GetClassItemSpecs("DRUID", 226773, MakeLink(226773, "Feralheart Cowl"))
     assert(#cowlSpecs == 2 and cowlSpecs[1] == "Balance" and cowlSpecs[2] == "Restoration"
       and hasSpecIcons(bagTag(defaultSlot), cowlSpecs, "topRight", 10)
@@ -1722,7 +1936,7 @@ try {
       QuestInfo_Display(QUEST_TEMPLATE_MAP_REWARDS)
       mapQuestDetails:Show()
       local logCurrency, logChoice, logGuaranteed = table.unpack(MapQuestInfoRewardsFrame.RewardButtons)
-      assert(not bagLabel(logCurrency) and bagLabel(logChoice) == "BIS" and bagLabel(logGuaranteed) == "BIS",
+      assert(not bagLabel(logCurrency) and bagLabel(logChoice) == "PRE" and bagLabel(logGuaranteed) == "T1",
         "The map quest log must tag both reward types even when a currency precedes the first item choice")
       assert(bagTag(logChoice):IsVisible(), "Log badges must appear when the quest details open after rendering")
       expectCenteredTag(logChoice, logChoice.Icon)
@@ -1731,20 +1945,20 @@ try {
       assert(not logTag.mouseClick and not logTag.mouseMotion and not logTag.vendorGuard)
       questLogRewards[2][4], questLogRewards[2][5] = 123, "Unlisted item"
       QuestInfo_Display(QUEST_TEMPLATE_MAP_REWARDS)
-      assert(not bagLabel(logChoice) and bagLabel(logGuaranteed) == "BIS", "Changing quests must remove an obsolete badge")
+      assert(not bagLabel(logChoice) and bagLabel(logGuaranteed) == "T1", "Changing quests must remove an obsolete badge")
       questLogRewards[2][4], questLogRewards[2][5] = 10250, nil
       QuestInfo_Display(QUEST_TEMPLATE_MAP_REWARDS)
       assert(not bagLabel(logChoice), "Do not tag a random roll before its link is available")
       questLogRewards[2][5] = "Master's Hat of Magic"
       events.GET_ITEM_INFO_RECEIVED(Module, "GET_ITEM_INFO_RECEIVED", 10250, true)
-      assert(bagLabel(logChoice) == "BIS" and bagTag(logChoice) == logTag,
+      assert(bagLabel(logChoice) == "T1" and bagTag(logChoice) == logTag,
         "Loaded data must update the same icon using the item-only link index")
       questLogRewards[2][4], questLogRewards[2][5] = 21318, "Earth Warder's Gloves"
       mapQuestDetails:Hide()
       questDetails:Hide()
       QuestInfo_Display(QUEST_TEMPLATE_LOG)
       questDetails:Show()
-      assert(not bagLabel(choice) and bagLabel(guaranteed) == "BIS" and bagLabel(currency) == "BIS",
+      assert(not bagLabel(choice) and bagLabel(guaranteed) == "PRE" and bagLabel(currency) == "T1",
         "The popup log must refresh shared NPC reward buttons for the current quest")
       assert(bagTag(guaranteed):IsVisible())
       expectCenteredTag(guaranteed, guaranteed.Icon)
@@ -1758,33 +1972,35 @@ try {
     assert(not bagLabel(choice), "Missing item data must not be tagged")
     questRewards[1][4], questRewards[1][5] = 21318, "Earth Warder's Gloves"
     QuestInfo_ShowRewards()
-    assert(bagLabel(choice) == "BIS" and bagTag(choice) == rewardTag, "An item update must tag newly available data without adding another overlay")
+    assert(bagLabel(choice) == "PRE" and bagTag(choice) == rewardTag, "An item update must tag newly available data without adding another overlay")
     questRewards[1][4], questRewards[1][5] = 10250, "Master's Hat of the Owl"
     QuestInfo_ShowRewards()
     assert(not bagLabel(choice), "Wrong random suffix must not be tagged")
     questRewards[1][5] = "Master's Hat of Magic"
     QuestInfo_ShowRewards()
-    assert(bagLabel(choice) == "BIS", "The recommended random suffix must be tagged")
+    assert(bagLabel(choice) == "T1", "The recommended random suffix must be tagged")
     questRewards[1][5] = nil
     QuestInfo_ShowRewards()
     assert(not bagLabel(choice), "Wait for the NPC reward's item link before matching its roll")
     questRewards[1][5] = "Master's Hat of Magic"
     events.GET_ITEM_INFO_RECEIVED(Module, "GET_ITEM_INFO_RECEIVED", 10250, true)
-    assert(bagLabel(choice) == "BIS", "A loaded roll must update the visible NPC reward without reopening the quest")
+    assert(bagLabel(choice) == "T1", "A loaded roll must update the visible NPC reward without reopening the quest")
     questRewards[1][4], questRewards[1][5] = 21318, "Earth Warder's Gloves"
     QuestInfo_Display()
     LoadMockBaganator()
     events.ADDON_LOADED(Module, "ADDON_LOADED", "Baganator")
-    assert(bagLabel(BaganatorSlot) == "BIS", "Enabling BiS must label items already shown by Baganator")
+    assert(bagLabel(BaganatorSlot) == "T1", "Enabling BiS must label items already shown by Baganator")
     expectCenteredTag(BaganatorSlot)
     local itemLevel = BaganatorSlot.itemLevel
     local _, levelBottom = itemLevel:GetRect()
     local _, tagBottom, _, tagHeight = bagTag(BaganatorSlot):GetRect()
     assert(itemLevel:IsShown() and itemLevel.Text == "63" and tagBottom + tagHeight < levelBottom,
-      "The BIS overlay must leave room for the default item level")
+      "The tier overlay must leave room for the default item level")
     local newBaganatorSlot = AddMockBaganatorSlot({})
     newBaganatorSlot:SetItemDetails(bagItems[0])
-    assert(bagLabel(newBaganatorSlot) == "BIS", "New Baganator buttons must also get the centered overlay")
+    assert(bagLabel(newBaganatorSlot) == "T1", "New Baganator buttons must also get the centered overlay")
+    newBaganatorSlot:SetItemDetails({itemID = 21318, itemLink = MakeLink(21318, "Earth Warder's Gloves")})
+    assert(bagLabel(newBaganatorSlot) == "PRE", "A cached bank button must update its tier when reused")
     newBaganatorSlot:SetItemDetails({})
     assert(not bagLabel(newBaganatorSlot), "Recycled Baganator buttons must clear the overlay")
     local function setBagItem(bagID, id, name)
@@ -1799,20 +2015,26 @@ try {
     local bagCheckCount = 0
     local function expectDefaultLabels(label)
       bagCheckCount = bagCheckCount + 1
+      if label then
+        for _, slot in ipairs({defaultSlot, BaganatorSlot}) do
+          local tag = bagTag(slot)
+          assert(tag.label:GetStringWidth() + 2 <= tag:GetWidth() and tag:GetWidth() <= 24, "Keep the tier inside a compact badge")
+        end
+      end
       assert(bagLabel(defaultSlot) == label and bagLabel(BaganatorSlot) == label,
         "Check " .. bagCheckCount .. ": expected " .. tostring(label) .. " tags, got " .. tostring(bagLabel(defaultSlot)) .. "/" .. tostring(bagLabel(BaganatorSlot))
           .. " for item " .. tostring(bagItems[0] and bagItems[0].itemID) .. ":" .. tostring(bagItems[0] and bagItems[0].itemLink))
     end
     setBagItem(0, 22267, "Spellweaver's Turban")
-    expectDefaultLabels("BIS")
+    expectDefaultLabels("T1")
     setBagItem(0, 10250, "Master's Hat of the Owl")
     expectDefaultLabels(false)
     setBagItem(0, 10250)
     expectDefaultLabels(false)
     setBagItem(0, 10250, "Master's Hat of Magic")
-    expectDefaultLabels("BIS")
+    expectDefaultLabels("T1")
     setBagItem(0, 13404, "Mask of the Unforgiven")
-    expectDefaultLabels("BIS")
+    expectDefaultLabels("T1")
     setBagItem(0, 123, "Unlisted item")
     expectDefaultLabels(false)
     setBagItem(0, 226773, "Feralheart Cowl")
@@ -1822,7 +2044,7 @@ try {
     defaultBag:Hide()
     combinedBag:Show()
     setBagItem(3, 226773, "Feralheart Cowl")
-    assert(bagLabel(combinedSlot) == "BIS", "Combined bags must use the button's actual bag ID")
+    assert(bagLabel(combinedSlot) == "T1", "Combined bags must use the button's actual bag ID")
     defaultBag:Show()
     local function merchant(open)
       MerchantFrame:SetShown(open)
@@ -1848,7 +2070,7 @@ try {
     expectClicksOnSlots("bag")
     merchant(true)
     expectClicksOnSlots("guard")
-    assert(bagLabel(choice) == "BIS" and not rewardTag.vendorGuard, "A vendor must not block reward selection")
+    assert(bagLabel(choice) == "PRE" and not rewardTag.vendorGuard, "A vendor must not block reward selection")
     assert(tryClick(combinedSlot, "RightButton") == "guard")
     assert(tryClick(cachedBaganatorSlot, "RightButton") == "bag", "Cached items cannot be sold")
     setBagItem(0, 10250, "Master's Hat of the Owl")
@@ -1859,10 +2081,10 @@ try {
     expectClicksOnSlots("bag")
     bagItems[0].itemLink = MakeLink(10250, "Master's Hat of Magic")
     events.GET_ITEM_INFO_RECEIVED(Module, "GET_ITEM_INFO_RECEIVED", 10250, true)
-    expectDefaultLabels("BIS")
+    expectDefaultLabels("T1")
     expectClicksOnSlots("guard")
     setBagItem(0, 18727, "Crimson Felt Hat")
-    expectDefaultLabels("BIS")
+    expectDefaultLabels("T1")
     expectClicksOnSlots("guard")
     local tbcTooltip = Hover(GameTooltip, 18727, "Crimson Felt Hat")
     assert(has(tbcTooltip, "Balance Druid:") and has(tbcTooltip, "WoWTBC Pre-Raid #5: Alt")
@@ -1883,7 +2105,7 @@ try {
     setBagItem(0, 226773, "Feralheart Cowl")
     merchant(false)
     expectClicksOnSlots("bag")
-    expectDefaultLabels("BIS")
+    expectDefaultLabels("T1")
     local catalogs = addonTable.BiS.Catalog
     local originalLogChoice = questTitleData[9001].choices[2]
     do
@@ -1916,17 +2138,17 @@ try {
     expectDefaultLabels(false)
     assert(not has(Hover(GameTooltip, paladinID, paladinName), "Do not sell"), "Do not label another class's items")
     setBagItem(0, 13961, "Halycon's Muzzle")
-    expectDefaultLabels("BIS")
+    expectDefaultLabels("PRE")
     local muzzleTooltip = Hover(GameTooltip, 13961, "Halycon's Muzzle")
     assert(has(muzzleTooltip, "Balance Druid:,   WoWTBC Pre-Raid #6: Alt,   WoWTBC Realistic #5: Alt"),
       "Show another Druid spec's separated guide ranks on its item tooltip: " .. muzzleTooltip)
-    assert(bagLabel(BaganatorSlot) == "BIS" and hasClassIcon(bagTag(BaganatorSlot), "DRUID", DRUID_ICON_COORDS),
-      "Show only BIS and the Druid icon on item badges")
+    assert(bagLabel(BaganatorSlot) == "PRE" and hasClassIcon(bagTag(BaganatorSlot), "DRUID", DRUID_ICON_COORDS),
+      "Show only PRE and the Druid icon on item badges")
     questRewards[1][4], questRewards[1][5] = 13961, "Halycon's Muzzle"
     QuestInfo_Display()
     local rewardTag = bagTag(choice)
-    assert(bagLabel(choice) == "BIS" and hasClassIcon(rewardTag, "DRUID", DRUID_ICON_COORDS),
-      "Show only BIS and the Druid icon on quest reward items")
+    assert(bagLabel(choice) == "PRE" and hasClassIcon(rewardTag, "DRUID", DRUID_ICON_COORDS),
+      "Show only PRE and the Druid icon on quest reward items")
     questTitleData[9001].choices[2] = {13961, "Halycon's Muzzle"}
     Module:OnQuestTitleDataChanged()
     RunQuestTimers()
@@ -1935,12 +2157,12 @@ try {
     QuestObjectiveTracker:EndLayout()
     local questieTracker = QuestieLoader:ImportModule("QuestieTracker")
     questieTracker:Update(9001, "quest")
-    assert(bagLabel(questTitle) == "BIS" and bagLabel(nativeTitle) == "BIS"
+    assert(bagLabel(questTitle) == "PRE" and bagLabel(nativeTitle) == "PRE"
       and not hasClassIcon(bagTag(questTitle), "DRUID", DRUID_ICON_COORDS)
       and not hasClassIcon(bagTag(nativeTitle), "DRUID", DRUID_ICON_COORDS)
-      and questieTitleText:GetText():find("[BIS]", 1, true)
-      and not questieTitleText:GetText():find("[BIS BAL]", 1, true),
-      "Show BIS-only labels on current-class quest titles")
+      and questieTitleText:GetText():find("[PRE]", 1, true)
+      and not questieTitleText:GetText():find("[PRE BAL]", 1, true),
+      "Show tier-only labels on current-class quest titles")
     questTitleData[9001].choices[2] = originalLogChoice
     questRewards[1][4], questRewards[1][5] = 21318, "Earth Warder's Gloves"
     Module:TrackGuide("druid-balance", catalogs.GetCatalog("druid-balance"))
@@ -2558,6 +2780,14 @@ try {
         and has(row(3).rank.Text, "Ring 2"))
       pick("Offhands")
       assert(not row(1):IsShown(), "The published two-handed set has no offhand")
+      press("Pre-Raid BiS")
+      guideMenu.radios["Situational Items"].click()
+      expectOrder({270276, 270225, 278419})
+      assert(row(1).faction.Text == "Alliance" and row(2).faction.Text == "Horde"
+        and has(row(3).source.Text, "Elemental enemies"))
+      pick("Feet")
+      expectOrder({278976, 278254})
+      assert(has(row(1).source.Text, "Humanoid enemies") and has(row(2).source.Text, "Undead enemies"))
 
       local labels = {head = "Head", neck = "Neck", shoulder = "Shoulders", back = "Back", chest = "Chest",
         wrist = "Wrists", hands = "Hands", waist = "Waist", legs = "Legs", feet = "Feet",
@@ -2587,7 +2817,11 @@ try {
             local lane = slot:match(" (%d)$")
             if lane then press((labels[slot] == "Rings" and "Ring " or "Trinket ") .. lane) end
             expectOrder({table.unpack(group, 2)})
-            assert(has(row(1).rank.Text, "BiS"))
+            assert(has(row(1).rank.Text, group.alternativesOnly and "Alt" or "BiS"))
+            if mode == 3 and slot == "off hand" then
+              assert(row(1).item[1] == 17067 and has(row(1).rank.Text, "Alt") and not has(row(1).rank.Text, "BiS"))
+              assert(has(Module.note.Text, "one-handed weapon") and row(10).item[1] == 278405)
+            end
           end
         end
       end
@@ -2790,13 +3024,13 @@ try {
       local slot, original = AddMockBaganatorSlot(bagItems[0])
       assert(slot.SetItemDetails == original, "Disabled BiS must not hook new Baganator buttons")
       Module:OnEnable()
-      assert(bagLabel(slot) == "BIS")
+      assert(bagLabel(slot) == "T1")
       slot:SetItemDetails({})
       assert(not bagLabel(slot), "Re-enabling must track buttons added while disabled")
     end
-    expectDefaultLabels("BIS")
-    assert(bagLabel(combinedSlot) == "BIS")
-    assert(bagLabel(choice) == "BIS" and bagTag(choice) == rewardTag, "Re-enabling must refresh an open quest without adding an overlay")
+    expectDefaultLabels("T1")
+    assert(bagLabel(combinedSlot) == "T1")
+    assert(bagLabel(choice) == "PRE" and bagTag(choice) == rewardTag, "Re-enabling must refresh an open quest without adding an overlay")
     chats.fffbis()
     assert(window:IsShown() and Module.rows[20069], "Opening the list should show current Balance guide gear")
     assert(has(Hover(GameTooltip, 226773, "Feralheart Cowl"), cowlWarning))
@@ -2817,7 +3051,7 @@ try {
     expectClicksOnSlots("bag")
     chats.fffbis("test")
     assert(not Module.window:IsShown(), "The test command should not open the guide")
-    expectDefaultLabels("BIS")
+    expectDefaultLabels("T1")
     expectClicksOnSlots("guard")
     local preview = Hover(GameTooltip, 4338, "Mageweave Cloth")
     assert(has(preview, "TEST ONLY") and has(preview, "Do not sell") and not has(preview, "Wowhead:") and not has(preview, "WoWTBC.gg:"))
@@ -2826,17 +3060,17 @@ try {
     expectDefaultLabels(false)
     assert(Hover(GameTooltip, 7537, "Gothic Shield of the Bear") == "")
     setBagItem(0, 7537, "Gothic Shield of Strength")
-    expectDefaultLabels("BIS")
+    expectDefaultLabels("T1")
     assert(has(Hover(GameTooltip, 7537, "Gothic Shield of Strength"), "TEST ONLY"))
     setBagItem(0, 7077, "Heart of Fire")
-    expectDefaultLabels("BIS")
+    expectDefaultLabels("T1")
     assert(has(Hover(GameTooltip, 7077, "Heart of Fire"), "TEST ONLY"))
     chats.fffbis("test")
     expectDefaultLabels(false)
     expectClicksOnSlots("bag")
     assert(Hover(GameTooltip, 7077, "Heart of Fire") == "")
     chats.fffbis("test")
-    expectDefaultLabels("BIS")
+    expectDefaultLabels("T1")
     expectClicksOnSlots("guard")
     Module:OnDisable()
     expectDefaultLabels(false)
@@ -2864,7 +3098,7 @@ try {
     end
     setBagItem(0, 226773, "Feralheart Cowl")
     merchant(true)
-    expectDefaultLabels("BIS")
+    expectDefaultLabels("T1")
     expectClicksOnSlots("guard")
     row(1):Fire("OnClick", "LeftButton")
     assert(pressAction(details, "Pin"))
@@ -2878,12 +3112,12 @@ try {
     assert(pressAction(window, "Wowhead"))
     assert(row(3).item[1] == 12587 and has(row(3).rank.Text, "Alt BiS"), "Wowhead rankings must not be replaced by the set table")
     assert(pressAction(window, "Slot rankings"))
-    guideMenu.radios["Recommended BiS"].click()
+    guideMenu.radios["Recommended Pre-BiS"].click()
     assert(row(1).item[1] == 12587 and not row(2):IsShown())
     pick("Rings")
     assert(row(1).item[1] == 272408 and has(row(1).rank.Text, "Ring 1"))
     assert(row(2).item[1] == 19325 and has(row(2).rank.Text, "Ring 2") and not row(3):IsShown())
-    assert(pressAction(window, "Recommended BiS"))
+    assert(pressAction(window, "Recommended Pre-BiS"))
     guideMenu.radios["T0.5 BiS"].click()
     pick("Feet")
     assert(row(1).item[1] == 226794 and has(row(1).source.Text, "Wildheart Boots"))
@@ -2904,23 +3138,31 @@ try {
     assert(row(1).item[1] == 226792)
     assert(pressAction(window, "WoWTBC Realistic"))
     assert(row(1).item[1] == 12587, "WoWTBC modes keep their own primary picks")
-    expectDefaultLabels("BIS")
+    assert(pressAction(window, "WoWTBC T1") and row(1).item[1] == 278488)
+    assert(pressAction(window, "Phase 1") and row(1).item[1] == 278488 and not row(2):IsShown())
+    pick("Hands")
+    assert(row(1).item[1] == 271948 and pressAction(window, "True BiS"))
+    assert(not guideMenu.radios["Slot rankings"], "The raid guide only publishes builds")
+    guideMenu.radios["Alternative BiS"].click()
+    assert(row(1).item[1] == 280997 and pressAction(window, "Pre-raid"))
+    pick("Head")
+    expectDefaultLabels("T1")
     expectClicksOnSlots("guard")
     assert(has(Hover(GameTooltip, 226773, "Feralheart Cowl"), "Balance Druid:"))
     RunQuestTimers()
     assert(#screenNotices == notices, "Do not show queued loot notices from a previous tracked spec")
     assert(Module:GetRecentLoot()[1].id == 226773, "Keep the previous spec's loot in history")
     setBagItem(0, 12587, "Eye of Rend")
-    expectDefaultLabels("BIS")
+    expectDefaultLabels("T1")
     expectClicksOnSlots("guard")
     assert(has(Hover(GameTooltip, 12587, "Eye of Rend"), "keep this for a BiS guide for your class"))
 
     chooseGuide("Restoration")
     assert(Module.tracking.Text == "Tracking: Restoration Druid" and row(1).item[1] == 252561)
-    expectDefaultLabels("BIS")
+    expectDefaultLabels("T1")
     expectClicksOnSlots("guard")
     setBagItem(0, 252561, "Living Crown")
-    expectDefaultLabels("BIS")
+    expectDefaultLabels("T1")
     expectClicksOnSlots("guard")
     assert(pressAction(window, "Wowhead link") and has(Module.url.Text, "/restoration/bis-gear"))
     assert(pressAction(window, "WoWTBC.gg link") and has(Module.url.Text, "/restoration-druid/"))
@@ -2954,15 +3196,16 @@ try {
     pick("Head")
     assert(row(1).item[1] == 252561)
     assert(pressAction(window, "WoWTBC Realistic") and row(1).item[1] == 16693)
+    assert(pressAction(window, "WoWTBC T1") and row(1).item[1] == 278318)
 
     setBagItem(0, 280977, "Grovekeeper Cover")
-    expectDefaultLabels("BIS")
+    expectDefaultLabels("T1")
     expectClicksOnSlots("guard")
     assert(pressAction(window, "Phase 1") and has(Module.title.Text, "Phase 1 BiS"))
     assert(row(1).item[1] == 280977 and row(2).item[1] == 252561, "Keep the current slot and the published Phase 1 order")
     assert(not pressAction(window, "WoWTBC.gg link") and not pressAction(window, "WoWTBC Realistic"))
     assert(Addon.db.char.bisGuide == "druid-restoration" and has(Hover(GameTooltip, 280977, "Grovekeeper Cover"), "Restoration Druid · Phase 1"))
-    expectDefaultLabels("BIS")
+    expectDefaultLabels("T1")
     expectClicksOnSlots("guard")
     row(1):Fire("OnClick", "LeftButton")
     assert(has(details.body.Text, "Corrupted Helm of the Warden") and has(details.body.Text, "Onyxia"))
@@ -2971,20 +3214,25 @@ try {
     assert(has(phaseIDs, ",280977,") and not has(phaseIDs, ",279031,"), "Export Phase 1 gear, not its token")
     assert(pressAction(Module.exportPopup, "Close"))
     assert(pressAction(window, "Slot rankings"))
-    guideMenu.radios["Phase 1 BiS (Experimental)"].click()
+    guideMenu.radios["Phase 1 BiS"].click()
     assert(row(1).item[1] == 280977 and not row(2):IsShown())
     pick("Rings")
     assert(row(1).item[1] == 278498 and row(2).item[1] == 275983 and not row(3):IsShown())
     pick("2H Weapons")
-    assert(Module.empty:IsShown(), "The Phase 1 set uses a one-hand and off-hand pair")
+    assert(row(1).item[1] == 266153 and not row(2):IsShown())
+    pick("Offhands")
+    assert(Module.empty:IsShown(), "The Phase 1 set uses Taldramir without an off-hand")
     assert(pressAction(window, "Pre-raid") and not Module.empty:IsShown())
     pick("Head")
     assert(row(1).item[1] == 252561 and pressAction(window, "WoWTBC Realistic"))
     setBagItem(0, 252561, "Living Crown")
-    expectDefaultLabels("BIS")
+    expectDefaultLabels("T1")
     expectClicksOnSlots("guard")
     chats.fffbis("280977")
-    assert(row(1).item[1] == 280977 and has(row(1).guideLabel.Text, "Restoration Druid · Phase 1") and not row(2):IsShown())
+    assert(row(1).item[1] == 280977 and has(row(1).guideLabel.Text, "Restoration Druid") and not row(2):IsShown(),
+      "A shared T1 and Phase 1 pick must appear only once in search")
+    row(1):Fire("OnClick", "LeftButton")
+    assert(has(details.body.Text, "Corrupted Helm of the Warden"), "Keep the token route on the T1 search result")
     pick("Head")
     do
       chooseGuide("Feral Tank")
@@ -3063,7 +3311,7 @@ try {
       Module:RefreshEquipped()
       assert(row(1).equippedLabel:IsShown(), "The ranked gauntlet accepts listed alternatives")
       setBagItem(0, 13258, "Slaghide Gauntlets of Stamina")
-      expectDefaultLabels("BIS")
+      expectDefaultLabels("T1")
       expectClicksOnSlots("guard")
       assert(has(Hover(GameTooltip, 13258, "Slaghide Gauntlets of the Monkey"), "keep this for a BiS guide for your class"))
       setBagItem(0, 13258, "Slaghide Gauntlets of the Owl")
@@ -3076,11 +3324,11 @@ try {
       events.QUEST_LOOT_RECEIVED(Module, "QUEST_LOOT_RECEIVED", 9001, MakeLink(13258, "Slaghide Gauntlets of the Bear"), 1)
       RunQuestTimers()
       assert(#screenNotices == before + 2 and has(screenNotices[before + 1], "of the Beast")
-        and has(screenNotices[before + 2], "BIS quest reward: Slaghide Gauntlets of the Bear"),
+        and has(screenNotices[before + 2], "T1 quest reward: Slaghide Gauntlets of the Bear"),
         "Keep distinct rolls of the same guide item separate when loot and quest events arrive together")
       notices = notices + 2
       assert(pressAction(window, "Slot rankings"))
-      guideMenu.radios["Overall BiS"].click()
+      guideMenu.radios["Pre-Raid BIS"].click()
       assert(row(1).name.Text == "Slaghide Gauntlets of the Champion" and not row(1).equippedLabel:IsShown())
       inventory.HandsSlot = MakeLink(13258, "Slaghide Gauntlets of the Champion")
       Module:RefreshEquipped()
@@ -3093,12 +3341,12 @@ try {
       assert(row(2).item[1] == 15855 and has(row(2).rank.Text, "Ring 2"))
       row(1):Fire("OnClick", "LeftButton")
       assert(has(details.body.Text, "Blackmaw Counter-Offensive") and has(details.body.Text, "Varrox Bleakhoof"))
-      assert(pressAction(window, "Overall BiS"))
+      assert(pressAction(window, "Pre-Raid BIS"))
       guideMenu.radios["Situational Trinkets"].click()
       assert(Module.heading.Text == "Trinkets" and row(1).item[1] == 10455 and has(row(1).source.Text, "Heavy AoE, Trolls"))
       assert(row(3).item[1] == 22321 and row(4).item[1] == 19289)
       row(4):Fire("OnClick", "LeftButton")
-      assert(has(details.body.Text, "Aquatic") and has(details.body.Text, "intentionally disabled"))
+      assert(has(details.body.Text, "Aquatic") and has(details.body.Text, "Elementals Deck"))
       assert(pressAction(window, "All guides"))
       local wyrmthalak = 0
       for _, card in ipairs(Module.cards) do
@@ -3111,7 +3359,15 @@ try {
       assert(pressAction(window, "WoWTBC Pre-Raid"))
       pick("Shoulders")
       assert(row(1).item[1] == 226798)
-      assert(pressAction(window, "WoWTBC Realistic") and row(1).item[1] == 19058)
+      assert(pressAction(window, "WoWTBC Realistic") and row(1).item[1] == 272469)
+      assert(pressAction(window, "WoWTBC T1") and row(1).item[1] == 278987)
+      assert(pressAction(window, "Phase 1") and row(1).item[1] == 280987, "Wowhead favors Grovekeeper over Doomwarden")
+      pick("Neck")
+      assert(pressAction(window, "Slot rankings"))
+      guideMenu.radios["Defensive BIS 5pc"].click()
+      assert(row(1).item[1] == 278323 and not row(2):IsShown() and pressAction(window, "Defensive BIS 5pc"))
+      guideMenu.radios["Hybrid Offensive BIS 5pc"].click()
+      assert(row(1).item[1] == 279498 and not row(2):IsShown() and pressAction(window, "Pre-raid"))
     end
     chooseGuide("Feral DPS")
     setBagItem(0, 12587, "Eye of Rend")
@@ -3124,12 +3380,12 @@ try {
     pick("Chest")
     assert(row(1).item[1] == 252484 and row(2).item[1] == 226973 and has(row(2).rank.Text, "BiS\\nSet"))
     assert(pressAction(window, "Slot rankings"))
-    guideMenu.radios["6-set Soulforge"].click()
+    guideMenu.radios["Pre-Raid: 6pc - UW"].click()
     assert(row(1).item[1] == 226973)
     row(1):Fire("OnClick", "LeftButton")
     assert(has(details.body.Text, "Lightforge Helm") and has(details.body.Text, "Lightforge Breastplate"))
-    assert(pressAction(window, "6-set Soulforge"))
-    guideMenu.radios["4-set Soulforge"].click()
+    assert(pressAction(window, "Pre-Raid: 6pc - UW"))
+    guideMenu.radios["Pre-Raid: 4pc - UW"].click()
     assert(row(1).item[1] == 252484)
     pick("Rings")
     assert(row(1).item[1] == 19325 and has(row(1).rank.Text, "Ring 1"))
@@ -3142,6 +3398,15 @@ try {
     row(1):Fire("OnClick", "LeftButton")
     assert(has(Module.url.Text, "/item=272435") and has(details.body.Text, "50 Undermine Reals"))
     assert(Hover(GameTooltip, 23203, "Libram of Fervor") == "", "Browsing Ret on a druid must not track Ret-only items")
+    assert(pressAction(window, "WoWTBC T1"))
+    pick("Head")
+    assert(row(1).item[1] == 278488)
+    pick("Chest")
+    assert(pressAction(window, "Phase 1") and row(1).item[1] == 280928 and has(Module.title.Text, "Unsealed Wrath"))
+    assert(pressAction(window, "Shockadin") and row(1).item[1] == 278935 and has(Module.title.Text, "Shockadin"))
+    pick("Trinkets")
+    assert(row(1).item[1] == 19289 and pressAction(window, "Unsealed Wrath") and row(1).item[1] == 11815)
+    assert(pressAction(window, "Pre-raid") and not pressAction(window, "Shockadin"))
     chooseGuide("Protection")
     assert(Module.tracking.Text == "Tracking: Feral DPS Druid")
     assert(pressAction(window, "Wowhead link") and has(Module.url.Text, "/paladin/protection/bis-gear"))
@@ -3153,7 +3418,7 @@ try {
     assert(row(1).item[1] == 14557 and has(row(1).rank.Text, "|cffffd064BiS\\nDefensive"))
     pick("Offhands")
     local previousBuild = "Slot rankings"
-    for _, build in ipairs({{"Defensive", 19321}, {"Balanced", 19321}, {"Offensive", 1169}, {"Budget", 12602}}) do
+    for _, build in ipairs({{"Pre-Raid BIS", 19321}, {"Budget Pre-Raid", 12602}}) do
       assert(pressAction(window, previousBuild))
       guideMenu.radios[build[1]].click()
       assert(row(1).item[1] == build[2] and not row(2):IsShown())
@@ -3169,10 +3434,27 @@ try {
     assert(pressAction(window, "WoWTBC Realistic"))
     assert(row(1).item[1] == 22336 and row(2).item[1] == 13243)
     pick("Relics")
-    assert(row(1).item[1] == 272434 and row(2).item[1] == 272435 and not row(3):IsShown())
+    assert(row(1).item[1] == 272435 and row(2).item[1] == 272434 and not row(3):IsShown())
     row(1):Fire("OnClick", "LeftButton")
     assert(has(details.body.Text, "50 Undermine Reals"))
     assert(Hover(GameTooltip, 19321, "The Immovable Object") == "", "Browsing Protection on a druid must not track it")
+    assert(pressAction(window, "WoWTBC T1"))
+    pick("Offhands")
+    assert(row(1).item[1] == 278216 and pressAction(window, "Phase 1") and row(1).item[1] == 278216)
+    pick("Head")
+    assert(row(1).item[1] == 280937)
+    pick("Trinkets")
+    assert(row(1).item[1] == 272437 and has(row(1).rank.Text, "Pre-Expertise Soft Cap"))
+    pick("Rings")
+    previousBuild = "Slot rankings"
+    for _, build in ipairs({{"Defensive/Balanced", 275984}, {"Standard Offensive", 278981},
+        {"SoC Offensive", 280212}, {"Shockprot Offensive", 275982}}) do
+      assert(pressAction(window, previousBuild))
+      guideMenu.radios[build[1]].click()
+      assert(row(1).item[1] == build[2] and row(2):IsShown() and not row(3):IsShown())
+      previousBuild = build[1]
+    end
+    assert(pressAction(window, "Pre-raid"))
     chooseGuide("Holy")
     assert(Module.tracking.Text == "Tracking: Feral DPS Druid" and Hover(GameTooltip, 276754, "Sunderbark Vigil") == "")
     assert(pressAction(window, "Wowhead link") and has(Module.url.Text, "/paladin/holy/bis-gear"))
@@ -3185,8 +3467,8 @@ try {
     row(1):Fire("OnClick", "LeftButton")
     assert(has(details.body.Text, "Wowhead #1: BiS — Drop") and has(details.body.Text, "Wowhead #5: Great — Snowtalon"))
     assert(pressAction(window, "Wowhead"))
-    expectGuideBadges(row(1), "Wowhead #1: BiS", "WoWTBC Pre-Raid #3: Alt", "WoWTBC Realistic #2: Alt")
-    expectGuideBadges(row(5), "Wowhead #5: Great", "WoWTBC Pre-Raid #3: Alt", "WoWTBC Realistic #2: Alt")
+    expectGuideBadges(row(1), "Wowhead #1: BiS", "WoWTBC Pre-Raid #7: Alt", "WoWTBC Realistic #3: Alt")
+    expectGuideBadges(row(5), "Wowhead #5: Great", "WoWTBC Pre-Raid #7: Alt", "WoWTBC Realistic #3: Alt")
     do
       local chest = MakeLink(280027, "Crownroar Chestplate")
       row(1):Fire("OnEnter")
@@ -3211,20 +3493,32 @@ try {
     guideMenu.radios["Slot rankings"].click()
     assert(row(1).item[1] == 18717 and row(2).item[1] == 276404 and row(3).item[1] == 22333)
     assert(pressAction(window, "WoWTBC Pre-Raid"))
-    assert(row(1).item[1] == 22315 and row(3).item[1] == 276404 and row(5).item[1] == 18717)
+    assert(row(1).item[1] == 22315 and row(4).item[1] == 276404 and row(5).item[1] == 18717)
     assert(pressAction(window, "WoWTBC Realistic"))
     assert(row(1).item[1] == 22315 and row(2).item[1] == 276404 and row(3).item[1] == 18717)
     pick("Offhands")
-    assert(row(1).item[1] == 22319 and row(9).faction.Text == "Alliance")
+    assert(row(1).item[1] == 13205 and row(7).item[1] == 22319)
+    assert(pressAction(window, "WoWTBC Pre-Raid") and row(4).item[1] == 278468 and row(4).faction.Text == "Alliance")
+    assert(pressAction(window, "WoWTBC Realistic"))
     pick("Relics")
     assert(row(1).item[1] == 272436 and row(2).item[1] == 228175)
     row(2):Fire("OnClick", "LeftButton")
     assert(has(details.body.Text, "240 Merchant's Favor") and has(details.body.Text, "live stock is unconfirmed"))
     assert(pressAction(window, "WoWTBC Pre-Raid"))
     pick("Head")
-    assert(row(1).item[1] == 252561 and row(5).item[1] == 21517)
-    row(5):Fire("OnClick", "LeftButton")
+    assert(row(1).item[1] == 226981 and row(4).item[1] == 21517)
+    row(4):Fire("OnClick", "LeftButton")
     assert(has(details.source.Text, "Raid-gated") and has(details.body.Text, "Onyxia and Ragnaros"))
+    assert(pressAction(window, "WoWTBC T1") and row(1).item[1] == 278247)
+    assert(pressAction(window, "Phase 1") and row(1).item[1] == 278247)
+    assert(pressAction(window, "Slot rankings"))
+    guideMenu.radios["Phase 1 BiS"].click()
+    pick("Legs")
+    assert(row(1).item[1] == 278414 and has(Module.note.Text, "Kilt of Eternal Devotion"))
+    pick("Weapons")
+    assert(row(1).item[1] == 278985 and not row(2):IsShown())
+    pick("Offhands")
+    assert(row(1).item[1] == 279262 and not row(2):IsShown() and pressAction(window, "Pre-raid"))
     local holyExport, holyBox = checkExport("paladin-holy")
     chats.fffbis("fixture sword")
     assert(Module.heading.Text == "Search results" and row(1).item[1] == 13964 and row(2).item[1] == 13964
@@ -3256,8 +3550,15 @@ try {
     Module:OnEnable()
     chats.fffbis()
     assert(Module.tracking.Text == "Tracking: Retribution Paladin")
+    setBagItem(0, 11735, "Ragefury Eyepatch")
+    expectDefaultLabels("PRE")
+    setBagItem(0, 278924, "Mooncrusher Handguards")
+    expectDefaultLabels("T1")
+    assert(has(Hover(GameTooltip, 278924, "Mooncrusher Handguards"), "Retribution Paladin · Shockadin"),
+      "A raid alternative in only the second build should keep its tier and source")
+    assert(Module:AlertMatches(MakeLink(278924, "Mooncrusher Handguards"))[1].entry.guideName == "Retribution Paladin · Shockadin")
     setBagItem(0, 23203, "Libram of Fervor")
-    expectDefaultLabels("BIS")
+    expectDefaultLabels("T1")
     assert(hasClassIcon(bagTag(defaultSlot), "PALADIN", PALADIN_ICON_COORDS), "Use the active class icon for Paladin items")
     merchant(true)
     expectClicksOnSlots("guard")
@@ -3272,7 +3573,7 @@ try {
     expectClicksOnSlots("bag")
     assert(Hover(GameTooltip, 10795, "Drakeclaw Band of the Eagle") == "")
     setBagItem(0, 10795, "Drakeclaw Band of the Defender")
-    expectDefaultLabels("BIS")
+    expectDefaultLabels("T1")
     expectClicksOnSlots("guard")
     assert(has(Hover(GameTooltip, 10795, "Drakeclaw Band of the Defender"), "keep this for a BiS guide for your class"))
     assert(has(Hover(GameTooltip, 12640, "Lionheart Helm"), "Retribution Paladin"), "Keep Ret gear marked while playing Protection")
@@ -3286,7 +3587,7 @@ try {
     assert(Module.tracking.Text == "Tracking: Protection Paladin" and Addon.db.char.bisGuide == "paladin-protection")
     chooseGuide("Holy")
     setBagItem(0, 276754, "Sunderbark Vigil")
-    expectDefaultLabels("BIS")
+    expectDefaultLabels("T1")
     expectClicksOnSlots("guard")
     assert(has(Hover(GameTooltip, 276754, "Sunderbark Vigil"), "keep this for a BiS guide for your class"))
     assert(has(Hover(GameTooltip, 12640, "Lionheart Helm"), "Retribution Paladin"), "Keep Ret gear marked while playing Holy")
@@ -3558,9 +3859,9 @@ try {
       assert(has(Module.rows[278441].source.Text, "Raid drop") and has(Module.rows[278441].source.Text, "Nythus the Dreambound"))
       pick("Wrists")
       assert(has(Module.rows[280208].source.Text, "The Wild King"))
-      local unconfirmed = assert(Module.rows[278948]).source
-      assert(has(unconfirmed.Text, "Barrow Deeps") and has(unconfirmed.Text, "No specific boss source"),
-        "Show the known raid even when the boss is unconfirmed")
+      local bindings = assert(Module.rows[278948]).source
+      assert(has(bindings.Text, "Barrow Deeps") and has(bindings.Text, "Umbrinoth"),
+        "Show the updated boss and raid for Destructive Bindings")
       pick("Hands")
       local gloves = Module.rows[281003].source
       assert(gloves.TextColor[1] > gloves.TextColor[3] and has(gloves.Text, "Ravus and Darlissa")
@@ -3703,16 +4004,6 @@ try {
     assert(Module.enabled == true and rawget(modules, "BalanceDruidBiS") == nil, "An existing new profile setting wins")
   `, "migrate saved window settings and legacy profiles");
   console.log("Best in Slot: Druid and Paladin guide regressions, class/spec selection, tracking, and saved settings passed in Fengari.");
-  if (args.length) {
-    const snapshot = fs.readFileSync(args[1] === "-" ? 0 : args[1], "utf8");
-    if (args[0] === "--guide") guideAudit(snapshot);
-    else if (args[0] === "--feral-guide" || args[0] === "--resto-guide") rankedGuideAudit(snapshot, args[0] === "--resto-guide");
-    else if (args[0] === "--tank-guide") tankGuideAudit(snapshot);
-    else if (args[0] === "--ret-guide" || args[0] === "--prot-guide") paladinGuideAudit(snapshot, args[0] === "--prot-guide" ? "Protection" : "Retribution");
-    else if (args[0] === "--holy-guide") holyGuideAudit(snapshot);
-    else wowtbcAudit(snapshot, ({"--feral-wowtbc": "feral dps", "--resto-wowtbc": "restoration", "--tank-wowtbc": "feral tank",
-      "--ret-wowtbc": "retribution", "--prot-wowtbc": "protection", "--holy-wowtbc": "holy"})[args[0]]);
-  }
 } finally {
   lua.lua_close(state);
 }

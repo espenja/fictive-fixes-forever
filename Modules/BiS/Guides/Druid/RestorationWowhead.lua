@@ -305,11 +305,15 @@ Drop("Blackrock Depths", "Emperor Dagran Thaurissan", 11928)
 Drop("Scholomance", "Jandice Barov", 22394)
 Drop("Stratholme Living", "Cannon Master Willey", 22406)
 
+Route("Quest · Dire Maul North", "Unfinished Gordok Business: spare Captain Kromcrush on a tribute run.",
+  "Kill King Gordok without killing " .. Key("Captain Kromcrush") .. ". Take " .. Quest("Unfinished Gordok Business")
+  .. " from Kromcrush. Retrieve the " .. Item("Gauntlet of Gordok Might") .. " in Dire Maul West, return to him and choose the cloth handwraps.", 18369)
+
 addonTable.BiSGuides["druid-restoration"] = {
   class = "DRUID", className = "Druid", spec = "Restoration", rangedSlot = "Idols",
   wowhead = {
     guide = "https://www.wowhead.com/forever/guide/classes/druid/restoration/bis-gear",
-    author = "Frankensteak", updated = "2026-12-10", ranksUpdated = "2026-12-01", patch = "1.60.1",
+    author = "Frankensteak", updated = "2026-12-30", ranksUpdated = "2026-12-01", patch = "1.60.1",
     acquisition = acquisition,
     reals = {[272398] = 100, [272407] = 75, [272413] = 75, [272429] = 50, [272438] = 125, [272439] = 125},
     slots = {

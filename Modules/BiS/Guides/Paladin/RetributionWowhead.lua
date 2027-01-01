@@ -29,37 +29,33 @@ Route("Tier 0.5 quest · Stage 3", "Anthion's Parting Words: exchange Lightforge
   .. " in the Blackrock Depths arena. Pick up " .. Quest("Anthion's Parting Words") .. " from Anthion and give "
   .. Item("Lightforge Boots (Balnazzar), Legplates (Baron Rivendare), and Spaulders (The Beast, UBRS)")
   .. " to Deliana or Mokvar. For Retribution, choose the " .. Item("Radiant Boots, Legs, and Shoulders Set") .. "; match other variants to their own reward boxes.",
-  226969, 226972, 226974, 226979, 226983, 226987, 226991)
+  226969, 226974, 226983, 226991)
 Route("Tier 0.5 quest · Stage 4", "Saving the Best for Last: exchange Lightforge Helm and Breastplate.",
   "After the earlier upgrades, use your Ghost Revealer near Blackrock Spire to meet " .. Key("Bodley") .. ". Follow the final chain (including "
   .. Quest("Three Kings of Flame") .. " and the " .. Key("Honored Argent Dawn Hallowed Brazier") .. ") through "
   .. Quest("Mea Culpa, Lord Valthalak") .. " and Back to the Beginning. At Deliana or Mokvar, trade "
   .. Item("Lightforge Helm (Darkmaster Gandling) and Lightforge Breastplate (General Drakkisath)")
   .. ". For Retribution, choose the " .. Item("Radiant Helm and Chestpiece Set") .. "; match other variants to their own reward boxes.",
-  226973, 226976, 226981, 226984, 226992)
+  226973, 226976, 226992)
 Route("Quest chain · Plaguelands", "In Dreams: follow Tirion's chain, then escort Taelan in Hearthglen.",
   "Begin with " .. Key("Tirion Fordring on the west edge of Eastern Plaguelands (5.2, 35.6)") .. ": Demon Dogs, Blood Tinged Skies and Carrion Grubbage. Follow "
   .. Quest("Of Love and Family") .. " through Scarlet Subterfuge. Use Myranda's Scarlet Illusion to reach Taelan at Mardenholde Keep in Hearthglen. For "
-  .. Quest("In Dreams") .. ", escort him and choose either the Mark or the cloak from Lord Tirion at the Western Plaguelands event turn-in.", 15411, 15421)
+  .. Quest("In Dreams") .. ", escort him and choose either the Mark or the cloak from Lord Tirion at the Western Plaguelands event turn-in.", 15411)
 Route("Quest chain · Mount Hyjal", "Work Well Done: Tiala Whitemane to Ketharas's grove.",
   "Start " .. Quest("The Dying God") .. " with " .. Key("Velician in Mount Hyjal (36.7, 78.2)") .. ". Finish The Staff of the Mountain, Paying Back the Pact and Ve'han's Fall. Take "
   .. Quest("Work Well Done") .. " from Tiala Whitemane at the Summit of Eternity and turn in to "
-  .. Key("Ketharas (73.4, 81.8)") .. ". Choose the pauldron; it is not boss loot.", 275737)
+  .. Key("Ketharas (73.4, 81.8)") .. ". Choose the pauldron or Horn of Ve'han. These are competing rewards, not boss loot.", 275736, 275737)
 Route("Quest · Blackrock Depths", "A Taste of Flame: use the altered molt on Bael'Gar.",
   "See " .. Key("Cyrus Therepentous in eastern Burning Steppes (95, 31.7)") .. ". Get a " .. Item("Black Dragonflight Molt")
   .. " from nearby Frenzied Black Drakes for the lead-in. Take " .. Quest("A Taste of Flame")
   .. ", kill Bael'Gar in Blackrock Depths and use the provided altered molt on his corpse. Bring the encased essence to Cyrus and choose the shoulders.", 12082)
 Route("Tier 0.5 quest · Dire Maul", "Falrin's Vendetta: 25 Ogre Warbeads; choose one necklace.",
   "Follow the upgrade chain to " .. Quest("Anthion's Old Friend") .. " and find " .. Key("Falrin Treeshaper in the Dire Maul Athenaeum")
-  .. ". For " .. Quest("Falrin's Vendetta") .. ", collect 25 " .. Item("Ogre Warbeads") .. " from Gordok or Spirestone ogres in Dire Maul or Lower Blackrock Spire. Might and Mojo are competing rewards.", 22149, 22150)
+  .. ". For " .. Quest("Falrin's Vendetta") .. ", collect 25 " .. Item("Ogre Warbeads") .. " from Gordok or Spirestone ogres in Dire Maul or Lower Blackrock Spire. Might and Mojo are competing rewards.", 22150)
 Route("Quest chain · Blackrock Depths (Alliance)", "The Princess's Surprise: kill Dagran and leave Moira alive.",
   "Start " .. Quest("The Smoldering Ruins of Thaurissan") .. " in Ironforge. Follow the chain through Kharan's Tale and The Bearer of Bad News. For "
   .. Quest("The Fate of the Kingdom") .. ", kill Emperor Dagran Thaurissan but leave Moira alive. Take " .. Quest("The Princess's Surprise")
-  .. " from her and return to " .. Key("King Magni in Ironforge") .. ". The two rings are competing rewards.", 12543, 12548)
-Route("Quest chain · Blackrock Depths (Horde)", "The Princess Saved? Kill Dagran and leave Moira alive.",
-  "Start " .. Quest("Disharmony of Flame") .. " in Kargath; follow the chain through Commander Gor'shak to Thrall. For "
-  .. Quest("The Royal Rescue") .. ", kill Dagran but leave Moira alive. Speak to her for " .. Quest("The Princess Saved?")
-  .. " and return to Thrall in Orgrimmar. Choose Eye of Orgrimmar rather than Thrall's Resolve.", 12545)
+  .. " from her and return to " .. Key("King Magni in Ironforge") .. ". Choose Magni's Will instead of Songstone of Ironforge.", 12548)
 Route("Quest chain · Azshara (Alliance)", "Your Final Reward: choose the trinket from Saria's Knapsack.",
   "Start " .. Quest("Slay the Spitelash") .. " with " .. Key("Commander Truesong at Talrendis Point (11.8, 78.4)")
   .. ". Follow Saria's chain through Making Contact and A Monumental Task. After defeating Saria, choose the tablet from "
@@ -101,9 +97,6 @@ Route("PvP vendor · Warsong Gulch", "Exalted; check your Warsong quartermaster'
   "Earn " .. Key("Exalted") .. " in Warsong Gulch. Check " .. Key("Illiyana Moonblaze at Silverwing Grove, Ashenvale")
   .. " for Alliance or " .. Key("Kelm Hargunth at Mor'shan Base Camp, The Barrens") .. " for Horde. Check the exact item before purchasing.",
   19578, 19587, 19595, 22753, 22651)
-Route("PvP vendor · Warsong Gulch (Horde)", "Honored with Warsong Outriders; Kelm Hargunth.",
-  "Earn " .. Key("Honored with Warsong Outriders") .. " in Warsong Gulch. Buy the level-58 ring from "
-  .. Key("Kelm Hargunth at Mor'shan Base Camp, The Barrens") .. ".", 19510)
 Route("PvP vendor · Darkspear Islands (Alliance)", "Exalted with Theramore Expeditionary Force.",
   "Join the " .. Key("Darkspear Islands") .. " event on the Alliance side; earn " .. Key("Exalted with Theramore Expeditionary Force")
   .. " and buy the exact item from the Alliance quartermaster. Theramore Pauldrons and Epaulets are different picks.", 271940, 271955, 271956)
@@ -116,14 +109,13 @@ local function Chevalier(rank, ...)
     .. Key("Rank " .. rank) .. " and the slot's " .. Item("Premier Emboldened Seal") .. ". Check current season availability before spending Honor.", ...)
 end
 Chevalier(9, 272781)
-Chevalier(10, 272780)
-Chevalier(12, 272784, 272785)
+Chevalier(12, 272784)
 Chevalier(13, 272782, 272783)
 Route("PvP vendor · Horde", "Brave Stonehide: 4,500 Honor and 10 Arathi Basin marks.",
   "Check " .. Key("Brave Stonehide in Orgrimmar") .. ". The listed cost is " .. Key("4,500 Honor Points and 10 Arathi Basin Marks of Honor") .. ".", 272578)
-Route("PvP weapon · Horde", "Rank 14; check the Hall of Legends.",
-  "This is the " .. Key("Rank 14") .. " Horde weapon, not an Alterac Valley reputation reward. Check rank and season availability at the "
-  .. Key("Hall of Legends in Orgrimmar") .. ".", 272682)
+Route("PvP weapon · Rank 14", "22,500 Honor and 20 Alterac Valley Marks of Honor.",
+  "Reach " .. Key("Rank 14") .. " and take " .. Item("20 Alterac Valley Marks of Honor") .. " and " .. Key("22,500 Honor")
+  .. " to Champions' Hall in Stormwind (Alliance) or the Hall of Legends in Orgrimmar (Horde). This is not a reputation reward.", 272858, 272682, 272601)
 
 Route("Quest · Blackrock Spire", "Maxwell's Mission (Alliance) or Warlord's Command (Horde).",
   "Alliance: begin with " .. Quest("Bijou's Belongings") .. " in Lower Blackrock Spire, then follow Message to Maxwell to "
@@ -136,36 +128,21 @@ Route("Quest · Upper Blackrock Spire", "General Drakkisath's Demise (Alliance) 
   .. Quest("For The Horde!") .. ". Choose Blackhand's Breadth rather than the other trinkets.", 13965)
 Route("Quest · Dire Maul", "Unfinished Gordok Business: keep Captain Kromcrush alive on a tribute run.",
   "Kill King Gordok without killing " .. Key("Captain Kromcrush") .. ". Once you are king, take " .. Quest("Unfinished Gordok Business")
-  .. " from Kromcrush. Retrieve the " .. Item("Gauntlet of Gordok Might") .. " from the Prince's chest in Dire Maul West, then return to Kromcrush for one of the glove rewards.", 18367, 18368)
-Route("Quest · Dire Maul East", "Lethtendris's Web: turn in at Feathermoon Stronghold or Camp Mojache.",
-  "Take " .. Quest("Lethtendris's Web") .. " from " .. Key("Latronicus Moonspear at Feathermoon Stronghold") .. " (Alliance) or "
-  .. Key("Talo Thornhoof at Camp Mojache") .. " (Horde). Loot her web in the Warpwood Quarter and return to the same quest giver. Confirm Warpwood Bracers in the reward preview.", 270124)
-Route("Quest · Western Plaguelands", "Legplates of the Chromatic Defier: choose the mail Legguards.",
-  "Read the " .. Quest("Catalogue of the Wayward") .. " in Western Plaguelands to unlock the quest. Bring "
-  .. Item("1 Chromatic Carapace, 10 Brilliant Chromatic Scales, 10 Blood of Heroes and 5 Skin of Shadow") .. " to "
-  .. Key("Jeziba") .. ". Choose the mail Legguards, not the plate reward with the quest's name.", 12903)
-Route("Quest · Mount Hyjal", "Return to Jereman: Tiala Whitemane to the Cradle of Tranquility.",
-  "Take " .. Quest("Return to Jereman") .. " from " .. Key("Tiala Whitemane (68.8, 50.5)") .. " and return to "
-  .. Key("Jereman at the Cradle of Tranquility (43.0, 44.3)") .. " for the bauble.", 275738)
-Route("Quest · Library books", "Greater Friend of the Library: 35 books at level 50.",
-  "Turn in " .. Key("35 library books total") .. " to the library in Stormwind (Alliance) or Undercity (Horde). At level 50, complete "
-  .. Quest("Greater Friend of the Library") .. " (the 35-book version) and choose the pendant, not the other rewards.", 277202)
-Route("Quest · Eastern Plaguelands", "Hidden Treasures: open Joseph's Chest behind Pamela's house.",
-  "Start " .. Quest("Pamela's Doll") .. " with " .. Key("Pamela Redpath in Darrowshire (31.1, 78.0)")
-  .. ". Follow the Darrowshire quests through the battle and speak to Joseph's spirit, then return to Pamela. Use Joseph's Key to open her family's chest during "
-  .. Quest("Hidden Treasures") .. ". Choose Archlight Talisman from the reward options.", 15856)
+  .. " from Kromcrush. Retrieve the " .. Item("Gauntlet of Gordok Might") .. " from the Prince's chest in Dire Maul West, then return to Kromcrush for one of the glove rewards.", 18367)
 Route("Quest exchange · Darkmoon Faire", "Gelvas Grimegate: trade 1,200 Darkmoon Faire Prize Tickets.",
   "When the Faire is open, bring " .. Item("1,200 Darkmoon Faire Prize Tickets") .. " to " .. Key("Gelvas Grimegate")
-  .. " for the ticket exchange with the item's name. This is not a deck turn-in.", 19491, 19426)
-Route("Darkmoon Faire · Deck turn-in disabled", "Do not buy the Elementals Deck for this trinket yet.",
-  "Both guides list the " .. Item("Elementals Deck") .. ", but Blizzard says deck quest turn-ins are intentionally disabled in WoW Forever. Wait for an announced unlock.", 19289)
+  .. " for the ticket exchange with the item's name. This is not a deck turn-in.", 19491)
+Route("Darkmoon Faire · Deck turn-in", "Turn in the Elementals Deck to Professor Thaddeus Paleo.",
+  "Combine the Ace through Eight of Elementals, or buy a complete " .. Item("Elementals Deck") .. ". Use the deck to start "
+  .. Quest("Darkmoon Elementals Deck") .. " and turn it in to " .. Key("Professor Thaddeus Paleo at the Darkmoon Faire")
+  .. " while the Faire is open. Deck turn-ins unlocked in Phase 1.", 19289)
 Route("Quest · Sunken Temple", "The Essence of Eranikus: use the font in Eranikus's room.",
   "Loot the " .. Item("Essence of Eranikus") .. " from the Shade of Eranikus. Start " .. Quest("The Essence of Eranikus")
   .. " from the item and use the Essence Font in the same room. Sources disagree on whether Forever still gives the chained trinket; check the reward preview before committing to this route.", 10455)
 Route("Quest · The Hinterlands (Alliance)", "Saving Sharpbeak: Gryphon Master Talonaxe, Aerie Peak.",
   "Start " .. Quest("Witherbark Cages") .. " at " .. Key("Gryphon Master Talonaxe, Aerie Peak (9.7, 44.5)")
   .. ". Follow the chain through Zul'Farrak for Nekrum's Medallion. For " .. Quest("Saving Sharpbeak")
-  .. ", loot Vile Priestess Hexx's key at Jintha'Alor, free Sharpbeak and return to Talonaxe.", 270276)
+  .. ", loot Vile Priestess Hexx's key at Jintha'Alor, free Sharpbeak and return to Talonaxe for the Cleansed Vilebranch trinkets.", 270275, 270276)
 Route("Quest · Dire Maul West", "Treasure of the Shen'dralar: check the Athenaeum chest's rewards.",
   "Talk to the " .. Key("Shen'dralar Ancient in Dire Maul West") .. ", defeat Prince Tortheldrin, then look for the chest below the stairs in the Athenaeum. Sources disagree on whether the chest still offers the Backwood Helm in Forever; check before planning around it.", 18421)
 Route("Shaman-only quest · Not a Paladin route", "WoWTBC lists the helm, but the quest is Shaman-only.",
@@ -178,12 +155,12 @@ Route("Dungeon drop · Dire Maul North", "Kill Guard Slip'kik or Guard Mol'dar; 
   "Both " .. Key("Guard Slip'kik and Guard Mol'dar") .. " are listed as direct drops in the Forever item record. Tell the group before the run: skipping the guards for tribute means passing up their loot.", 18496)
 local tribute = "Ask for a " .. Key("tribute run") .. " and leave the guards alive. After defeating King Gordok, speak to "
   .. Key("Mizzle the Crafty") .. " to claim the tribute."
-Route("Tribute chest · Dire Maul North", "Kill King Gordok and claim the Gordok Tribute chest.", tribute, 18500, 18537)
+Route("Tribute chest · Dire Maul North", "Kill King Gordok and claim the Gordok Tribute chest.", tribute, 18500)
 Route("Tribute chest · Dire Maul North", "Kill King Gordok and claim the Gordok Tribute chest.",
   tribute .. " WoWTBC's mastiff listing conflicts with the Forever item record and Wowhead's tribute route.", 18530)
 Route("Summoned boss · Upper Blackrock Spire", "Lord Valthalak: Tier 0.5 finale summon, not a regular boss.",
   "Bring a group with someone on the relevant Tier 0.5 quest, " .. Quest("Mea Culpa, Lord Valthalak")
-  .. ", or with the reward brazier from the chain. Summon " .. Key("Lord Valthalak in The Beast's room") .. " and loot the boss.", 22337, 22339)
+  .. ", or with the reward brazier from the chain. Summon " .. Key("Lord Valthalak in The Beast's room") .. " and loot the boss.", 22337, 22339, 22340)
 Route("Summoned boss · Lower Blackrock Spire", "Urok Doomhowl: use the pike and Omokk's Head.",
   "For " .. Quest("Urok Doomhowl") .. ", collect the " .. Item("Roughshod Pike and Highlord Omokk's Head")
   .. " and use them at Urok's Tribute Pile near the ogres beyond the spider area. Defeat the waves, then loot Urok.", 22232)
@@ -201,7 +178,7 @@ Route("Dungeon drop · Gnomeregan", "Crowd Pummeler 9-60; the weapon has limited
   "Loot it from " .. Key("Crowd Pummeler 9-60") .. ". The weapon has limited uses. The Forever " .. Item("9-60 Battery Pack") .. " can recharge it.", 9449)
 Route("World BoE · Auction House", "Bind-on-equip world drop; check the Auction House.",
   "Look for the exact item on the " .. Key("Auction House") .. ". The ranked guide does not establish a guaranteed boss or quest source; compare the price against a dungeon or reputation alternative first.",
-  647, 1263, 2915, 14554, 14558, 23203)
+  647, 1263, 2801, 2915, 3475, 14554, 14558, 23203)
 
 local function Crafted(title, instructions, detail, ...)
   Route(title, instructions, "The finished item binds on equip: commission a crafter or look on the Auction House. " .. detail, ...)
@@ -247,8 +224,8 @@ Route("Summoned boss · Shaper's Terrace", "Cinder (15 red crystals) or Vitrix (
   .. ", or " .. Item("15 Green Power Crystals") .. " to the north cave panel for " .. Key("Vitrix") .. ". Kill the summoned boss and loot it.", 280028)
 Route("Dungeon drop · Shaper's Terrace", "Titanosaur patrols the main paved road; no summon needed.",
   "Find " .. Key("Titanosaur on the main paved road inside Shaper's Terrace") .. ". This encounter does not require the crystal panels.", 280010)
-Route("Source unknown", "Wowhead lists no acquisition route.",
-  "The Forever item record exists, but no drop, event or vendor is verified. Don't plan a specific farm for these scales.", 282027)
+Route("Outdoor boss · Blasted Lands", "Teremus the Devourer; the ranked table says Unknown.",
+  "Find " .. Key("Teremus the Devourer in the Blasted Lands") .. " and bring a group. The Forever item record lists this bind-on-pickup chest on his loot table.", 282027)
 Route("Outdoor rare · Feralas", "Arash-ethis near the Twin Colossals; also check the Auction House.",
   "Look for " .. Key("Arash-ethis, a rare wind serpent near the Twin Colossals") .. ". The cloak is bind on equip, so you can also buy it from another player.", 284866)
 Route("Outdoor rare · Western Plaguelands", "Scarlet Executioner near Hearthglen, not the Stratholme helm.",
@@ -258,13 +235,36 @@ Route("Craft · Availability disputed", "WoWTBC lists the craft; Wowhead says av
 
 Route("Dungeon trash · Blackmaw Hold", "Clear Blackmaw Hold trash or buy the bind-on-equip drop.",
   "The Forever loot record lists this on trash in " .. Key("Blackmaw Hold")
-  .. ". It isn't a guaranteed boss or quest reward. Check the Auction House for the exact item.", 287030, 287035)
+  .. ". It isn't a guaranteed boss or quest reward. Check the Auction House for the exact item.", 287030)
+
+Route("Quest · Winterspring", "Breastplate of Bloodthirst: bring the hide and 50 gold to Everlook.",
+  "Take a " .. Item("Pristine Hide of the Beast") .. " from The Beast in Upper Blackrock Spire to " .. Key("Malyfous Darkhammer in Everlook")
+  .. ". For " .. Quest("Breastplate of Bloodthirst") .. ", bring the hide, 10 Frayed Abomination Stitchings, 5 Arcanite Bars, 5 Skin of Shadow and " .. Key("50 gold") .. ".", 12757)
+Route("Quest · Alterac Valley", "Defeat the enemy general, then choose Ice Barbed Spear from the Hero quest.",
+  "In Alterac Mountains, take " .. Quest("The Battle of Alterac") .. " from Prospector Stonehewer (Alliance) or " .. Quest("The Battle for Alterac")
+  .. " from Voggah Deathgrip (Horde). Defeat Drek'Thar or Vanndar respectively. Check your faction's general's room in the next match for the turn-in and "
+  .. Quest("Hero of the Stormpike / Hero of the Frostwolf") .. ". Check the spear in the reward preview. WoWTBC's Korrak routes are unconfirmed.", 19106)
+Route("Summoned boss · Scholomance", "Kormok in Ras Frostwhisper's room; bring a Tier 0.5 summoner.",
+  "Bring a player with the Tier 0.5 brazier for " .. Key("Kormok") .. ". Summon him in Ras Frostwhisper's room and loot the boss, not the quest turn-in.", 22333)
+Route("Summoned boss · Scholomance", "Kirtonos the Herald; use Blood of Innocents on the porch.",
+  "Bring " .. Item("Blood of Innocents") .. " from the Barov quest chain. Use it at the brazier on the porch in Scholomance and loot " .. Key("Kirtonos the Herald") .. ".", 13956, 13967)
+Route("Dungeon drops · Zul'Farrak", "Combine the two swords from Antu'sul and Chief Ukorz Sandscalp.",
+  "Loot " .. Item("Sang'thraze the Deflector") .. " from Antu'sul and " .. Item("Jang'thraze the Protector") .. " from Chief Ukorz Sandscalp. With both in your bags, use Jang'thraze to make the two-handed sword.", 9372)
+Route("World BoE · Random enchantment", "Look for Shin Blade of Healing on the Auction House.",
+  "Check the full name before buying. The guide favors " .. Item("Shin Blade of Healing") .. " for Shockadin. Other rolls are close but do not match this pick.", 15257)
+Route("Engineering · Gnomish", "Craft the chicken yourself; it requires Engineering 230 to use.",
+  "Learn the Gnomish Engineering recipe and craft the bind-on-pickup trinket. Keep it equipped after summoning the chicken to benefit from its party buff.", 10725)
+Route("Craft · Enchanting", "Craft Frozen Heart of the Mountain yourself at the Black Forge.",
+  "Learn the recipe at " .. Key("Enchanting 265") .. ". Take 1 Blood of the Mountain, 1 Essence of Undeath and 3 Small Brilliant Shards to the "
+  .. Key("Black Forge in Blackrock Depths") .. ". The trinket binds on pickup.", 249469)
+Crafted("Enchanting · Shockadin", "Commission an enchanter with the formula. A reagent comes from raid gear.",
+  "The formula requires " .. Key("Enchanting 300") .. ". Bring 1 Malleable Essence of Nature, 1 Nexus Crystal, 2 Greater Eternal Essence and 12 Illusion Dust. The formula source is unconfirmed.", 279248)
 
 addonTable.BiSGuides["paladin-retribution"] = {
   class = "PALADIN", className = "Paladin", spec = "Retribution", rangedSlot = "Relics",
   wowhead = {
     guide = "https://www.wowhead.com/forever/guide/classes/paladin/retribution/bis-gear",
-    author = "Surveillant", updated = "2026-11-24", patch = "1.60.1",
+    author = "Surveillant", updated = "2026-12-21", patch = "1.60.1",
     acquisition = acquisition,
     reals = {
       [272404] = 100,
@@ -278,9 +278,9 @@ addonTable.BiSGuides["paladin-retribution"] = {
       [272438] = 125,
     },
     slots = {
-      {label = "Head", note = "Lionheart leads on single targets. Stalwart is close and can pull ahead in cleave; Soulforge Greathelm is a set pick.", rows = {
+      {label = "Head", note = "Lionheart leads on one target. Stalwart is better for Shockadin and cleave. Use Soulforge Greathelm only to complete a set bonus.", rows = {
         {"BiS", "Blacksmithing", {{12640, "Lionheart Helm"}}},
-        {"Near BiS", "Blacksmithing", {{250599, "Stalwart Helm"}}},
+        {"BiS", "Blacksmithing", {{250599, "Stalwart Helm"}}},
         {"Great - Set", "Saving the Best for Last / Saving the Best for Last", {{226976, "Soulforge Greathelm"}}},
         {"Great", "Leatherworking", {{252605, "Black Dragonscale Helm"}}},
         {"Great - Hit", "The Unforgiven (Stratholme)", {{13404, "Mask of the Unforgiven"}}},
@@ -291,7 +291,7 @@ addonTable.BiSGuides["paladin-retribution"] = {
         {"Good", "Leatherworking", {{279253, "Outlaw's Collar"}}},
         {"Good", "General Drakkisath (Upper Blackrock Spire)", {{22267, "Spellweaver's Turban"}}},
       }},
-      {label = "Shoulders", note = "Soulforge Spaulders contribute to both sets. The Exalted shoulders take longer to earn.", rows = {
+      {label = "Shoulders", note = "Soulforge Spaulders contribute to all three sets. The Exalted shoulders take longer to earn.", rows = {
         {"BiS - Set", "Anthion's Parting Words / Anthion's Parting Words", {{226969, "Soulforge Spaulders"}}},
         {"Great", "Exalted with The Defilers / Exalted with The League of Arathor", {{20184, "Defiler's Lamellar Spaulders", faction = "Horde", source = "Exalted with The Defilers"}, {20058, "Highlander's Lamellar Spaulders", faction = "Alliance", source = "Exalted with The League of Arathor"}}},
         {"Great", "Exalted with Theramore Expeditionary Force / Exalted with Darkspear Raiders", {{271955, "Theramore Pauldrons", faction = "Alliance", source = "Exalted with Theramore Expeditionary Force"}, {272106, "Darkspear Epaulets", faction = "Horde", source = "Exalted with Darkspear Raiders"}}},
@@ -310,9 +310,9 @@ addonTable.BiSGuides["paladin-retribution"] = {
         {"Near BiS", "Sold by Pix Xizzix for 75x Tarnished Undermine Real", {{272414, "Howler's Furs"}}},
         {"Great", "Sold by Pix Xizzix for 75x Tarnished Undermine Real", {{272415, "Stalwart Cloak"}}},
         {"Great", "Guard Slip'kik, Guard Mol'dar (Dire Maul North)", {{18496, "Heliotrope Cloak"}}},
+        {"Great", "World Drop (BoE)", {{286994, "Tattered Kirin Tor Cloak"}}},
         {"Great", "Arash-ethis (Feralas)", {{284866, "Windserpent Scaled Cloak"}}},
         {"Great", "Baron Rivendare (Stratholme)", {{13340, "Cape of the Black Baron"}}},
-        {"Good", "World Drop (BoE)", {{286994, "Tattered Kirin Tor Cloak"}}},
         {"Good", "Maleki the Pallid (Stratholme)", {{18734, "Pale Moon Cloak"}}},
         {"Good", "Lord Valthalak (Upper Blackrock Spire - T0.5 Set Summon)", {{22337, "Shroud of Domination"}}},
         {"Good", "Exalted with The Defilers / Exalted with The League of Arathor", {{20068, "Deathguard's Cloak", faction = "Horde", source = "Exalted with The Defilers"}, {20073, "Cloak of the Honor Guard", faction = "Alliance", source = "Exalted with The League of Arathor"}}},
@@ -340,7 +340,7 @@ addonTable.BiSGuides["paladin-retribution"] = {
         {"Good - Hit", "Warchief Rend Blackhand (Upper Blackrock Spire)", {{12936, "Battleborn Armbraces"}}},
         {"Good - Hit", "Halycon (Lower Blackrock Spire)", {{13211, "Slashclaw Bracers"}}},
       }},
-      {label = "Hands", note = "Soulforge Gauntlets support both sets. Theramore and Heartflame are close alternatives.", rows = {
+      {label = "Hands", note = "Soulforge Gauntlets support all three sets. Theramore and Heartflame are close alternatives.", rows = {
         {"BiS - Set", "Just Compensation / Just Compensation", {{226975, "Soulforge Gauntlets"}}},
         {"Near BiS", "Exalted with Theramore Expeditionary Force", {{271940, "Theramore Gauntlets", faction = "Alliance"}}},
         {"Near BiS", "Cinder or Vitrix", {{280028, "Heartflame Gauntlets"}}},
@@ -351,7 +351,7 @@ addonTable.BiSGuides["paladin-retribution"] = {
         {"Good - Hit", "Leatherworking", {{21278, "Stormshroud Gloves"}}},
         {"Good - Hit", "Magistrate Barthilas (Stratholme)", {{18722, "Death Grips"}}},
       }},
-      {label = "Waist", note = "Soulforge Belt supports both sets. The Lower Blackrock Spire quest belt is a budget pick.", rows = {
+      {label = "Waist", note = "Soulforge Belt supports all three sets. The Lower Blackrock Spire quest belt is a budget pick.", rows = {
         {"BiS - Set", "Just Compensation / Just Compensation", {{226971, "Soulforge Belt"}}},
         {"Near BiS", "Tailoring", {{18405, "Belt of the Archmage"}}},
         {"Near BiS", "Sold by Pix Xizzix for 100x Tarnished Undermine Real", {{272404, "Vindicator's Belt"}}},
@@ -376,7 +376,7 @@ addonTable.BiSGuides["paladin-retribution"] = {
         {"Okay", "The Beast (Upper Blackrock Spire)", {{12963, "Blademaster Leggings"}}},
         {"Okay", "Trash Drop (Stratholme)", {{18736, "Plaguehound Leggings"}}},
       }},
-      {label = "Feet", note = "Soulforge Warboots are the 6-set pick; Furbolg Berserker’s Boots are the 4-set pick.", rows = {
+      {label = "Feet", note = "Use Soulforge Warboots for six pieces or Furbolg Berserker’s Boots for four.", rows = {
         {"BiS", "Anthion's Parting Words / Anthion's Parting Words", {{226974, "Soulforge Warboots"}}},
         {"Near BiS", "Trash Drop (Blackmaw Hold)", {{287033, "Furbolg Berserker's Boots"}}},
         {"Great - Hit", "Various Bosses (Scholomance)", {{14616, "Bloodmail Boots"}}},
@@ -397,7 +397,7 @@ addonTable.BiSGuides["paladin-retribution"] = {
         {"Good", "Balzaphon (Stratholme)", {{23125, "Chains of the Lich"}}},
         {"Good - Hit", "Balnazzar (Stratholme)", {{12103, "Star of Mystaria"}}},
       }},
-      {label = "Rings", note = "Wowhead pairs Don Julio’s Band and Channeler’s Ring in both builds.", rows = {
+      {label = "Rings", note = "Pair Channeler’s Ring with Don Julio’s Band for Unsealed Wrath or Rune Band of Wizardry for Shockadin.", rows = {
         {"BiS - Hit", "Exalted with Stormpike Guard / Exalted with Frostwolf Clan", {{19325, "Don Julio's Band"}}},
         {"BiS - Hit", "Sold by Pix Xizzix for 75x Tarnished Undermine Real", {{272406, "Channeler's Ring"}}},
         {"Great", "Prince Skaldrenox (Silithus)", {{20682, "Elemental Focus Band"}}},
@@ -408,18 +408,20 @@ addonTable.BiSGuides["paladin-retribution"] = {
         {"Good - Hit", "Tribute Cache (Dire Maul North)", {{18500, "Tarnished Elven Ring"}}},
         {"Good", "The Princess's Surprise", {{12548, "Magni's Will"}}},
       }},
-      {label = "Trinkets", note = "Wowhead lists five roughly tied BiS trinkets. Check availability before planning around Maelstrom.", rows = {
+      {label = "Trinkets", note = "Several trinkets are close. Shockadin favors Weakness Analyzer. Equip only one Undermine trinket at a time.", rows = {
         {"BiS", "Overlord Wyrmthalak (Lower Blackrock Spire)", {{22321, "Heart of Wyrmthalak"}}},
         {"BiS", "For The Horde! / General Drakkisath's Demise", {{13965, "Blackhand's Breadth"}}},
+        {"BiS - Shockadin", "Sold by Pix Xizzix for 125x Tarnished Undermine Real", {{272438, "Weakness Analyzer"}}},
         {"BiS", "Sold by Pix Xizzix for 125x Tarnished Undermine Real", {{272437, "Adaptive Combat Assistant"}}},
         {"BiS", "Elementals Deck", {{19289, "Darkmoon Card: Maelstrom"}}},
         {"BiS", "Emperor Dagran Thaurissan (Blackrock Depths)", {{11815, "Hand of Justice"}}},
         {"Great", "Your Final Reward", {{260205, "Highborne Research Tablet"}}},
         {"Good", "Mother Smolderweb (Lower Blackrock Spire)", {{13213, "Smolderweb's Eye"}}},
-        {"Okay", "Job Opening: Guard Captain of Revantusk Village", {{19120, "Rune of the Guard Captain"}}},
-        {"Okay", "Job Opening: Guard Captain of Revantusk Village", {{270225, "Jewel of the Guard Captain"}}},
+        {"Okay", "Job Opening: Guard Captain of Revantusk Village / Saving Sharpbeak", {{19120, "Rune of the Guard Captain", source = "Job Opening: Guard Captain of Revantusk Village"}, {270275, "Cleansed Vilebranch Medallion", source = "Saving Sharpbeak"}}},
+        {"Okay", "Job Opening: Guard Captain of Revantusk Village / Saving Sharpbeak", {{270225, "Jewel of the Guard Captain", source = "Job Opening: Guard Captain of Revantusk Village"}, {270276, "Cleansed Vilebranch Icon", source = "Saving Sharpbeak"}}},
+        {"Optional - Engi", "Engineering (Gnomish)", {{10725, "Gnomish Battle Chicken"}}},
       }},
-      {label = "2H Weapons", note = "Destiny leads overall. Stoneslayer is a situational pick against earth elementals, golems and titan-forged targets.", rows = {
+      {label = "2H Weapons", note = "Destiny leads overall. Stoneslayer excels against earth elementals, golems and titan-forged targets. The last five picks, from Blade of Hanna to Shin Blade, are fast weapons for Shockadin only.", rows = {
         {"BiS", "World Drop - BoE", {{647, "Destiny"}}},
         {"BiS - Type", "Archaedas (Uldaman)", {{9418, "Stoneslayer"}}},
         {"Near BiS", "General Drakkisath (Upper Blackrock Spire)", {{12592, "Blackblade of Shahram"}}},
@@ -436,14 +438,20 @@ addonTable.BiSGuides["paladin-retribution"] = {
         {"Good", "Blacksmithing", {{12796, "Hammer of the Titans"}}},
         {"Good", "Blacksmithing", {{250617, "Stormcarver"}}},
         {"Optional", "Crowd Pummeler 9-60 (Gnomeregan)", {{9449, "Manual Crowd Pummeler"}}},
+        {"BiS", "World Drop - BoE", {{2801, "Blade of Hanna"}}},
+        {"Great", "Kormok (Scholomance)", {{22333, "Hammer of Divine Might"}}},
+        {"Great", "Jandice Barov (Scholomance)", {{14541, "Barovian Family Sword"}}},
+        {"Great", "Combine Jang'thraze the Protector and Sang'thraze the Deflector (Zul'Farrak)", {{9372, "Sul'thraze the Lasher"}}},
+        {"Great", "Random World Drop - BoE", {{15257, "Shin Blade of Healing", suffix = " of Healing"}}},
       }},
-      {label = "Relics", note = "Fervor boosts Judgement of the Crusader; Law is the Pix Xizzix alternative.", rows = {
+      {label = "Relics", note = "Fervor boosts Judgement of the Crusader. Law costs 50 Reals. Infusion is a Shockadin option.", rows = {
         {"BiS", "World Drop - BoE", {{23203, "Libram of Fervor"}}},
         {"Great", "Sold by Pix Xizzix for 50x Tarnished Undermine Real", {{272435, "Libram of Law"}}},
+        {"Great - Shockadin", "Enchanting - BoE", {{279248, "Libram of Infusion"}}},
       }},
     },
     sets = {
-      {name = "6-set Soulforge", note = "Both the 6-set and 4-set Soulforge (T0.5) setups perform very similarly.", picks = {
+      {name = "Pre-Raid: 6pc - UW", note = "The six-piece and four-piece Soulforge builds perform similarly.", picks = {
         {"Head", "Head", {12640, "Lionheart Helm"}},
         {"Neck", "Neck", {15411, "Mark of Fordring"}},
         {"Shoulders", "Shoulders", {226969, "Soulforge Spaulders"}},
@@ -461,7 +469,7 @@ addonTable.BiSGuides["paladin-retribution"] = {
         {"Main Hand", "2H Weapons", {647, "Destiny"}},
         {"Relics", "Relics", {23203, "Libram of Fervor"}},
       }},
-      {name = "4-set Soulforge", note = "Both the 6-set and 4-set Soulforge (T0.5) setups perform similarly.", picks = {
+      {name = "Pre-Raid: 4pc - UW", note = "The four-piece build swaps in Timbermaw Tunic and Furbolg Berserker’s Boots.", picks = {
         {"Head", "Head", {12640, "Lionheart Helm"}},
         {"Neck", "Neck", {15411, "Mark of Fordring"}},
         {"Shoulders", "Shoulders", {226969, "Soulforge Spaulders"}},
@@ -475,6 +483,24 @@ addonTable.BiSGuides["paladin-retribution"] = {
         {"Ring 2", "Rings", {272406, "Channeler's Ring"}},
         {"Trinket 1", "Trinkets", {13965, "Blackhand's Breadth"}},
         {"Trinket 2", "Trinkets", {22321, "Heart of Wyrmthalak"}},
+        {"Back", "Back", {272411, "Arcanoweave Cloak"}},
+        {"Main Hand", "2H Weapons", {647, "Destiny"}},
+        {"Relics", "Relics", {23203, "Libram of Fervor"}},
+      }},
+      {name = "Pre-Raid: Shockadin", note = "Use the six-piece Soulforge bonus and favor spell power. Blade of Hanna and Destiny are close for Shockadin.", picks = {
+        {"Head", "Head", {250599, "Stalwart Helm"}},
+        {"Neck", "Neck", {22403, "Nacreous Shell Necklace"}},
+        {"Shoulders", "Shoulders", {226969, "Soulforge Spaulders"}},
+        {"Chest", "Chest", {226973, "Soulforge Breastplate"}},
+        {"Waist", "Waist", {226971, "Soulforge Belt"}},
+        {"Legs", "Legs", {252606, "Pristine Scorpid Leggings"}},
+        {"Feet", "Feet", {226974, "Soulforge Warboots"}},
+        {"Wrists", "Wrists", {226970, "Soulforge Bracers"}},
+        {"Hands", "Hands", {226975, "Soulforge Gauntlets"}},
+        {"Ring 1", "Rings", {22339, "Rune Band of Wizardry"}},
+        {"Ring 2", "Rings", {272406, "Channeler's Ring"}},
+        {"Trinket 1", "Trinkets", {13965, "Blackhand's Breadth"}},
+        {"Trinket 2", "Trinkets", {272438, "Weakness Analyzer"}},
         {"Back", "Back", {272411, "Arcanoweave Cloak"}},
         {"Main Hand", "2H Weapons", {647, "Destiny"}},
         {"Relics", "Relics", {23203, "Libram of Fervor"}},

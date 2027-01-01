@@ -246,7 +246,7 @@ Route("Quest · Blackrock Depths (Alliance)", "The Princess’s Surprise: keep P
   12548)
 Route("Trash drop · Alcaz Prison", "Alcaz Prison trash (Dustwallow Marsh); BoE.",
   "Wowhead and Forever drop records place the chest on " .. Key("Alcaz Prison trash")
-  .. ", not a general world-drop farm as WoWTBC.gg suggests. The piece binds on equip, so check the Auction House too.",
+  .. ". The piece binds on equip, so check the Auction House too.",
   287020)
 Route("Boss drop · Blackrock Depths", "Princess Moira Bronzebeard, Imperial Seat.",
   "In the final throne room of " .. Key("Blackrock Depths") .. ", the Forever drop record names " .. Key("Princess Moira Bronzebeard")
@@ -363,11 +363,20 @@ Route("Quest exchange · Darkmoon Faire", "Complete a Darkmoon Elementals Deck a
   .. " for the trinket.",
   19289)
 
+Route("Quest · Winterspring", "Breastplate of Bloodthirst: Malyfous's Catalogue in Everlook.",
+  "After killing The Beast in Upper Blackrock Spire, complete " .. Quest("Finkle Einhorn, At Your Service!")
+  .. ". Read " .. Key("Malyfous's Catalogue (Everlook, 61.0, 38.8)") .. " for " .. Quest("Breastplate of Bloodthirst")
+  .. ". Give Malyfous Darkhammer 1 Pristine Hide of the Beast, 10 Frayed Abomination Stitchings, 5 Arcanite Bars, 5 Skin of Shadow and " .. Key("50 gold") .. ".", 12757)
+Route("Raid quest · Onyxia's Lair", "Turn in the Head of Onyxia and choose the pendant.",
+  "Start the quest from the " .. Item("Head of Onyxia") .. ". Finish " .. Quest("For All To See") .. " with "
+  .. Key("Overlord Runthak in Orgrimmar") .. " or " .. Quest("Celebrating Good Times") .. " with " .. Key("Major Mattingly in Stormwind")
+  .. ". Choose the tooth pendant, not the blood talisman.", 18404)
+
 addonTable.BiSGuides["druid-feral-dps"] = {
   class = "DRUID", className = "Druid", spec = "Feral DPS", rangedSlot = "Idols",
   wowhead = {
     guide = "https://www.wowhead.com/forever/guide/classes/druid/feral/bis-gear-dps",
-    author = "Lexol", updated = "2026-12-04", patch = "1.60.1",
+    author = "Lexolas", updated = "2026-12-18", patch = "1.60.1",
     acquisition = acquisition,
     reals = {[272396] = 100, [272408] = 75, [272414] = 75, [272427] = 50, [272437] = 125},
     slots = {
@@ -484,7 +493,7 @@ addonTable.BiSGuides["druid-feral-dps"] = {
       }},
     },
     sets = {
-      {name = "Recommended BiS", note = "Cat DPS without the Tier 0.5 chain; still targets Alterac Valley Exalted.", picks = {
+      {name = "Recommended Pre-BiS", note = "Cat DPS without the Tier 0.5 chain; still targets Alterac Valley Exalted.", picks = {
         {"Head", "Head", {12587, "Eye of Rend"}, "Warchief Rend Blackhand (Blackrock Spire)"},
         {"Neck", "Neck", {19491, "Amulet of the Darkmoon"}, "1200 Tickets - Amulet of the Darkmoon Gelvas Grimegate:"},
         {"Shoulders", "Shoulders", {22241, "Dark Warder's Pauldrons"}, "Warder Stilgiss (Blackrock Depths)"},
@@ -496,10 +505,10 @@ addonTable.BiSGuides["druid-feral-dps"] = {
         {"Legs", "Legs", {15065, "Warbear Woolies"}, "Warbear Woolies (Leatherworking): Rugged Leather x24, Warbear Leather x14, Rune Thread"},
         {"Feet", "Feet", {12553, "Swiftwalker Boots"}, "Zone Drop (Blackrock Depths)"},
         {"Ring 1", "Rings", {272408, "Cutthroat's Signet"}, "Pix Xizzix (Stranglethorn Vale):"},
-        {"Ring 2", "Rings", {19325, "Don Julio's Band"}, "Vendor:"},
+        {"Ring 2", "Rings", {19325, "Don Julio's Band"}, "Stormpike Guard: Requires Exalted,"},
         {"Trinket 1", "Trinkets", {13965, "Blackhand's Breadth"}, "General Drakkisath's Demise (Blackrock Spire)"},
         {"Trinket 2", "Trinkets", {280065, "Behemoth Bones"}, "Blackmaw Behemoth"},
-        {"Main Hand", "2H Weapons", {19323, "The Unstoppable Force"}, "Vendor:"},
+        {"Main Hand", "2H Weapons", {19323, "The Unstoppable Force"}, "Stormpike Guard: Requires Exalted,"},
         {"Ranged", "Idols", {220606, "Idol of the Dream"}, "Idol of the Dream (Enchanting): Large Brilliant Shard x2, Greater Eternal Essence x4, Illusion Dust x6, Viridian Dye x8, Magenta Dye x4, Cerulean Dye x2, Star Wood x4"},
       }},
       {name = "T0.5 BiS", note = "Cat DPS with Tier 0.5. Wowhead estimates about 1% more DPS than Recommended.", picks = {

@@ -57,13 +57,25 @@ function H.EndRun()
 end
 
 local function SyncDungeon()
-  if not M.log then return end
+  if M.inCity == "loading" then return end
   local name, kind, difficulty, _, _, _, _, map = GetInstanceInfo()
+  local dungeon = kind == "party" and (map or name) or nil
+  if dungeon ~= M.dungeon or M.inCity then
+    M.dungeon = dungeon
+    H.DismissDungeonPrompt()
+    if dungeon and not M.log and not M.inCity then H.ShowDungeonPrompt(true) end
+  end
+  if not M.log then return end
   local runs = M.log.runs
   local run = runs and runs[#runs]
   if run and not run.done then
     if kind == "party" and run.name == name and run.map == map and run.difficulty == difficulty then return end
     H.EndRun()
+    if M.log.dungeonStart then
+      M.log.dungeonStart = nil
+      -- The city prompt already offers to stop when teleporting home.
+      if not M.inCity then H.ShowDungeonPrompt(false) end
+    end
   end
   if kind ~= "party" or not name or M.paused then return end
   runs = runs or {}
@@ -74,9 +86,13 @@ local function SyncDungeon()
 end
 
 function H.BeginLog()
+  H.DismissDungeonPrompt()
+  local _, kind = GetInstanceInfo()
+  if kind == "party" then H.SetMode("all") end
   M.started = GetTime()
   M.log = {start = time(), manualStart = true, allLoot = true, filtered = true, count = 0, nodes = 0, actions = 0,
     value = 0, seconds = 0, pickups = {}, zones = {}}
+  if kind == "party" then M.log.dungeonStart = true end
   M.sessions[#M.sessions + 1] = M.log
   addonTable.Addon.db.char.herbSessionActive = true
   M.zone = Zone()
@@ -173,6 +189,7 @@ function H.CloseSession()
   H.Routes.EndRunTracking()
   H.DismissStart()
   H.DismissCityPrompt()
+  H.DismissDungeonPrompt()
   H.Insights.Stop(true)
   H.StopRoute()
   H.SaveLog()

@@ -513,7 +513,8 @@ do
   assert(panel.empty.shown and not panel.rows[1].shown, 'Respect the tracker profession filter')
   m:OnMoney(nil, 'You loot 1 Gold.')
   H.SetMode('all')
-  assert(panel.bags.text=='1g 0c' and not panel.rows[3].shown, 'Keep gold outside the item summary')
+  assert(panel.bagLabel.text=='Session value' and panel.bags.text=='2g 61s 32c', 'Include item prices and cash')
+  assert(panel.total.text:find('Cash: 1g 0c') and not panel.rows[3].shown, 'Keep cash outside the item summary')
 
   for i = 1, 10 do take(900100 + i, ('Extra %02d'):format(i), 1) end
   local info, api, gear = C_Item.GetItemInfo, Auctionator.API.v1, 900120

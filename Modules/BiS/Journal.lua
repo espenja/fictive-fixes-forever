@@ -64,7 +64,10 @@ local function Guides(module, includeAll)
   local function Add(guide)
     guides[#guides + 1] = guide
     local phase = Catalog.GetPhaseCatalog(guide)
-    if phase and phase ~= guide then guides[#guides + 1] = phase end
+    if phase and phase ~= guide then
+      guides[#guides + 1] = phase
+      if phase.alternate then guides[#guides + 1] = phase.alternate end
+    end
   end
   local tracked = module.trackedCatalog
   if tracked then Add(tracked) end

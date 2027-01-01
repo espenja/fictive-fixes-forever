@@ -23,8 +23,8 @@ the new guide publishes and do not invent what it doesn't.
 
 | Source | Snapshot | What was captured |
 | --- | --- | --- |
-| [Wowhead: Balance Druid BiS](https://www.wowhead.com/forever/guide/classes/druid/balance/bis-gear) | DrWonder, updated 2026-12-17, patch 1.60.1 | 105 ranked picks across 16 gear slots, 34 picks in Active BiS and Pre-Raid BiS (including faction variants), and four Undermine Reals prices. |
-| [WoWTBC.gg: Balance Druid](https://wowtbc.gg/warcraftforever/bis-list/balance-druid/) and its [published page-data JSON](https://wowtbc.gg/page-data/warcraftforever/bis-list/balance-druid/page-data.json) | Pre-Raid, Realistic, and T1 | 168 Pre-Raid, 167 Realistic, and 157 T1 placements, representing 269 distinct items. Includes expanded alternatives and the published source for each item. |
+| [Wowhead: Balance Druid BiS](https://www.wowhead.com/forever/guide/classes/druid/balance/bis-gear) | DrWonder, updated 2026-12-28, patch 1.60.1 | 105 ranked picks across 16 gear slots, 34 picks in Active BiS and Pre-Raid BiS, nine situational picks, and four Undermine Reals prices. Counts include faction variants. |
+| [WoWTBC.gg: Balance Druid](https://wowtbc.gg/warcraftforever/bis-list/balance-druid/) and its [published page-data JSON](https://wowtbc.gg/page-data/warcraftforever/bis-list/balance-druid/page-data.json) | Pre-Raid, Realistic, and T1 | 168 Pre-Raid, 167 Realistic, and 167 T1 placements. T1 includes ten off-hand alternatives for use with a one-handed weapon. |
 
 Wowhead is the primary list in **All guides**. A Wowhead row has its own tier
 (`BiS`, `Great`, `Good`, or `Option`); items sharing a row share its position.
@@ -34,12 +34,14 @@ filtering Pre-Raid. A WoWTBC.gg number is a position in one list, not a measured
 DPS rank. Ring 1/2 and Trinket 1/2 are independent placements; a combined weapon
 list retains its original numbers even when displayed in 1H and 2H slots.
 
-The December 17 Wowhead update keeps the full sets separate from its ranked
-slot tables. T1 has no offhand list because its main pick is a two-handed staff.
-For raid routes, [Method’s loot tables](https://www.method.gg/wow-forever/all-wow-forever-phase-1-raid-loot-hyjal-summit-the-barrow-deeps-and-onyxias-lair)
-fill in several sources marked `TBC`. [Warcraft Maps](https://warcraftmaps.com/raids/hyjal-summit/the-wild-king)
+Wowhead keeps the full sets and situational picks separate from its ranked slot
+tables. WoWTBC.gg lists Soulrip Staff for T1, so it leaves the off-hand slot
+empty in the main build and publishes the alternatives under `offHandOptions`.
+[Warcraft Maps](https://warcraftmaps.com/raids/hyjal-summit/the-wild-king)
 confirms that Valdrus Blackthorne and The Wild King are the same encounter.
-Destructive Bindings has no confirmed boss source.
+[WoWSims](https://github.com/wowsims/forever/pull/1795) also lists Umbrinoth for
+Destructive Bindings. The [Wowhead item record](https://www.wowhead.com/forever/item=278254)
+lists Vaelorian for Footwraps of the Fallen Watch, as does the class guide.
 
 ### 1. Capture the original data
 
@@ -156,10 +158,17 @@ Load the file that creates the pack before a second file that adds to it.
   uses each pick's position field for its context instead of an equipment slot.
 - **`wowtbc`:** `guide`, `items[id] = {name, source, sourceType, ...}` with
   optional named `twoHanded`, `requirement`, `faction`, and `suffix`; and
-  `lists[1]` for Pre-Raid, `lists[2]` for Realistic. Each list contains ordered
+  `lists[1]` for Pre-Raid, `lists[2]` for Realistic, and `lists[3]` for T1. Each list contains ordered
   arrays `{publishedPlacement, firstID, alternativeID, ...}`. Omit a list if
-  it isn't published. Check that the first entry really is the primary pick
-  before encoding a placement and that it is mapped by [`Catalog.lua`](Modules/BiS/Catalog.lua).
+  it isn't published. Check whether the first entry is the primary pick. Use
+  `alternativesOnly = true` for conditional off-hands with no primary pick.
+  Use placements mapped by [`Catalog.lua`](Modules/BiS/Catalog.lua).
+- Keep current raid rankings in `phase1` with `raidTier = "T1"` when the
+  pre-raid rankings stay in `wowhead`. If the raid guide publishes a second
+  ranking for another build, put it in `phase1.alternate` and give both
+  editions a `variant` name. A raid guide with builds but no rankings uses
+  `slots = {}`. In a mixed guide, mark pre-raid sets with `preRaid = true`
+  so set membership alone does not turn a PRE badge into T1.
 - Match by slot and item ID when comparing sources. Check overlaps for differing
   factions, rolls, or conflicting sources before merging. The UI lists an
   overlapping pick once per slot and keeps each guide's own badge and order.
@@ -171,15 +180,16 @@ Load the file that creates the pack before a second file that adds to it.
 
 | Source | Snapshot | What was captured |
 | --- | --- | --- |
-| [Wowhead: Feral DPS BiS](https://www.wowhead.com/forever/guide/classes/druid/feral/bis-gear-dps) | Lexol, updated 2026-12-04, patch 1.60.1 | 85 ranked picks across 14 slots, plus 64 placements in four 16-slot gear sets. Preserved `Alternative BiS`, faction pairs, and the 11 linked `of the Tiger` examples. |
-| [WoWTBC.gg: Feral DPS BiS](https://wowtbc.gg/warcraftforever/bis-list/feral-dps-druid/) and [page-data JSON](https://wowtbc.gg/page-data/warcraftforever/bis-list/feral-dps-druid/page-data.json) | Captured 2026-12-05; no published revision in the payload | 155 Pre-Raid and 156 Realistic placements, 181 distinct items, and five Tarnished Undermine Reals prices. |
+| [Wowhead: Feral DPS BiS](https://www.wowhead.com/forever/guide/classes/druid/feral/bis-gear-dps) | Lexolas, updated 2026-12-18, patch 1.60.1 | 85 pre-raid picks across 14 ranked slots, including faction pairs and 11 linked `of the Tiger` examples. Three current builds: 32 raid placements and 16 pre-raid placements. |
+| [WoWTBC.gg: Feral DPS BiS](https://wowtbc.gg/warcraftforever/bis-list/feral-dps-druid/) and [page-data JSON](https://wowtbc.gg/page-data/warcraftforever/bis-list/feral-dps-druid/page-data.json) | Captured 2027-01-01; no published revision | 155 Pre-Raid, 156 Realistic and 156 T1 placements across 251 distinct items. |
 
-Wowhead puts four complete sets before the per-slot rankings. Import the Gear
-table from each set, not its separate Enchants table. They are builds with
-different tradeoffs, not four rankings of the same item. Eight picks are only
-in the sets on Wowhead; those show as `Set pick` in **All guides** rather than
-receiving a made-up ranking. The `True BiS` set specifies the same `of the
-Tiger` roll on Supreme Shoes as the slot table. The other Tiger rows use a
+Wowhead lists two Phase 1 builds (`True BiS` and `Alternative BiS`) and
+`Recommended Pre-BiS`. Import each Gear table, not its Enchants table. The
+rankings still match the December 4 pre-raid rows. Don't assign raid ranks
+from the sets. Keep the earlier pre-raid `T0.5 BiS`, `True BiS`, and `Hybrid BiS`
+for tracking, but exclude those 48 historical placements from the current
+HTML audit. The older `True BiS` uses the same `of the Tiger` roll on Supreme
+Shoes as the slot table. The other Tiger rows use a
 generic link label: keep the label in `publishedName`, the linked base item as
 the display name plus `suffix`, and the URL's `bonus` for the item link.
 
@@ -190,6 +200,17 @@ shares the ranked card, when present, without replacing its source or rank.
 `wowhead.acquisition[id]` can also enrich a WoWTBC.gg-only pick in the same pack.
 
 Feral route evidence, kept separate from published recommendations:
+
+- **Phase 1:** [Method's raid tables](https://www.method.gg/wow-forever/all-wow-forever-phase-1-raid-loot-hyjal-summit-the-barrow-deeps-and-onyxias-lair)
+  cover the six direct drops. [Method's Tier 1 guide](https://www.method.gg/wow-forever/all-wow-forever-tier-one-raid-sets-sources-and-quests)
+  maps the five Grovekeeper pieces to Warden tokens and Loren Ravenlock's
+  quests. The [Restoration guide](https://www.wowhead.com/forever/guide/classes/druid/restoration/bis-gear)
+  identifies Ravus and Sonya Darkhallow as the sources of the shared glove
+  and leg tokens. Keep the DPS guide's `Unknown` cells separate from these routes.
+- **Both Feral lists:** [Breastplate of Bloodthirst](https://www.wowhead.com/forever/quest=5068/breastplate-of-bloodthirst)
+  lists the materials and 50 gold cost. The Onyxia rewards come from
+  [For All To See](https://www.wowhead.com/forever/quest=7491/for-all-to-see) or
+  [Celebrating Good Times](https://www.wowhead.com/forever/quest=7496/celebrating-good-times).
 
 - **Feralheart upgrades:** the [Forever druid Tier 0.5 chain](https://www.foreverwiki.net/tier-0-5/druid/)
   and [Feline helm/chest bundle](https://www.foreverwiki.net/w/Feline_Helm_and_Chestpiece_Set/)
@@ -222,8 +243,8 @@ Feral route evidence, kept separate from published recommendations:
   lists the same Forest Stalker's Bracers for both factions.
 - **Source disagreements:** prefer the [Moira drop record](https://www.wowhead.com/forever/item=12553/swiftwalker-boots)
   over the set table's generic Blackrock Depths source, and the [Alcaz Prison
-  trash record](https://forever-hub.com/en/database/items/287020) over WoWTBC's
-  generic world drop. The Magma Forged Band's two source claims are shown
+  trash record](https://forever-hub.com/en/database/items/287020) for the chest.
+  The Magma Forged Band's two source claims are shown
   as a disagreement, not two confirmed routes.
 
 Audit this pack with `--feral-guide <wowhead-html>` and
@@ -233,20 +254,23 @@ Audit this pack with `--feral-guide <wowhead-html>` and
 
 | Source | Snapshot | What was captured |
 | --- | --- | --- |
-| [Wowhead: Restoration BiS](https://www.wowhead.com/forever/guide/classes/druid/restoration/bis-gear) | Frankensteak, patch 1.60.1 | December 1: 94 pre-raid ranked picks across 16 slots. December 10: 137 Phase 1 ranked picks across the same slots, 17 experimental set placements, and 34 pre-raid set placements. Six Tier 1 token references and six Reals prices. |
-| [WoWTBC.gg: Restoration BiS](https://wowtbc.gg/warcraftforever/bis-list/restoration-druid/) and [page-data JSON](https://wowtbc.gg/page-data/warcraftforever/bis-list/restoration-druid/page-data.json) | Captured 2026-12-05; no published revision in the payload | 163 Pre-Raid and 164 Realistic placements, 185 distinct items. Preserves main-hand and off-hand placements, alternates, and Honor Vendor entries as published. |
+| [Wowhead: Restoration BiS](https://www.wowhead.com/forever/guide/classes/druid/restoration/bis-gear) | Frankensteak, patch 1.60.1 | December 1: 94 pre-raid ranked picks across 16 slots. December 30: 155 Phase 1 ranked picks across the same slots, 16 Phase 1 set placements, and 34 pre-raid set placements. Six Tier 1 token references and six Reals prices. |
+| [WoWTBC.gg: Restoration BiS](https://wowtbc.gg/warcraftforever/bis-list/restoration-druid/) and [page-data JSON](https://wowtbc.gg/page-data/warcraftforever/bis-list/restoration-druid/page-data.json) | Captured 2027-01-01; no published revision | 163 Pre-Raid, 164 Realistic and 164 T1 placements across 236 distinct items. Taldramir is already a weapon alternative, not a second placement. |
 
-The December 10 page publishes three 17-piece Gear tables alongside separate
-Enchants tables. Import only Gear. The new ranked tables mix raid, PvP, and old
-dungeon gear, so they replace neither the December 1 pre-raid slot rankings nor
-the WoWTBC.gg lists. The two pre-raid sets remain identifiable by their tab
-names. Best Options now uses Blue Dragon; Low Effort now uses Burst of Knowledge.
+The December 30 page publishes three Gear tables alongside separate Enchants
+tables. Import only Gear. The Phase 1 BiS set uses the two-handed Taldramir in
+Main Hand and has no Off Hand. Both pre-raid sets still have 17 placements.
+Keep the December 1 pre-raid rankings separate. The newer slot tables mix raid,
+PvP, and dungeon gear. They rank Sayaadstep Sandals as `xxx`.
 Keep `BiS - HP` and `BiS- MP5` as published. The Alliance/Horde cloaks are two
 item links with different vendors; the link in parentheses beside a Grovekeeper
 piece is its token, not another gear pick. Archivist Cape's `of Healing` is
 outside the item link and has no bonus ID, so use the base ID and exact suffix.
 
 Restoration route evidence and caveats:
+
+- **Gordok's Handwraps:** [Unfinished Gordok Business](https://www.wowhead.com/forever/quest=7703/unfinished-gordok-business)
+  sends you back to Captain Kromcrush with the Gauntlet of Gordok Might.
 
 - **Tier 0.5:** the [Forever druid upgrade chain](https://www.foreverwiki.net/tier-0-5/druid/)
   identifies the four Restoration hand-ins and Mender's bundles. WoWTBC.gg also
@@ -276,46 +300,57 @@ Restoration route evidence and caveats:
   published recommendation rather than independently confirmed loot.
 - **Grovekeeper and raid drops:** [Method's Tier 1 guide](https://www.method.gg/wow-forever/all-wow-forever-tier-one-raid-sets-sources-and-quests)
   confirms the Loren Ravenlock redemption quests. The [Warden helm quest](https://nether.wowhead.com/tooltip/quest/98970?dataEnv=16&locale=0)
-  confirms the two Upper Blackrock Spire eyes. Gloves and legs still have no
-  verified token drop. [Method's raid tables](https://www.method.gg/wow-forever/all-wow-forever-phase-1-raid-loot-hyjal-summit-the-barrow-deeps-and-onyxias-lair)
-  supply the routes for three items the class guide marks unknown: Moonmist
-  Mask, Echoesworn Brigandine, and Footwraps of Serenity. Keep the published
-  ranked source intact and distinguish the researched route from it.
+  confirms the two Upper Blackrock Spire eyes. The ranked tables now list all
+  six token drops, including Ravus for gloves and Sonya Darkhallow for legs.
+  [Method's Umbrinoth loot table](https://www.method.gg/wow-forever/raids/the-barrow-deeps/umbrinoth)
+  lists Drape of the Black March. Keep Wowhead's unknown source in the ranked row.
+- **Taldramir:** [Wowhead's walkthrough](https://www.wowhead.com/forever/guide/raids/taldramir-the-whispering-wood-legendary-walkthrough)
+  and the [three staff stages](https://wowforever.be/guides/raids/taldramir/)
+  identify the Twisted Bough from Nythus as the starting drop. The exact upgrade
+  hand-ins for the Bough and Taldramir remain unconfirmed.
 - **Other Phase 1 routes:** [The Watchers reputation guide](https://www.zockify.com/forever/reputation/the-watchers/)
   maps the four Resolve signet upgrades. The Forever spells for [Idol of Swiftness](https://www.wowhead.com/forever/spell=1306524),
   [Elderwild Waistcord](https://www.wowhead.com/forever/spell=1306526), and [Elderwild Pants](https://www.wowhead.com/forever/spell=1306528)
   verify the reagents and profession stations. Method reports the Waistcord
-  pattern from Well of Sorrow; the Pants pattern, Idol formula, and exact
-  Rank 14 item costs are unconfirmed. [Leggings of Arcana](https://www.wowhead.com/forever/quest=5067)
+  pattern from Well of Sorrow. The [Pants pattern](https://www.wowhead.com/forever/item=279303/pattern-elderwild-pants)
+  drops from [Doomed Naturalist](https://www.wowhead.com/forever/npc=260455/doomed-naturalist).
+  The [Ironfeather Breastplate pattern](https://www.wowhead.com/forever/item=15760/pattern-ironfeather-breastplate)
+  requires Tribal Leatherworking. The Idol formula source and exact Rank 14
+  item costs are unconfirmed. [Leggings of Arcana](https://www.wowhead.com/forever/quest=5067)
   are a Winterspring quest reward, not a crafted pattern.
 
-Audit with `--resto-guide <december-10-wowhead-html>` and
-`--resto-wowtbc <page-data-json>`. The December 10 page no longer exposes the
+Audit with `--resto-guide <december-30-wowhead-html>` and
+`--resto-wowtbc <page-data-json>`. The December 30 page no longer exposes the
 original December 1 pre-raid slot rankings.
 
-### Feral Tank: qualified ranks, embedded build, and encounter trinkets
+### Feral Tank: qualified ranks, embedded builds, and encounter trinkets
 
 | Source | Snapshot | What was captured |
 | --- | --- | --- |
-| [Wowhead: Feral Tank BiS](https://www.wowhead.com/forever/guide/classes/druid/feral/bis-gear-tank) | L0uki, updated 2026-12-04, patch 1.60.1 | 57 ranked picks in 14 slots, 16 placements in the embedded **Overall BiS** build, and 9 **Situational Trinkets** placements. |
-| [WoWTBC.gg: Feral Tank BiS](https://wowtbc.gg/warcraftforever/bis-list/feral-tank-druid/) and [page-data JSON](https://wowtbc.gg/page-data/warcraftforever/bis-list/feral-tank-druid/page-data.json) | Captured 2026-12-05; no published revision in the payload | 155 Pre-Raid and 153 Realistic placements, 187 distinct items. Expanded alternatives, Honor gear, and both ring/trinket positions stay in their published modes. |
+| [Wowhead: Feral Tank BiS](https://www.wowhead.com/forever/guide/classes/druid/feral/bis-gear-tank) | L0uki, patch 1.60.1 | December 4, 2026: 57 pre-raid picks in 14 slots and 9 situational trinkets. December 31: 90 Phase 1 picks in 14 slots, 6 token references, 13 situational trinket placements and three 16-piece builds, including the unchanged pre-raid gear. |
+| [WoWTBC.gg: Feral Tank BiS](https://wowtbc.gg/warcraftforever/bis-list/feral-tank-druid/) and [page-data JSON](https://wowtbc.gg/page-data/warcraftforever/bis-list/feral-tank-druid/page-data.json) | Captured 2027-01-01; no published revision | 154 Pre-Raid, 155 Realistic and 153 T1 placements across 260 distinct items. |
 
-Wowhead calls the section Phase 1 and ranks the gear for use in raids, not
-as raid drops. Keep weapon and trinket purposes separate from rank numbering:
-**BiS – Defensive** and **BiS – Offensive** are not the same
-recommendation. Raw fallback HTML drops breaks and some variant parameters;
-use the rendered tables or the guide's embedded markup to verify them. The
-embedded Gear Planner is the only source of exact ring/trinket placements for
-the overall build. Read its Gear pane; exclude enchants, talents, and legacy
-choices. The Niche table is a separate list, not a second general-purpose
-rank. Shared picks appear once in All guides.
+[You Are Rakh'likh, Demon](https://www.wowhead.com/forever/quest=3628/you-are-rakhlikh-demon)
+and [Darkmoon Warlords Deck](https://www.wowhead.com/forever/quest=7928/darkmoon-warlords-deck)
+confirm the trinket hand-ins. The [staff](https://www.wowhead.com/forever/item=19566/advisors-gnarled-staff)
+and [signet](https://www.wowhead.com/forever/item=271908/theramore-signet) records name the faction vendors.
+
+Keep the December 4 rankings and Niche table for pre-raid. The new **Pre-Raid BIS**
+tab uses the same gear as the former **Overall BiS** build. **Defensive BIS 5pc**
+and **Hybrid Offensive BIS 5pc** are experimental raid builds. Read each Gear
+pane for exact placements, including four hybrid picks missing from the ranked
+tables. Exclude enchants, talents and legacy choices. Keep the weapon and
+trinket qualifiers. The Phase 1 Niche table has 12 rows but 13 picks: the
+Grasslands and Forest row has separate Alliance and Horde quest rewards.
+Raw fallback HTML loses line breaks and some bonus IDs. Use the rendered page.
 
 - **Random rolls:** the [Atal'ai](https://phylactery.io/item/10783) and
   [Slaghide](https://phylactery.io/item/13258) indexes confirm the six exact
   suffix strings. Both ranked item links use bonus 13026 as the Champion
   example. The embedded set specifies only Champion on Slaghide.
 - **Drops and tribute:** [Dinosaur Hide Belt's loot table](https://www.wowhead.com/forever/item=287040/dinosaur-hide-belt)
-  places it on several Shaper's Terrace mobs; WoWTBC.gg labels it World drop.
+  places it on several Shaper's Terrace mobs. WoWTBC.gg also lists non-boss
+  drops in Alcaz Prison for Defias Enforcer's Mask and Mark of Captivity.
   [Gordok Tribute](https://www.wowhead.com/forever/object=179564/gordok-tribute)
   is the Unyielding Maul chest, not Mizzle's loot. [Urok's quest](https://questing.wiki/wow-forever/quests/4867/)
   describes the Slaghide summon, not a glove turn-in reward. The [9-60 Battery Pack](https://nether.wowhead.com/tooltip/item/274048?dataEnv=16&locale=0)
@@ -333,36 +368,57 @@ rank. Shared picks appear once in All guides.
   is the smithing trinket reward. [Arathi talismans](https://www.wowhead.com/forever/item=20071/talisman-of-arathor)
   use Friendly reputation; the [Warsong pants](https://conquestcapped.com/guides/wow-forever/warsong-gulch-reputation/)
   use Exalted. [Pix's stock](https://www.method.gg/wow-forever/tarnished-undermine-reals-in-wow-forever-how-to-farm-them-and-all-items)
-  confirms the seven Reals prices. [PvP rank rewards](https://warcraftmaps.com/pvp/rank-rewards)
+  confirms eight Reals prices, including 100 for Shifter's Belt. Only three
+  prices appear in the Phase 1 ranking. [PvP rank rewards](https://warcraftmaps.com/pvp/rank-rewards)
   distinguish the blue pieces, rank upgrades, and Rank 14 weapon.
-- **Unavailable, disputed, or unsourced:** [Blizzard's deck restriction](https://eu.forums.blizzard.com/en/wow/t/title-darkmoon-faire-%E2%80%93-beasts-deck-quest-cannot-be-started/642379/2)
-  applies to Maelstrom, not the Darkmoon ticket amulet. The sources disagree
+- **Phase 1 raid loot:** [Method's raid tables](https://www.method.gg/wow-forever/all-wow-forever-phase-1-raid-loot-hyjal-summit-the-barrow-deeps-and-onyxias-lair)
+  place Destructive Bindings on Umbrinoth, Band of Fallen Ambition on The Wild
+  King, The Uncertain Circle on Del'lynar Songwood and The Hanging Thread on
+  Khalith. Method lists Talons of the Iron Raven on Sonya Darkhallow, but
+  Wowhead marks that drop unconfirmed. Use the raid tables for the six Warden
+  tokens and [Loren Ravenlock's quests](https://www.method.gg/wow-forever/all-wow-forever-tier-one-raid-sets-sources-and-quests)
+  for the finished Grovekeeper pieces.
+- **Other Phase 1 picks:** [The Watchers](https://www.zockify.com/forever/reputation/the-watchers/)
+  offer separate Vigilance and Ferocity signets. Choose at Friendly and upgrade
+  through Exalted. [Breastplate of Bloodthirst](https://warcraftmaps.com/quest/5068/breastplate-of-bloodthirst)
+  follows Finkle Einhorn's quest. The [Idol of the Ursine Twins recipe](https://warcraftmaps.com/spell/1306525/idol-of-the-ursine-twins)
+  and [spell tooltip](https://nether.wowhead.com/tooltip/spell/1306525?dataEnv=16&locale=0)
+  identify the craft and materials, but not the formula source. The price of
+  Highlander's Leather Shoulders is unconfirmed.
+- **Decks and disputed rewards:** [Blizzard announced Phase 1 deck turn-ins](https://us.forums.blizzard.com/en/wow/t/darkmoon-decks-still-cant-be-used/2443604/16).
+  [Darkmoon Elementals Deck](https://warcraftmaps.com/quest/7929/darkmoon-elementals-deck)
+  rewards Maelstrom, not the Darkmoon ticket amulet. The sources disagree
   on [the Essence Font reward](https://playermanual.com/games/world-of-warcraft/forever/dungeons-raids/chained-essence-of-eranikus-font-itharius/)
   and [The Active Agent reward](https://warcraftmaps.com/quest/5213/the-active-agent);
   verify the in-game reward preview. WoWTBC.gg supplies no acquisition for
-  Pirate's Eye Patch or Feral Staff; neither card invents a route.
+  Feral Staff. The current lists no longer include Pirate's Eye Patch.
 
-For `--tank-guide`, open Wowhead in a browser and wait for the embedded gear
-list to load. In Chromium DevTools, run
+For `--tank-guide`, open each of the three build tabs in a browser and wait
+for its Gear pane to load. In Chromium DevTools, run
 `copy(document.querySelector('.gear-planner-markup').closest('.guide-styles').outerHTML)`
 and save the clipboard as HTML outside the addon. For `--tank-wowtbc`, use
-the page-data JSON linked above. The rendered snapshot includes ranked rows,
-the actual Gear pane, and the situational table in one file.
+the page-data JSON linked above. The rendered snapshot includes the Phase 1
+rankings, all three Gear panes and the current situational table in one file.
 
-### Retribution Paladin: ranked slots and both Soulforge builds
+### Retribution Paladin: pre-raid, Unsealed Wrath and Shockadin
 
 | Source | Snapshot | What was captured |
 | --- | --- | --- |
-| [Wowhead: Retribution Paladin BiS](https://www.wowhead.com/forever/guide/classes/paladin/retribution/bis-gear) | Surveillant, updated 2026-11-24, patch 1.60.1 | 141 ranked picks across 14 slots, 32 placements across 6-set and 4-set Soulforge, and eight Reals prices in the slot tables. |
-| [WoWTBC.gg: Retribution Paladin](https://wowtbc.gg/warcraftforever/bis-list/retribution-paladin/) and [page-data JSON](https://wowtbc.gg/page-data/warcraftforever/bis-list/retribution-paladin/page-data.json) | Captured 2026-12-05; no published revision | 156 Pre-Raid and 155 Realistic placements, 196 distinct IDs, and nine Reals prices, including Weakness Analyzer. |
+| [Wowhead: Retribution Paladin BiS](https://www.wowhead.com/forever/guide/classes/paladin/retribution/bis-gear) | Surveillant, updated 2026-12-21, patch 1.60.1 | 151 pre-raid picks and 131 picks each for Phase 1 Unsealed Wrath and Shockadin, across 14 slots. Three pre-raid sets (48 placements), two raid sets (32 placements), and nine distinct Reals prices. |
+| [WoWTBC.gg: Retribution Paladin](https://wowtbc.gg/warcraftforever/bis-list/retribution-paladin/) and [page-data JSON](https://wowtbc.gg/page-data/warcraftforever/bis-list/retribution-paladin/page-data.json) | Captured 2027-01-01; no published revision | 154 placements each in Pre-Raid, Realistic and T1, across 292 distinct IDs. All nine Reals prices agree with Wowhead. |
 
-Wowhead's Phase 1 heading covers the current pre-raid gear, not future raid
-targets named in the prose. The embedded Gear panes publish exact ring and
-trinket positions but no separate acquisition cells; the cards use the ranked
-item routes. Preserve terms such as `Near BiS`, `BiS - Set`, and `BiS - Type`.
-Map Wowhead Librams and WoWTBC `ranged` to Relics. WoWTBC's introduction says it
-excludes Premier PvP gear and epic BoE world drops, but its Pre-Raid data lists
-both. Keep those published alternatives in order and show the actual gates.
+Wowhead still publishes a Pre-Raid tab in each slot. Use those rankings, not
+an older snapshot or a filtered raid list. Append the five `Pre-Raid: Fast
+(Shockadin)` weapons after the regular pre-raid weapons. The Shin Blade link
+uses the base ID; `of Healing` appears outside it. The two Phase 1 tabs rank
+gear separately. Keep `Near BiS - Type` and `Near BiS - Hyjal` distinct. The
+Rank 14 weapon pair shares a single source. The two pre-raid pairs of
+Hinterlands trinkets have a different quest for each item.
+
+The embedded Gear panes publish ring and trinket positions but no acquisition
+cells. Use the ranked routes. Map Wowhead Librams and WoWTBC `ranged` to
+Relics. WoWTBC's introduction excludes ranked PvP and epic BoE world drops,
+but its alternatives include both. Keep the published order and actual gates.
 
 - **Soulforge:** use the [Paladin upgrade chain](https://www.foreverwiki.net/tier-0-5/paladin/),
   [Alliance bracer record](https://zephras.com/forever/enUS/quest/84150/), and
@@ -394,7 +450,14 @@ both. Keep those published alternatives in order and show the actual gates.
   [Sewing Machine](https://www.wow-professions.com/forever/sewing-machine).
   Outlaw's Collar has an unverified pattern source and a
   [raid-sourced reagent](https://foreverdb.net/item/274030-malleable-essence-of-nature).
-  Scales of the Devourer and Champion's Legplates lack a confirmed pre-raid route.
+  [Champion's Legplates](https://warcraftmaps.com/recipe/1252347/champions-legplates)
+  still lack a confirmed plans source. The [Libram of Infusion formula](https://www.wowhead.com/forever/item=279297)
+  and [Depleted Thorium Sabatons recipe](https://theforeverera.com/en/items/279263)
+  also need raid materials. The finished items are tradable, but the recipe
+  sources remain uncertain. [Frozen Heart of the Mountain](https://www.wowhead.com/forever/item=249469)
+  binds on pickup and requires [the Black Forge](https://wowforever.ninja/professions/enchanting/1249107-frozen-heart-of-the-mountain).
+  Check the Engineering requirements for the [chicken](https://www.wowhead.com/forever/item=10725)
+  and [dragonling](https://www.wowhead.com/forever/item=16022) separately.
 - **Drops and vendors:** [Shaper's Terrace](https://foreverdb.net/guide/shapers-terrace)
   distinguishes the Cinder/Vitrix summons from the roaming Titanosaur. The
   [Heliotrope loot table](https://www.wowhead.com/forever/item=18496/heliotrope-cloak)
@@ -404,28 +467,78 @@ both. Keep those published alternatives in order and show the actual gates.
   [Pix Xizzix's stock](https://www.method.gg/wow-forever/tarnished-undermine-reals-in-wow-forever-how-to-farm-them-and-all-items)
   verifies the prices. [Rank reward records](https://warcraftmaps.com/pvp/rank-rewards)
   distinguish the Premier Honor upgrades from Alterac Valley reputation.
-  Maelstrom's turn-in is disabled as above; Balzaphon loot is not confirmed
-  on the [Forever Chains of the Lich record](https://www.wowhead.com/forever/item=23125/chains-of-the-lich).
+  The [Rank 14 weapon table](https://foreverbattlegrounds.com/gearing/ranks)
+  gives the cost for both factions. [Scales of the Devourer](https://nether.wowhead.com/tooltip/item/282027?dataEnv=16&locale=0)
+  now lists Teremus despite the guide's `Unknown` cell. Balzaphon loot is not
+  confirmed on the [Chains of the Lich record](https://www.wowhead.com/forever/item=23125/chains-of-the-lich).
+- **New rewards and summons:** [Blizzard unlocked deck turn-ins with Phase 1](https://us.forums.blizzard.com/en/wow/t/darkmoon-decks-still-cant-be-used/2443604/16).
+  [Darkmoon Elementals Deck](https://www.wowhead.com/forever/quest=7929) awards Maelstrom.
+  Check the [Sunken Temple class restrictions](https://www.wowhead.com/forever/guide/sunken-temple-level-50-class-quest-walkthrough)
+  for Sanctified Orb and the [Alterac Valley follow-up](https://www.wowhead.com/forever/quest=8271)
+  for Ice Barbed Spear. The Korrak routes are unconfirmed. [Breastplate of Bloodthirst](https://www.wowhead.com/forever/quest=5068)
+  needs materials and 50 gold. [Kormok](https://wow-forever.gg/dungeons/scholomance/)
+  and [Kirtonos](https://www.wowhead.com/forever/quest=5384) require summons.
+  [Sul'thraze](https://wowforeverguides.com/dungeons/zul-farrak) needs two separate sword drops.
+- **Phase 1:** [Method's loot tables](https://www.method.gg/wow-forever/all-wow-forever-phase-1-raid-loot-hyjal-summit-the-barrow-deeps-and-onyxias-lair)
+  list Umbrinoth for all four unknown raid drops. Method and WoWTBC also
+  agree on Umbrinoth for Hood of Fractured Halls, Nythus for Dreamless Sky
+  Epaulets and Hyjal Summit for Band of Fallen Ambition. Keep the class
+  guide's original cells separate. [Sentinel tokens](https://www.method.gg/wow-forever/all-wow-forever-tier-one-raid-sets-sources-and-quests)
+  start Loren Ravenlock's quests, including [The Eyes of the Spire](https://nether.wowhead.com/tooltip/quest/98974?dataEnv=16&locale=0)
+  and [The Weight of the World](https://nether.wowhead.com/tooltip/quest/98979?dataEnv=16&locale=0).
+  The [crafted Justice Greaves](https://www.wowhead.com/forever/item=273979)
+  are a separate ID. [A Ring of Gems](https://www.wowhead.com/forever/quest=97235)
+  starts the [Watchers signet upgrades](https://www.wowhead.com/forever/item=277519).
+  The Onyxia pendant comes from [Celebrating Good Times](https://www.wowhead.com/forever/quest=7496)
+  or [For All To See](https://www.wowhead.com/forever/quest=7491).
 
 Audit with `--ret-guide <rendered-wowhead-html>` and
-`--ret-wowtbc <page-data-json>`. Use the same rendered HTML capture as Feral
-Tank after both Soulforge Gear panes have loaded.
+`--ret-wowtbc <page-data-json>`. Open each of the five Best in Slot Sets tabs
+and wait for its Gear pane to load before saving the rendered HTML.
 
-### Protection Paladin: ranked slots and four tank builds
+### Protection Paladin: pre-raid and Phase 1
 
 | Source | Snapshot | What was captured |
 | --- | --- | --- |
-| [Wowhead: Protection Paladin BiS](https://www.wowhead.com/forever/guide/classes/paladin/protection/bis-gear) | Riyani, updated 2026-11-29, patch 1.60.1 | 102 ranked picks across 15 slots, eight Reals prices, and 68 placements across Defensive, Balanced, Offensive, and Budget. |
-| [WoWTBC.gg: Protection Paladin](https://wowtbc.gg/warcraftforever/bis-list/protection-paladin/) and [page-data JSON](https://wowtbc.gg/page-data/warcraftforever/bis-list/protection-paladin/page-data.json) | Captured 2026-12-05; no published revision | 166 Pre-Raid and 167 Realistic placements, 219 distinct IDs, and 11 Reals prices. |
+| [Wowhead: Protection Paladin BiS](https://www.wowhead.com/forever/guide/classes/paladin/protection/bis-gear) | Riyani, updated 2026-12-30, patch 1.60.1 | 180 Phase 1 picks across 15 slots, nine Reals prices, 68 Phase 1 and 34 pre-raid set placements. The 2026-11-29 revision supplies the 102 pre-raid picks. |
+| [WoWTBC.gg: Protection Paladin](https://wowtbc.gg/warcraftforever/bis-list/protection-paladin/) and [page-data JSON](https://wowtbc.gg/page-data/warcraftforever/bis-list/protection-paladin/page-data.json) | Captured 2027-01-01; no published revision | 167 Pre-Raid, 167 Realistic and 166 T1 placements, 317 distinct IDs and 12 Reals prices. Both guides together list 13 prices. |
 
-Import the pre-raid gear and alternatives, not enchants or raid loot from the
-guide's description. Preserve rank text and order. The four gear panes have
-separate main-hand, shield, ring and trinket placements. Keep the Defender
-roll on [Hyperion Helm](https://foreverchanges.pro/item/10388/hyperion-helm)
-and [Drakeclaw Band](https://www.wowhead.com/forever/item=10795/drakeclaw-band),
-and the Sorcerer roll on Dimensional Blade. The Budget prose says it excludes
-PvP gear, but its actual build includes the Arathi Basin Talisman of Arathor.
-Keep that placement. Keep WoWTBC's Honor picks despite its introductory copy.
+The current Wowhead tables rank Phase 1 gear. Keep the earlier pre-raid ranks
+separate. Append Defensive Trinkets after Offensive Trinkets in the same slot.
+Keep the published rank text and both quest sources for the Onyxia rewards.
+The raid builds are Defensive/Balanced, Standard Offensive, SoC Offensive and
+Shockprot Offensive. SoC Offensive equips Band of Fallen Ambition even though
+the ring has no slot rank. Pre-Raid BIS and Budget Pre-Raid both use
+[Drakeclaw Band of the Defender](https://www.wowhead.com/forever/item=10795/drakeclaw-band).
+Keep the Defender roll on [Hyperion Helm](https://foreverchanges.pro/item/10388/hyperion-helm)
+and the Sorcerer roll on Dimensional Blade in the older tables. The budget
+build still equips Talisman of Arathor despite its note about excluding PvP.
+
+- **Justice armor:** the [Paladin token quests](https://mobalytics.gg/wow-forever/classes/paladin-tier-1-set)
+  pair each [raid token](https://www.method.gg/wow-forever/all-wow-forever-tier-one-raid-sets-sources-and-quests)
+  with a dungeon objective for [Loren Ravenlock](https://distillnote.com/guides/sets/tier-1-paladin).
+  Keep [crafted Justice](https://www.wowhead.com/forever/item=273917/justice-handguards)
+  and raid rewards separate even when they share a name. Only one Artisan's
+  Tier item can be equipped. The [crafted handguards](https://warcraftmaps.com/recipe/1292954/justice-handguards),
+  [Evergreen Shield](https://www.wowhead.com/forever/item=279311) and
+  [Depleted Thorium Sabatons](https://www.wowhead.com/forever/spell=1306537)
+  use Malleable Essence of Nature.
+- **Raids:** [Onyxia's head](https://wowforeverraid.com/onyxias-lair/head-of-onyxia)
+  leads to competing rewards. [Quel'Serrar](https://www.wowhead.com/forever/quest=7509)
+  requires a separate [blade quest](https://conquestcapped.com/guides/wow-forever/quel-serrar).
+  [Sonya Darkhallow](https://www.icy-veins.com/wow-forever/sonya-darkhallow-boss-guide)
+  drops Talons of the Iron Raven. For [The Watchers](https://www.icy-veins.com/wow-forever/the-watchers-reputation-guide),
+  earn reputation in Barrow Deeps and visit [Nelanna Keeneye](https://www.wowhead.com/forever/guide/reputation/the-watchers-quests-quartermaster-rewards)
+  in Winterspring. The [Burrow Barricade](https://wow-forever.gg/db/items/274418-burrow-barricade)
+  instead requires Barkskin Burrow reputation.
+- **Pre-raid:** [Deathbone Chestplate](https://www.wowhead.com/forever/item=14624)
+  lists six Scholomance bosses despite WoWTBC's trash label. The Guardian
+  Talisman quests differ for [Alliance](https://www.wowhead.com/forever/quest=1475)
+  and [Horde](https://www.wowhead.com/forever/quest=1445). For library donations,
+  [quest 84394](https://www.wowhead.com/forever/quest=84394) offers the pendant;
+  [earlier rewards](https://wofwforever.com/en/guides/wow-forever-library-books) do not.
+  [Abyssal Signets](https://www.wowhead.com/forever/quest=8363) awards a
+  [Sack of Spoils](https://www.wowhead.com/forever/item=20601), not guaranteed beads.
 
 - **Soulforge:** [Paladin upgrade chain and boxes](https://www.foreverwiki.net/tier-0-5/paladin/),
   [Alliance finale](https://zephras.com/forever/enUS/quest/84198/), and
@@ -453,29 +566,67 @@ Keep that placement. Keep WoWTBC's Honor picks despite its introductory copy.
   [Tenets](https://www.wowhead.com/forever/item=249477/formula-tenets-of-the-silver-hand)
   is self-crafted; [Steadfast Libram](https://www.wowhead.com/forever/spell=1306521/steadfast-libram)
   has an unverified formula source and needs the same raid reagent as Outlaw's
-  Collar. Champion's Legplates plans and repeatable Balzaphon loot remain unverified.
+  Collar. The plan sources for Champion's Legplates and [Goregasher Grips](https://wow-forever.gg/db/spells/1297138-goregasher-grips)
+  remain unverified, as does the invasion schedule for Avalanchion.
 - **Vendors and events:** [Pix Xizzix's stock](https://www.method.gg/wow-forever/tarnished-undermine-reals-in-wow-forever-how-to-farm-them-and-all-items)
   supplies Reals prices, including both vendor librams. [Blue Honor costs](https://conquestcapped.com/guides/wow-forever/wow-forever-pvp-gear-costs/)
   are separate from [epic rank upgrades](https://warcraftmaps.com/pvp/rank-rewards).
-  The Maelstrom and Heroism deck quests share Blizzard's current turn-in restriction.
+  Wowhead swaps the head and shoulder ranks; keep the original source text
+  but use the seal requirements in the route. [Brave Stonehide](https://www.wowhead.com/forever/item=272589)
+  sells the Horde cape. [Darkmoon decks](https://theforeverguides.com/events/darkmoon-faire)
+  now work. Bring [Elementals](https://www.wowhead.com/forever/quest=7929) for
+  Maelstrom or [Warlords](https://www.wowhead.com/forever/quest=7928) for Heroism.
 
-Audit with `--prot-guide <rendered-wowhead-html>` after all four Gear panes
-have loaded and `--prot-wowtbc <page-data-json>`.
+Audit with `--prot-guide <rendered-wowhead-html>` after all six Gear panes
+load and `--prot-wowtbc <page-data-json>`. Ignore the duplicate `noscript`
+tables. The current page cannot verify the earlier pre-raid ranks.
 
-### Holy Paladin: ranked slots and one pre-raid build
+### Holy Paladin: pre-raid and Phase 1
 
 | Source | Snapshot | What was captured |
 | --- | --- | --- |
-| [Wowhead: Holy BiS](https://www.wowhead.com/forever/guide/classes/paladin/holy/bis-gear) | Harreks, updated 2026-12-02, patch 1.60.1 | 71 ranked picks across 15 slots, 16 Overall BiS placements, and four Reals prices. |
-| [WoWTBC.gg: Holy BiS](https://wowtbc.gg/warcraftforever/bis-list/holy-paladin/) and [page-data JSON](https://wowtbc.gg/page-data/warcraftforever/bis-list/holy-paladin/page-data.json) | Captured 2026-12-05; no published revision in the payload | 165 Pre-Raid and 164 Realistic placements, 190 distinct items. |
+| [Wowhead: Holy BiS](https://www.wowhead.com/forever/guide/classes/paladin/holy/bis-gear) | Harreks, patch 1.60.1 | December 2, 2026: 71 pre-raid ranked picks and 16 Overall BiS placements. December 27: 137 Phase 1 ranked picks, 17 Gear placements, six token references and five Reals prices. Both revisions rank 15 slots. |
+| [WoWTBC.gg: Holy BiS](https://wowtbc.gg/warcraftforever/bis-list/holy-paladin/) and [page-data JSON](https://wowtbc.gg/page-data/warcraftforever/bis-list/holy-paladin/page-data.json) | Captured 2027-01-01; no published revision | 168 Pre-Raid, 167 Realistic and 168 T1 placements across 281 distinct items. Channeler's Ring adds a sixth Reals price. |
 
-The Gear table supplies the exact placement names and original source text;
-the embedded planner agrees on the equipped IDs and leaves the off-hand
-empty. The build uses the Horde Lamellar shoulders and gloves; the ranked
-tables use the Alliance Luminous variants. Keep both as published. Keep
-the two ranks for Crownroar Chestplate in the Wowhead view, but use its
-first rank in All guides and keep both source claims in How to Get It.
-The combined Weapons slot retains the published order in both guides.
+Wowhead still labels the navigation link Pre-Raid, but the heading, Gear table
+and rankings now cover raids. Keep the December 2 pre-raid list separate.
+Its two-handed build has no off-hand and uses Horde Lamellar shoulders and
+gloves where the rankings use Alliance Luminous variants. Keep both pre-raid
+ranks for Crownroar Chestplate. Both guides combine one- and two-handed weapons.
+
+Use the December 27 Gear table for Phase 1, including Miststalker Leggings.
+The embedded planner uses Kilt of Eternal Devotion, the top-ranked leg pick.
+The other 16 placements agree. Keep token links in the Source column separate
+from gear picks. The faction pairs share ranks, not reputation requirements.
+
+- **Raid rewards:** [Method's raid tables](https://www.method.gg/wow-forever/all-wow-forever-phase-1-raid-loot-hyjal-summit-the-barrow-deeps-and-onyxias-lair)
+  list the Sentinel gloves token on Ravus and Darlissa in The Barrow Deeps,
+  not Hyjal Summit as the Holy guide says. Sonya Darkhallow drops the legs token.
+  Follow [Loren Ravenlock's quests](https://www.method.gg/wow-forever/all-wow-forever-tier-one-raid-sets-sources-and-quests)
+  for the Holy pieces. The Wild King drops Darkened Apotheosis Signet despite
+  the Gear table's broader zone label. The [Watchers signets](https://www.zockify.com/forever/reputation/the-watchers/)
+  start with A Ring of Gems at Friendly and upgrade through Exalted.
+- **Raid crafts:** [Justice Legplates](https://everlookdb.com/item/273980/plans-justice-legplates),
+  [Epaulets](https://everlookdb.com/item/273982/plans-justice-epaulets) and
+  [Treads](https://everlookdb.com/item/273983/plans-justice-treads) use separate
+  crafted IDs. Check [Friendly Advice](https://nether.wowhead.com/tooltip/item/273980?dataEnv=16&locale=0)
+  and the [slot specialization](https://nether.wowhead.com/tooltip/item/273982?dataEnv=16&locale=0).
+  Method lists Evergreen Shield plans on Barrow Deeps trash. The
+  [Libram of Infusion formula](https://everlookdb.com/item/279297/formula-libram-of-infusion)
+  drops from Elder Nightsaber; the [libram](https://everlookdb.com/item/279248/libram-of-infusion) is tradeable.
+- **Quest rewards:** [Blizzard unlocked deck turn-ins with Phase 1](https://us.forums.blizzard.com/en/wow/t/darkmoon-decks-still-cant-be-used/2443604/16).
+  [Darkmoon Beast Deck](https://everlookdb.com/quest/7907/darkmoon-beast-deck) awards Blue Dragon.
+  Check the choices for [Saving Sharpbeak](https://everlookdb.com/quest/2994/saving-sharpbeak),
+  [Job Opening](https://everlookdb.com/quest/7862/job-opening-guard-captain-of-revantusk-village),
+  [The Love Potion](https://everlookdb.com/quest/4201/the-love-potion) and
+  [Unfinished Gordok Business](https://everlookdb.com/quest/7703/unfinished-gordok-business).
+  Choose the [Radiant box](https://everlookdb.com/item/226975/soulforge-gauntlets) for Soulforge Gauntlets.
+- **Other routes:** [Black Dragonscale Helm](https://everlookdb.com/item/252939/pattern-black-dragonscale-helm)
+  and [Blue Dragonscale Breastplate](https://everlookdb.com/item/15048/blue-dragonscale-breastplate)
+  have different pattern sources. [Shaggy Leggings](https://everlookdb.com/item/18477/shaggy-leggings)
+  and [Brightspark Gloves](https://everlookdb.com/item/18387/brightspark-gloves) have conflicting
+  loot or wing records. Exact PvP costs for the [Barricade](https://everlookdb.com/item/278468/premier-grand-marshals-barricade)
+  and [Champion's gloves](https://everlookdb.com/item/274250/premier-champions-lamellar-gloves) are unconfirmed.
 
 - **Drops:** the [Crownroar item records](https://everlookdb.com/item/280027/crownroar-chestplate)
   and [Shaper's Terrace guide](https://foreverdb.net/guide/shapers-terrace)
@@ -496,11 +647,10 @@ The combined Weapons slot retains the published order in both guides.
   recipes independently of the tradeable outputs. [Libram of Holy Alacrity](https://www.wowhead.com/forever/item=249530/formula-libram-of-holy-alacrity)
   has a non-raid self-craft; the [listed Pix Xizzix alternative](https://www.wowhead.com/forever/npc=227853/pix-xizzix)
   is absent from [player-observed vendor stock](https://foreverdb.net/npc/227853-pix-xizzix).
-  Current Living Shoulders pattern stock and a live purchase of the
-  [Broodwatcher's pattern](https://www.wowhead.com/forever/npc=15293/aendel-windspear) are unconfirmed.
+  Current Living Shoulders pattern stock is unconfirmed.
 
-Audit with `--holy-guide <rendered-wowhead-html>` after the Gear pane has
-loaded and `--holy-wowtbc <page-data-json>`.
+Scroll to the raid planner so it loads, then save the rendered page. Audit with
+`--holy-guide <rendered-wowhead-html>` and `--holy-wowtbc <page-data-json>`.
 
 ### 4. Audit the result
 

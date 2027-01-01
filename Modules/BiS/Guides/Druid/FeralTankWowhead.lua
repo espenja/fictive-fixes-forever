@@ -32,11 +32,11 @@ Route("Tier 0.5 quest · Stage 4", "Saving the Best for Last: exchange Wildheart
   tierStart .. "Finish the earlier upgrades and follow " .. Key("Bodley") .. " through the final stage, including "
   .. Quest("Mea Culpa, Lord Valthalak") .. " in Upper Blackrock Spire. Buy the Hallowed Brazier at " .. Key("Honored with Argent Dawn")
   .. ". For " .. Quest("Saving the Best for Last") .. ", turn in " .. Item("Wildheart Cowl") .. " (Darkmaster Gandling, Scholomance) and "
-  .. Item("Wildheart Vest") .. " (General Drakkisath, UBRS). Choose the tank bundle for Faceguard or Armor, or Feral DPS for Tunic.",
-  226801, 226804, 226795)
+  .. Item("Wildheart Vest") .. " (General Drakkisath, UBRS). Choose the tank bundle for Faceguard or Armor, or Feral DPS for Cap or Tunic.",
+  226801, 226804, 226792, 226795)
 Route("Reals vendor · Booty Bay", "Pix Xizzix, Booty Bay (Stranglethorn Vale).",
   "At level 60, find " .. Key("Pix Xizzix") .. " in Booty Bay (28.4, 75.8). Buy with " .. Item("Tarnished Undermine Reals")
-  .. " from eligible dungeon bosses or Pix's weekly quest.", 272408, 272409, 272414, 272415, 272428)
+  .. " from eligible dungeon bosses or Pix's weekly quest.", 272396, 272408, 272409, 272414, 272415, 272428)
 Route("Reals vendor · Booty Bay", "Pix Xizzix; equip only one Undermine trinket.",
   "At level 60, find " .. Key("Pix Xizzix") .. " in Booty Bay (28.4, 75.8). Earn " .. Item("Tarnished Undermine Reals")
   .. " from eligible dungeon bosses or Pix's weekly quest. These trinkets share a limit of one equipped Undermine trinket.", 272437, 272440)
@@ -102,9 +102,9 @@ Route("Quest · Alterac Valley", "Win the Battle of/for Alterac; choose the spea
   "At level 58+ take " .. Quest("The Battle of Alterac") .. " from Prospector Stonehewer (Alliance) or " .. Quest("The Battle for Alterac")
   .. " from Voggah Deathgrip (Horde) before queuing. Kill the enemy general and return for " .. Quest("Hero of the Stormpike / Hero of the Frostwolf")
   .. ". Choose the spear; the victory route does not require Exalted.", 19106)
-Route("Darkmoon Faire · Deck turn-in disabled", "Do not buy the Elementals Deck for this trinket yet.",
-  "The guide lists the " .. Item("Elementals Deck") .. ", but Blizzard says deck quest turn-ins are intentionally disabled in WoW Forever. "
-  .. "Retained as a guide pick, not a confirmed acquisition. Wait for an announced unlock.", 19289)
+Route("Quest exchange · Darkmoon Faire", "Turn in the Elementals Deck to Professor Thaddeus Paleo.",
+  "Combine the Ace through Eight of Elementals or buy the complete " .. Item("Elementals Deck") .. ". Use the deck to start "
+  .. Quest("Darkmoon Elementals Deck") .. " and visit " .. Key("Professor Thaddeus Paleo") .. " while the Faire is in Elwynn Forest or Mulgore.", 19289)
 Route("Quest exchange · Darkmoon Faire", "Gelvas Grimegate: trade 1,200 Darkmoon Faire Prize Tickets.",
   "When the Faire is open, bring " .. Item("1,200 Darkmoon Faire Prize Tickets") .. " to " .. Key("Gelvas Grimegate")
   .. " for " .. Quest("1200 Tickets - Amulet of the Darkmoon") .. ". This is a ticket exchange, not a deck turn-in.", 19491)
@@ -140,7 +140,9 @@ Route("Boss drop · Blackmaw Hold", "Bonesnout the Unbroken: clear the four ritu
   "Enter " .. Key("Blackmaw Hold in Azshara") .. " and reach Bonesnout's Thicket. Kill the four Legashi Ritualists to remove Bonesnout's damage resistance, then kill and loot "
   .. Key("Bonesnout the Unbroken") .. ". The halberd is boss loot, not a quest reward.", 280059)
 Route("Zone drop · The Shaper's Terrace", "Tradeable belt from mobs in The Shaper's Terrace; check the Auction House.",
-  "Farm " .. Key("The Shaper's Terrace in Un'Goro Crater") .. " or buy the BoE belt on the Auction House. Forever loot records show multiple mobs inside the instance. WoWTBC.gg calls it a world drop; an outside-instance source is not confirmed.", 287040)
+  "Loot non-boss enemies inside " .. Key("The Shaper's Terrace in Un'Goro Crater") .. " or buy the BoE belt on the Auction House.", 287040)
+Route("Zone drop · Alcaz Prison", "Loot non-boss enemies in Alcaz Prison or check the Auction House.",
+  "Run " .. Key("Alcaz Prison in Dustwallow Marsh") .. " and loot the regular enemies. WoWTBC.gg lists a trash drop, not a specific boss. The item binds on equip.", 287019, 287024)
 Route("Miniboss drops · Sunken Temple", "Six balcony minibosses; check the random suffix.",
   "Kill the six Atal'ai balcony minibosses in " .. Key("The Temple of Atal'Hakkar") .. ": Gasher, Zolo, Zul'Lor, Mijan, Loro and Hukku. The shoulders bind on pickup and have random stats.", 10783)
 Route("Summoned boss drop · Lower Blackrock Spire", "Urok Doomhowl: Omokk's Head and a Roughshod Pike on the tribute pile.",
@@ -169,7 +171,7 @@ Drop("Blackrock Depths", "Emperor Dagran Thaurissan", 11815)
 Drop("Stratholme Living", "Cannon Master Willey", 13382)
 Route("World drop · Bind on equip", "Check the Auction House; no targeted boss route.",
   "Search for the named piece at the " .. Key("Auction House") .. ". The published source is a random world drop; it does not identify a boss farm.",
-  14557, 287019, 287024, 13091, 3475, 2246)
+  14557, 13091, 3475, 2246)
 Route("Crafted · Leatherworking", "Leatherworking 300 and a Sewing Machine; finished helm is BoE.",
   "Buy the helm or commission a leatherworker. " .. Item("Pattern: Warbear Helm") .. " drops from "
   .. Key("Eldreth Seethers in Dire Maul West") .. "; check the Auction House for the pattern too. This is not a Timbermaw reputation recipe.", 252485)
@@ -223,17 +225,37 @@ Route("Honor vendor · Rank 14 (Horde)", "High Warlord: 22,500 Honor and 20 Alte
 Route("Honor vendor · Premier cape", "Rank 3: 4,500 Honor and 10 Arathi Basin Marks.",
   pvpHall .. "At " .. Key("Rank 3") .. ", buy the Premier Sergeant's Cape with 4,500 Honor Points and 10 Arathi Basin Marks of Honor.", 272589)
 
+Route("Quest · Winterspring", "Breastplate of Bloodthirst: Malyfous's Catalogue in Everlook.",
+  "After killing The Beast in Upper Blackrock Spire, complete " .. Quest("Finkle Einhorn, At Your Service!")
+  .. ". Read " .. Key("Malyfous's Catalogue (Everlook, 61.0, 38.8)") .. " for " .. Quest("Breastplate of Bloodthirst")
+  .. ". Give Malyfous Darkhammer 1 Pristine Hide of the Beast, 10 Frayed Abomination Stitchings, 5 Arcanite Bars, 5 Skin of Shadow and " .. Key("50 gold") .. ".", 12757)
+Route("Raid quest · Onyxia's Lair", "Turn in the Head of Onyxia; choose one reward.",
+  "Start the quest from the " .. Item("Head of Onyxia") .. ". Finish " .. Quest("For All To See") .. " with "
+  .. Key("Overlord Runthak in Orgrimmar") .. " or " .. Quest("Celebrating Good Times") .. " with " .. Key("Major Mattingly in Stormwind")
+  .. ". The tooth pendant and blood talisman are separate choices.", 18404, 18406)
+Route("Quest · Blasted Lands", "You Are Rakh'likh, Demon: defeat Razelikh the Defiler.",
+  "Follow the chain from the " .. Key("Fallen Hero of the Horde") .. " to " .. Quest("You Are Rakh'likh, Demon")
+  .. ". Return the Severed Horn and Ward of the Defiler to the Fallen Hero for the trinket.", 10779)
+Route("Quest exchange · Darkmoon Faire", "Turn in the Warlords Deck at the Faire.",
+  "Combine the Ace through Eight of Warlords or buy the completed deck. Use it to start " .. Quest("Darkmoon Warlords Deck")
+  .. " and turn it in during the " .. Key("Darkmoon Faire") .. ".", 19287)
+Route("Reputation · Warsong Gulch", "Revered with Warsong Outriders (Horde).",
+  "Reach Revered in Warsong Gulch and buy the staff from " .. Key("Kelm Hargunth in the northern Barrens") .. ".", 19566)
+Route("Reputation · Alliance", "Honored with Theramore Expeditionary Force.",
+  "Reach Honored with the Theramore Expeditionary Force and buy the signet from " .. Key("Bryanna Embreeze in the Barrens") .. ".", 271908)
+
 local tankRolls = {
   " of the Champion", " of the Monkey", " of the Bear", " of the Beast", " of the Bandit", " of Stamina",
 }
 
 addonTable.BiSGuides["druid-feral-tank"] = {
   class = "DRUID", className = "Druid", spec = "Feral Tank", rangedSlot = "Idols",
+  tankRolls = tankRolls,
   wowhead = {
     guide = "https://www.wowhead.com/forever/guide/classes/druid/feral/bis-gear-tank",
     author = "L0uki", updated = "2026-12-04", patch = "1.60.1",
     acquisition = acquisition,
-    reals = {[272408] = 75, [272409] = 75, [272414] = 75, [272415] = 75, [272428] = 50, [272437] = 125, [272440] = 125},
+    reals = {[272396] = 100, [272408] = 75, [272409] = 75, [272414] = 75, [272415] = 75, [272428] = 50, [272437] = 125, [272440] = 125},
     slots = {
       {label = "2H Weapons", note = "Wowhead separates threat, mitigation, and AoE; these are not one ranking.", rows = {
         {"BiS - Again", "Crowd Pummeler 9-60", {{9449, "Manual Crowd Pummeler"}}},
@@ -328,7 +350,7 @@ addonTable.BiSGuides["druid-feral-tank"] = {
       }},
     },
     sets = {
-      {name = "Overall BiS", note = "Wowhead's embedded build, including exact ring and trinket slots.", picks = {
+      {name = "Pre-Raid BIS", note = "Wowhead's embedded build, including exact ring and trinket slots.", picks = {
         {"Head", "Head", {226801, "Feralheart Faceguard"}},
         {"Neck", "Neck", {275736, "Horn of Ve'han"}},
         {"Shoulders", "Shoulders", {226798, "Feralheart Pauldrons"}},

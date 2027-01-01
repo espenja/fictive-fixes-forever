@@ -316,8 +316,16 @@ local function SetSpecBadgeIcons(tag, button, specs, placement, size)
   end
 end
 
+local TIER_TEXT = {T1 = "|cffcc8fffT1|r", PRE = "|cff8ee4acPRE|r"}
+local function SetBadgeTier(tag, tier)
+  if tag.tier == tier then return end
+  tag.tier = tier
+  tag.label:SetText(TIER_TEXT[tier])
+end
+
 local function StyleItemBadge(tag, button, classToken, specs, width, height)
   local profile = addonTable.Addon.db.profile
+  SetBadgeTier(tag, specs and specs.tier or "T1") -- Preview items have no guide.
   SetItemBadge(tag, button, classToken, profile.bisBadgeStyle, width, height)
   SetSpecBadgeIcons(tag, button, specs, profile.bisSpecIconPlacement, profile.bisSpecIconSize)
 end
@@ -340,7 +348,7 @@ local function CreateBadge(parent, width, height, fontSize)
   tag:SetSize(tag.badgeBaseWidth, tag.badgeBaseHeight)
   tag:SetFrameLevel(parent:GetFrameLevel() + 4)
   Panel(tag, COLOR.canvas, COLOR.badgeBorder)
-  tag.label = Text(tag, tag.badgeFontSize, COLOR.title, "|cff" .. RANK_COLOR.BiS .. "BIS|r")
+  tag.label = Text(tag, tag.badgeFontSize, COLOR.title)
   tag.label:SetPoint("CENTER")
   return tag
 end
@@ -412,7 +420,7 @@ BiS.Widgets = {
   SetItemAppearance = SetItemAppearance, AddGuideRanks = AddGuideRanks, StyleItemBadge = StyleItemBadge,
   CreateSurface = CreateSurface, SizeSurface = SizeSurface,
   CreateBadge = CreateBadge, SetBadgeLabel = SetBadgeLabel, SetItemBadge = SetItemBadge,
-  SetSpecBadgeIcons = SetSpecBadgeIcons, SetBadgeShown = SetBadgeShown,
+  SetSpecBadgeIcons = SetSpecBadgeIcons, SetBadgeShown = SetBadgeShown, SetBadgeTier = SetBadgeTier,
 
   CreateGuideBadgeStrip = CreateGuideBadgeStrip, SetGuideBadges = SetGuideBadges,
   CreateScroll = CreateScroll, UpdateScroll = UpdateScroll,

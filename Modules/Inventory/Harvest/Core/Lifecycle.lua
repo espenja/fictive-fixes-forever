@@ -121,6 +121,7 @@ function Module:OnDisable()
   -- Stop sampling before releasing the active log. Disabling is not a reset.
   H.Storage.Stop()
   H.CloseSession()
+  self.dungeon = nil
   self:CancelTrackerRefresh()
   H.Routes.ResetDiscoveryIndex()
   H.StopGuide()

@@ -17,24 +17,35 @@ local function RaidDrop(raid, boss, ...)
   local entry = raid == "Onyxia's Lair" and (" Bring your " .. Item("Drakefire Amulet") .. " to enter.") or ""
   Route("Raid drop · " .. raid, boss .. ".", "Defeat " .. Key(boss) .. " in " .. Key(raid) .. " and loot the encounter." .. entry, ...)
 end
-RaidDrop("Hyjal Summit", "Elder Minderel", 278318, 278317)
+RaidDrop("Hyjal Summit", "Elder Minderel", 278318, 278317, 278501, 278223)
 RaidDrop("Hyjal Summit", "Gharalis the Abyssal", 278442, 278434, 279491)
 RaidDrop("Hyjal Summit", "Old Gloomlurker", 278420, 278508)
 RaidDrop("Hyjal Summit", "Sylvestris Dusksong", 278272)
 RaidDrop("Hyjal Summit", "Bandalar, Summit Guardian", 278519)
-RaidDrop("Hyjal Summit", "The Wild King", 280213)
-RaidDrop("Hyjal Summit", "Nythus the Dreambound", 278405)
-RaidDrop("Hyjal Summit", "Council of Thorns", 278455)
+RaidDrop("Hyjal Summit", "The Wild King (Valdrus Blackthorne)", 280213, 280205)
+RaidDrop("Hyjal Summit", "Nythus the Dreambound", 278405, 278448, 266151)
+RaidDrop("Hyjal Summit", "Lady Starsong (Council of Thorns)", 278455)
+RaidDrop("Hyjal Summit", "Vaelorian (Time-Lost Battalion)", 278255, 278263, 278498)
+RaidDrop("Hyjal Summit", "Ancient of Decay", 278247)
+RaidDrop("Hyjal Summit", "Anara Chillwind", 279487)
+RaidDrop("Hyjal Summit", "Kathris", 278505)
+RaidDrop("Hyjal Summit", "Mave Whisperwind", 278408, 278522)
 RaidDrop("The Barrow Deeps", "Elder Tangleclaw", 278947)
 RaidDrop("The Barrow Deeps", "Khalith the Dreadspinner", 278664)
-RaidDrop("Onyxia's Lair", "Onyxia", 278548, 278551, 17067)
-Route("Reported raid drop · The Barrow Deeps", "Method lists Well of Sorrow.",
-  "Method's Forever loot table lists this item from " .. Key("Well of Sorrow") .. " in " .. Key("The Barrow Deeps") .. ". Wowhead's Restoration guide has not assigned it a source.", 278929)
-Route("Reported raid drop · Hyjal Summit", "Method lists Time-Lost Battalion.",
-  "Method's Forever loot table lists this item from " .. Key("Time-Lost Battalion") .. " in " .. Key("Hyjal Summit") .. ". Wowhead's Restoration guide has not assigned it a source.", 278255)
-Route("Source unconfirmed", "No specific loot source has been verified.",
-  "Wowhead ranks this item for Phase 1, but a specific boss, quest or vendor has not been verified. Use a confirmed alternative when planning a run.",
-  279487, 278505, 278408, 278448, 278522, 278501, 278498, 278223)
+RaidDrop("The Barrow Deeps", "Well of Sorrow", 278929)
+RaidDrop("The Barrow Deeps", "Del'lynar Songwood", 278940)
+RaidDrop("The Barrow Deeps", "Darlissa", 278556)
+RaidDrop("The Barrow Deeps", "Umbrinoth", 278922, 278608, 278923, 278986, 278970, 278913)
+RaidDrop("Onyxia's Lair", "Onyxia", 278548, 278551, 17067, 17064)
+Route("Reported raid drop · The Barrow Deeps", "Method lists Umbrinoth.",
+  "Wowhead lists the source as unknown. Method lists this cloak as loot from " .. Key("Umbrinoth") .. " in " .. Key("The Barrow Deeps") .. ".", 278917)
+Route("Legendary quest · Mount Hyjal", "Equip the Twisted Bough from Nythus and speak to Noruu.",
+  "Loot and equip " .. Item("Twisted Bough of the World Tree") .. " from " .. Key("Nythus the Dreambound (Hyjal Summit)")
+  .. ". Start " .. Quest("Saturated Power") .. " with " .. Key("Noruu (Mount Hyjal, 68.8, 50.5)") .. ". Retrieve the seed under Nordrassil and return to Noruu."
+  .. " Follow the chain to Elaren Stargrove in Moonglade. After " .. Quest("The Book Thief") .. ", collect 25 Undying Leaves from Hyjal Summit bosses for Zavirax"
+  .. " and follow " .. Quest("Make a Deal") .. " for six crafted vessels. The exact hand-ins for the upgraded Bough and Taldramir are unconfirmed.", 266152, 266153)
+Route("Craft · Tribal Leatherworking 265", "Buy the BoE chest or commission a tribal leatherworker.",
+  "The pattern drops from " .. Key("Vilebranch Hideskinner") .. ". A tribal leatherworker needs 40 Rugged Leather, 120 Ironfeathers, 1 Jade, 1 Cured Rugged Hide and 1 Rune Thread.", 15066)
 
 local function WatchersRing(standing, id)
   local start = "At level 60, earn " .. Key("The Watchers") .. " reputation from " .. Key("The Barrow Deeps")
@@ -56,9 +67,9 @@ Route("Craft · Leatherworking 300", "Buy or commission; pattern from The Barrow
   "Method lists " .. Item("Pattern: Elderwild Waistcord") .. " from " .. Key("Well of Sorrow (The Barrow Deeps)")
   .. ". Buy the BoE waistcord or commission a leatherworker with the pattern at a " .. Key("Sewing Machine")
   .. ". Bring 2 Malleable Essence of Nature, 1 Fel Hide and 12 Fel Leather.", 279252)
-Route("Craft · Leatherworking 300", "Buy or commission Elderwild Pants; pattern source unconfirmed.",
-  "Buy the finished piece or find a leatherworker who knows " .. Item("Pattern: Elderwild Pants") .. ". It requires a " .. Key("Sewing Machine")
-  .. ", 3 Malleable Essence of Nature, 2 Fel Hide and 18 Fel Leather. No exact pattern source was verified.", 279254)
+Route("Craft · Leatherworking 300", "Buy or commission Elderwild Pants; pattern from The Barrow Deeps.",
+  "Buy the BoE pants or find a leatherworker with the pattern from " .. Key("Doomed Naturalist (The Barrow Deeps)") .. ". Craft at a " .. Key("Sewing Machine")
+  .. " with 3 Malleable Essence of Nature, 2 Fel Hide and 18 Fel Leather.", 279254)
 Route("Craft · Enchanting 300", "Buy or commission Idol of Swiftness; formula source unconfirmed.",
   "Buy the BoE idol or have an enchanter use " .. Item("Formula: Idol of Swiftness") .. " at an " .. Key("Arcane Forge")
   .. ". Bring 1 Malleable Essence of Nature, 1 Nexus Crystal, 2 Greater Eternal Essence and 12 Illusion Dust. The essence comes from disenchanting raid gear from Hyjal Summit or The Barrow Deeps, or from the Auction House. No exact formula source was verified.", 279250)
@@ -75,32 +86,39 @@ local tierQuests = {
 }
 
 pack.phase1 = {
-  guide = preRaid.guide, author = preRaid.author, patch = preRaid.patch, updated = "2026-12-10",
+  raidTier = "T1",
+  guide = preRaid.guide, author = preRaid.author, patch = preRaid.patch, updated = "2026-12-30",
   acquisition = acquisition, reals = preRaid.reals,
   slots = {
     {label = "Head", note = "Grovekeeper Cover helps reach the Tier 1 five-piece bonus; Living Crown wins on raw stats.", rows = {
       {"BiS", "Onyxia (Onyxia's Lair)", {{280977, "Grovekeeper Cover", token = {279031, "Corrupted Helm of the Warden"}}}},
       {"Great", "Pattern: Living Crown", {{252561, "Living Crown"}}},
+      {"Great", "Elder Minderel (Hyjal Summit)", {{278318, "Headdress of Enduring Faith"}}},
+      {"Great", "Del'lynar Songwood (The Barrow Deeps)", {{278940, "Circlet of Preserved Moments"}}},
+      {"Good", "Ancient of Decay (Hyjal Summit)", {{278247, "Hood of Twisted Renewal"}}},
+      {"Good", "Well of Sorrow (The Barrow Deeps)", {{278929, "Moonmist Mask"}}},
       {"Good", "T0.5 Questline", {{226786, "Feralheart Headdress"}}},
-      {"Good", "Elder Minderel (Hyjal Summit)", {{278318, "Headdress of Enduring Faith"}}},
-      {"Good", "Unknown", {{278929, "Moonmist Mask"}}},
       {"Optional", "Deadliest Catch / Deadliest Catch", {{260212, "Bad Hat"}}},
       {"Optional", "Pattern: Mooncloth Circlet", {{14140, "Mooncloth Circlet"}}},
       {"Optional", "Pattern: Earthenweave Crown", {{254137, "Earthenweave Crown"}}},
     }},
-    {label = "Shoulders", rows = {
+    {label = "Shoulders", note = "Use Grovekeeper Pauldrons for the five-piece bonus. Shoulders of the First Priestess have stronger raw stats.", rows = {
       {"BiS", "Kathris (Hyjal Summit)", {{280976, "Grovekeeper Pauldrons", token = {279028, "Corrupted Pauldrons of the Warden"}}}},
-      {"Great", "Unknown", {{279487, "Shoulders of the First Priestess"}}},
-      {"Great", "Gharalis the Abyssal (Hyjal Summit)", {{278442, "Sunken Spaulders"}}},
+      {"Great", "Anara Chillwind (Hyjal Summit)", {{279487, "Shoulders of the First Priestess"}}},
+      {"Great", "Vaelorian (Hyjal Summit)", {{278263, "Spritewing Mantle"}}},
+      {"Good", "Umbrinoth (The Barrow Deeps)", {{278922, "Legion Commander Mantle"}}},
       {"Good", "T0.5 Questline", {{226785, "Feralheart Mantle"}}},
       {"Good", "Pattern: Mooncloth Shoulders", {{14139, "Mooncloth Shoulders"}}},
+      {"Good", "Gharalis the Abyssal (Hyjal Summit)", {{278442, "Sunken Spaulders"}}},
       {"Good", "Pattern: Living Shoulders", {{15061, "Living Shoulders"}}},
       {"Optional", "Cannon Master Willey (Stratholme Live)", {{22405, "Mantle of the Scarlet Crusade"}}},
       {"Optional", "Gizrul the Slavener (Lower Blackrock Spire)", {{16718, "Wildheart Spaulders"}}},
     }},
     {label = "Back", rows = {
       {"BiS", "Elder Minderel (Hyjal Summit)", {{278317, "Shroud of Vitality"}}},
+      {"Great", "Valdrus Blackthorne (Hyjal Summit)", {{280205, "Cloak of Wild Majesty"}}},
       {"Great", "Pattern: Hide of the Wild", {{18510, "Hide of the Wild"}}},
+      {"Good", "Unknown", {{278917, "Drape of the Black March"}}},
       {"Good", "Archivist Galford (Stratholme Live)", {{13386, "Archivist Cape of Healing", suffix = " of Healing"}}},
       {"Good", "Vectus (Scholomance)", {{276072, "Soulwoven Drape"}}},
       {"Optional", "Magister Kalendris (Dire Maul West)", {{18350, "Amplifying Cloak"}}},
@@ -109,16 +127,18 @@ pack.phase1 = {
     }},
     {label = "Chest", rows = {
       {"BiS", "The Wild King (Hyjal Summit)", {{280974, "Grovekeeper Chestguard", token = {279024, "Corrupted Chestguard of the Warden"}}}},
+      {"Great", "Umbrinoth (The Barrow Deeps)", {{278608, "Demonhide Harness"}}},
+      {"Great", "Old Gloomlurker (Hyjal Summit)", {{278420, "Robe of Unseen Whispers"}}},
+      {"Great", "Vaelorian (Hyjal Summit)", {{278255, "Echoesworn Brigandine"}}},
       {"Great", "Shade of Hakkar (The Temple of Atal'Hakkar)", {{12462, "Embrace of the Wind Serpent"}}},
-      {"Good", "Old Gloomlurker (Hyjal Summit)", {{278420, "Robe of Unseen Whispers"}}},
-      {"Good", "Unknown", {{278255, "Echoesworn Brigandine"}}},
       {"Good", "Baron Rivendare (Stratholme Undead)", {{13346, "Robes of the Exalted"}}},
-      {"Optional", "A Better Ingredient (The Temple of Atal'Hakkar)", {{22272, "Forest's Embrace"}}},
+      {"Good", "Ironfeather Breastplate (Leatherworking): Rugged Leather x40, Ironfeather x120, Jade x1, Cured Rugged Hide x1, Rune Thread x1", {{15066, "Ironfeather Breastplate"}}},
       {"Optional", "Pattern: Mooncloth Vest", {{14138, "Mooncloth Vest"}}},
+      {"Optional", "A Better Ingredient (The Temple of Atal'Hakkar)", {{22272, "Forest's Embrace"}}},
       {"Optional", "T0.5 Questline", {{226783, "Feralheart Embrace"}}},
     }},
     {label = "Wrists", rows = {
-      {"BiS", "Unknown", {{278505, "Shackles of Lost Sisters"}}},
+      {"BiS", "Kathris (Hyjal Summit)", {{278505, "Shackles of Lost Sisters"}}},
       {"Great", "Gharalis the Abyssal (Hyjal Summit)", {{278434, "Specterskin Bracers"}}},
       {"Great", "T0.5 Questline", {{226782, "Feralheart Bindings"}}},
       {"Good", "Gizrul the Slavener (Lower Blackrock Spire)", {{13208, "Bleak Howler Armguards"}}},
@@ -127,13 +147,14 @@ pack.phase1 = {
       {"Optional", "Illiyana Moonblaze / Kelm Hargunth", {{19595, "Dryad's Wrist Bindings"}}},
       {"Optional", "King Gordok (Dire Maul North)", {{18525, "Bracers of Prosperity"}}},
     }},
-    {label = "Hands", rows = {
-      {"BiS", "Unknown", {{280965, "Grovekeeper Handguards", token = {279034, "Corrupted Gloves of the Warden"}}}},
+    {label = "Hands", note = "Use Grovekeeper Handguards for the five-piece bonus. Hands of the Ancestors have stronger raw stats.", rows = {
+      {"BiS", "Ravus (The Barrow Deeps)", {{280965, "Grovekeeper Handguards", token = {279034, "Corrupted Gloves of the Warden"}}}},
       {"Great", "Elder Tangleclaw (The Barrow Deeps)", {{278947, "Hands of the Ancestors"}}},
       {"Good", "Old Gloomlurker (Hyjal Summit)", {{278508, "Last Seer's Handwraps"}}},
       {"Good", "T0.5 Questline", {{226784, "Feralheart Gauntlets"}}},
+      {"Good", "Umbrinoth (The Barrow Deeps)", {{278923, "Grips of Tortured Worlds"}}},
       {"Good", "Princess Moira Bronzebeard (Blackrock Depths)", {{12554, "Hands of the Exalted Herald"}}},
-      {"Good", "The Unforgiven (Stratholme Undead)", {{16717, "Wildheart Gloves"}}},
+      {"Optional", "The Unforgiven (Stratholme Undead)", {{16717, "Wildheart Gloves"}}},
       {"Optional", "Pattern: Mender's Leather Gauntlets", {{252551, "Mender's Leather Gauntlets"}}},
       {"Optional", "Archivist Galford (Stratholme Live)", {{16692, "Devout Gloves"}}},
       {"Optional", "Pattern: Gilded Gloves", {{254095, "Gilded Gloves"}}},
@@ -141,33 +162,36 @@ pack.phase1 = {
     }},
     {label = "Waist", rows = {
       {"BiS", "Sylvestris Dusksong (Hyjal Summit)", {{278272, "Belt of Restorative Gales"}}},
+      {"Great", "Umbrinoth (The Barrow Deeps)", {{278986, "Defiance Waistcord"}}},
       {"Great", "Gharalis the Abyssal (Hyjal Summit)", {{279491, "Stagspeaker Sash"}}},
       {"Great", "World Drop", {{14553, "Sash of Mercy"}}},
       {"Good", "Onyxia (Onyxia's Lair)", {{278548, "Sash of the Broodmother"}}},
       {"Good", "Pix Xizzix (100 )", {{272398, "Caretaker's Cord"}}},
       {"Good", "Elderwild Waistcord (Leatherworking): Malleable Essence of Nature x2, Fel Hide x1, Fel Leather x12", {{279252, "Elderwild Waistcord"}}},
-      {"Optional", "Pattern: Wisdom of the Timbermaw", {{19047, "Wisdom of the Timbermaw"}}},
       {"Optional", "T0.5 Questline", {{226780, "Feralheart Cord"}}},
+      {"Optional", "Pattern: Wisdom of the Timbermaw", {{19047, "Wisdom of the Timbermaw"}}},
       {"Optional", "Alzzin the Wildshaper (Dire Maul East)", {{18327, "Whipvine Cord"}}},
       {"Optional", "Immol'thar (Dire Maul West)", {{18391, "Eyestalk Cord"}}},
     }},
     {label = "Legs", rows = {
-      {"BiS", "Unknown", {{280971, "Grovekeeper Legguards", token = {279037, "Corrupted Leggings of the Warden"}}}},
-      {"Great", "Unknown", {{278408, "Chaps of Faded Reverie"}}},
-      {"Great", "Unknown", {{278448, "Lucid Slumber Leggings"}}},
-      {"Great", "Leggings of Arcana", {{12756, "Leggings of Arcana"}}},
-      {"Great", "Elderwild Pants (Leatherworking): Malleable Essence of Nature x3, Fel Hide x2, Fel Leather x18", {{279254, "Elderwild Pants"}}},
+      {"BiS", "Sonya Darkhallow (The Barrow Deeps)", {{280971, "Grovekeeper Legguards", token = {279037, "Corrupted Leggings of the Warden"}}}},
+      {"Great", "Nythus the Dreambound (Hyjal Summit)", {{278448, "Lucid Slumber Leggings"}}},
+      {"Great", "Mave Whisperwind (Hyjal Summit)", {{278408, "Chaps of Faded Reverie"}}},
+      {"Good", "Leggings of Arcana", {{12756, "Leggings of Arcana"}}},
+      {"Good", "Umbrinoth (The Barrow Deeps)", {{278970, "Legwraps of Gathering Flame"}}},
+      {"Good", "Elderwild Pants (Leatherworking): Malleable Essence of Nature x3, Fel Hide x2, Fel Leather x18", {{279254, "Elderwild Pants"}}},
       {"Good", "Baron Rivendare (Stratholme Undead)", {{16694, "Devout Skirt"}}},
-      {"Good", "T0.5 Questline", {{226787, "Feralheart Pants"}}},
-      {"Optional", "Illyanna Ravenoak (Dire Maul West)", {{18386, "Padre's Trousers"}}},
+      {"Optional", "T0.5 Questline", {{226787, "Feralheart Pants"}}},
       {"Optional", "Fineous Darkvire (Blackrock Depths)", {{11841, "Senior Designer's Pantaloons"}}},
+      {"Optional", "Illyanna Ravenoak (Dire Maul West)", {{18386, "Padre's Trousers"}}},
       {"Optional", "Tendris Warpwood (Dire Maul West)", {{18390, "Tanglemoss Leggings"}}},
     }},
-    {label = "Feet", rows = {
-      {"BiS", "Unknown", {{278522, "Footpads of the Sisterhood"}}},
+    {label = "Feet", note = "Wowhead lists the rank for Sayaadstep Sandals as xxx.", rows = {
+      {"BiS", "Mave Whisperwind (Hyjal Summit)", {{278522, "Footpads of the Sisterhood"}}},
+      {"Great", "Lady Starsong (Hyjal Summit)", {{278455, "Footwraps of Serenity"}}},
+      {"xxx", "Darlissa (The Barrow Deeps)", {{278556, "Sayaadstep Sandals"}}},
       {"Great", "T0.5 Questline", {{226781, "Feralheart Sandals"}}},
-      {"Great", "Unknown", {{278501, "Blackthorne Boots"}}},
-      {"Good", "Unknown", {{278455, "Footwraps of Serenity"}}},
+      {"Great", "Elder Minderel (Hyjal Summit)", {{278501, "Blackthorne Boots"}}},
       {"Good", "Spirestone Lord Magus (Lower Blackrock Spire)", {{13282, "Ogreseer Tower Boots"}}},
       {"Good", "Mooncloth Boots", {{15802, "Mooncloth Boots"}}},
       {"Optional", "Captain Kromcrush (Dire Maul North)", {{18507, "Boots of the Full Moon"}}},
@@ -177,23 +201,24 @@ pack.phase1 = {
       {"Optional", "Tracker Stillwind (Hyjal Summit)", {{280967, "Grovekeeper Boots", token = {279040, "Corrupted Boots of the Warden"}}}},
     }},
     {label = "Neck", rows = {
-      {"BiS", "Ramstein the Gorger (Stratholme Undead)", {{18723, "Animated Chain Necklace"}}},
+      {"BiS", "Umbrinoth (The Barrow Deeps)", {{278913, "Umbrinoth's Heart"}}},
+      {"Great", "Ramstein the Gorger (Stratholme Undead)", {{18723, "Animated Chain Necklace"}}},
       {"Great", "Kirtonos the Herald (Scholomance)", {{13960, "Heart of the Fiend"}}},
-      {"Good", "World Drop", {{1443, "Jeweled Amulet of Cainwyn"}}},
-      {"Optional", "Shade of Eranikus (The Temple of Atal'Hakkar)", {{10829, "Dragon's Eye"}}},
+      {"Great", "World Drop", {{1443, "Jeweled Amulet of Cainwyn"}}},
+      {"Good", "Shade of Eranikus (The Temple of Atal'Hakkar)", {{10829, "Dragon's Eye"}}},
     }},
-    {label = "Rings", rows = {
-      {"BiS", "Unknown", {{278498, "Astraea's Promise"}}},
+    {label = "Rings", note = "Equip only one Watchers signet. Votive Ring can replace the Warden’s Signet of Resolve.", rows = {
+      {"BiS", "Vaelorian (Hyjal Summit)", {{278498, "Astraea's Promise"}}},
       {"BiS", "The Watchers", {{275983, "Warden's Signet of Resolve"}}},
       {"BiS", "Bandalar, Summit Guardian (Hyjal Summit)", {{278519, "Votive Ring"}}},
       {"Great", "The Watchers", {{275979, "Watcher's Signet of Resolve"}}},
-      {"Good", "Sothos and Jarien (Stratholme Live)", {{22334, "Band of Mending"}}},
-      {"Good", "The Watchers", {{275974, "Tracker's Signet of Resolve"}}},
-      {"Good", "Pix Xizzix (75 )", {{272407, "Blessed Band of Light"}}},
-      {"Optional", "Work Well Done", {{275740, "Ring of Nature's Cycles"}}},
-      {"Optional", "The Wild King (Hyjal Summit)", {{280213, "Darkened Apotheosis Signet"}}},
-      {"Optional", "Scarlet High Clerist", {{284079, "High Clerist's Seal"}}},
-      {"Optional", "In Dreams", {{16058, "Fordring's Seal"}}},
+      {"Great", "Sothos and Jarien (Stratholme Live)", {{22334, "Band of Mending"}}},
+      {"Great", "The Wild King (Hyjal Summit)", {{280213, "Darkened Apotheosis Signet"}}},
+      {"Great", "The Watchers", {{275974, "Tracker's Signet of Resolve"}}},
+      {"Great", "Pix Xizzix (75 )", {{272407, "Blessed Band of Light"}}},
+      {"Good", "Work Well Done", {{275740, "Ring of Nature's Cycles"}}},
+      {"Good", "Scarlet High Clerist", {{284079, "High Clerist's Seal"}}},
+      {"Good", "In Dreams", {{16058, "Fordring's Seal"}}},
       {"Optional", "The Watchers", {{275970, "Initiate's Signet of Resolve"}}},
       {"Optional", "Prince Tortheldrin (Dire Maul West)", {{18395, "Emerald Flame Ring"}}},
       {"Optional", "Urok Doomhowl (Lower Blackrock Spire)", {{13178, "Rosewine Circle"}}},
@@ -207,34 +232,39 @@ pack.phase1 = {
       {"Great- HP", "Formula: Dormant Heart of the Mountain", {{249473, "Dormant Heart of the Mountain"}}},
       {"Good - HP", "Pix Xizzix (125 )", {{272438, "Weakness Analyzer"}}},
       {"Good - HP", "World Drop", {{11302, "Uther's Strength"}}},
+      {"Optional - MP5", "Onyxia (Onyxia's Lair)", {{17064, "Shard of the Scale"}}},
       {"Optional - HP", "Jed Runewatcher (Upper Blackrock Spire)", {{12930, "Briarwood Reed"}}},
       {"Optional - HP", "Golem Lord Argelmach (Blackrock Depths)", {{11819, "Second Wind"}}},
       {"Optional - HP", "World Drop", {{1713, "Ankh of Life"}}},
       {"Optional - HP", "Schematic: Major Recombobulator", {{18637, "Major Recombobulator"}}},
-      {"Optional - MP5", "", {{20525, "Earthen Sigil"}}},
     }},
     {label = "1H Weapons", rows = {
-      {"BiS", "Unknown", {{278223, "Fang of the Forlorn"}}},
-      {"Great", "Rank 14 PvP Vendor", {{272857, "Premier Grand Marshal's Warhammer"}}},
+      {"BiS", "Elder Minderel (Hyjal Summit)", {{278223, "Fang of the Forlorn"}}},
       {"Great", "Onyxia (Onyxia's Lair)", {{278551, "Matron's Call"}}},
+      {"Great", "Rank 14 PvP Vendor", {{272857, "Premier Grand Marshal's Warhammer"}}},
       {"Good", "Grand Crusader Dathrohan (Stratholme Live)", {{13360, "Gift of the Elven Magi"}}},
       {"Optional", "Lethtendris's Web / Lethtendris's Web (Dire Maul East)", {{18491, "Lorespinner"}}},
       {"Optional", "Crimson Hammersmith (Stratholme Live)", {{276404, "Masterwork Crimson Hammer"}}},
+      {"Optional", "Isalien (Dire Maul)", {{22315, "Hammer of Revitalization"}}},
       {"Optional", "Gortek the Apprentice (Blackmaw Hold)", {{280077, "Fist of Revelation"}}},
       {"Optional", "Princess Theradras (Maraudon)", {{17710, "Charstone Dirk"}}},
       {"Optional", "Chest of The Seven (Blackrock Depths)", {{11923, "The Hammer of Grace"}}},
     }},
     {label = "Offhands", rows = {
       {"BiS", "Rank 14 PvP Vendor", {{278157, "Premier Grand Marshal's Tome of Restoration"}}},
-      {"Great", "Thanthaldis Snowgleam / Jekyll Flandring", {{19312, "Lei of the Lifegiver"}}},
       {"Great", "Kirtonos the Herald (Scholomance)", {{15805, "Penelope's Rose"}}},
+      {"Great", "Thanthaldis Snowgleam / Jekyll Flandring", {{19312, "Lei of the Lifegiver"}}},
       {"Good", "Onyxia (Onyxia's Lair)", {{17067, "Ancient Cornerstone Grimoire"}}},
       {"Good", "Emperor Dagran Thaurissan (Blackrock Depths)", {{11928, "Thaurissan's Royal Scepter"}}},
       {"Optional", "Nythus the Dreambound (Hyjal Summit)", {{278405, "Despair's End"}}},
+      {"Optional", "Mor Grayhoof (Blackrock Spire)", {{22319, "Tome of Divine Right"}}},
     }},
-    {label = "2H Weapons", rows = {
-      {"BiS", "Khalith the Dreadspinner (The Barrow Deeps)", {{278664, "Gallowsbough"}}},
-      {"Great", "World Drop", {{812, "Glowing Brightwood Staff"}}},
+    {label = "2H Weapons", note = "Wowhead favors Taldramir for its healing effect. Without it, use a one-handed weapon and an offhand.", rows = {
+      {"BiS", "Legendary Questline (Hyjal Summit)", {{266153, "Taldramir, the Whispering Wood"}}},
+      {"Great", "Legendary Questline (Hyjal Summit)", {{266152, "Bough of the World Tree"}}},
+      {"Great", "Nythus the Dreambound (Hyjal Summit)", {{266151, "Twisted Bough of the World Tree"}}},
+      {"Great", "Khalith the Dreadspinner (The Barrow Deeps)", {{278664, "Gallowsbough"}}},
+      {"Good", "World Drop", {{812, "Glowing Brightwood Staff"}}},
       {"Good", "Grand Crusader Dathrohan (Stratholme Live)", {{18717, "Hammer of the Grand Crusader"}}},
       {"Good", "Jandice Barov (Scholomance)", {{22394, "Staff of Metanoia"}}},
       {"Optional", "Cannon Master Willey (Stratholme Live)", {{22406, "Redemption"}}},
@@ -248,23 +278,22 @@ pack.phase1 = {
     }},
   },
   sets = {
-    {name = "Phase 1 BiS (Experimental)", note = "Wowhead's experimental build aims for the Grovekeeper five-piece Swiftmend bonus.", picks = {
-      {"Head", "Head", {280977, "Grovekeeper Cover"}, "Unknown"},
-      {"Neck", "Neck", {18723, "Animated Chain Necklace"}, "Ramstein the Gorger (Stratholme)"},
-      {"Shoulders", "Shoulders", {280976, "Grovekeeper Pauldrons"}, "Unknown"},
+    {name = "Phase 1 BiS", note = "Use five Grovekeeper pieces and Idol of Swiftness to shorten Swiftmend’s cooldown by six seconds.", picks = {
+      {"Head", "Head", {280977, "Grovekeeper Cover"}, "The Eyes of the Spire (Mount Hyjal)"},
+      {"Neck", "Neck", {278913, "Umbrinoth's Heart"}, "Umbrinoth (The Barrow Deeps)"},
+      {"Shoulders", "Shoulders", {280976, "Grovekeeper Pauldrons"}, "The Weight of the World (Mount Hyjal)"},
       {"Back", "Back", {278317, "Shroud of Vitality"}, "Elder Minderel (Hyjal Summit)"},
-      {"Chest", "Chest", {280974, "Grovekeeper Chestguard"}, "Unknown"},
-      {"Wrist", "Wrists", {278505, "Shackles of Lost Sisters"}, "Unknown"},
-      {"Hands", "Hands", {280965, "Grovekeeper Handguards"}, "Unknown"},
+      {"Chest", "Chest", {280974, "Grovekeeper Chestguard"}, "Heart of Flesh, Heart of Stone (Mount Hyjal)"},
+      {"Wrist", "Wrists", {278505, "Shackles of Lost Sisters"}, "Kathris (Hyjal Summit)"},
+      {"Hands", "Hands", {280965, "Grovekeeper Handguards"}, "Blood Pact (Mount Hyjal)"},
       {"Waist", "Waist", {278272, "Belt of Restorative Gales"}, "Sylvestris Dusksong (Hyjal Summit)"},
       {"Legs", "Legs", {280971, "Grovekeeper Legguards"}, "Unknown"},
-      {"Feet", "Feet", {278522, "Footpads of the Sisterhood"}, "Unknown"},
-      {"Ring 1", "Rings", {278498, "Astraea's Promise"}, "Unknown"},
+      {"Feet", "Feet", {278522, "Footpads of the Sisterhood"}, "Mave Whisperwind (Hyjal Summit)"},
+      {"Ring 1", "Rings", {278498, "Astraea's Promise"}, "Vaelorian (Hyjal Summit)"},
       {"Ring 2", "Rings", {275983, "Warden's Signet of Resolve"}, "Unknown"},
       {"Trinket 1", "Trinkets", {272439, "Serenity Field"}, "Pix Xizzix (Stranglethorn Vale):"},
       {"Trinket 2", "Trinkets", {19288, "Darkmoon Card: Blue Dragon"}, "Darkmoon Beast Deck"},
-      {"Main Hand", "1H Weapons", {278223, "Fang of the Forlorn"}, "Unknown"},
-      {"Off Hand", "Offhands", {278157, "Premier Grand Marshal's Tome of Restoration"}, "Vendor:"},
+      {"Main Hand", "2H Weapons", {266153, "Taldramir, the Whispering Wood"}, "Unknown"},
       {"Ranged", "Idols", {279250, "Idol of Swiftness"}, "Idol of Swiftness (Enchanting): Malleable Essence of Nature, Nexus Crystal, Greater Eternal Essence x2, Illusion Dust x12"},
     }},
   },
@@ -276,11 +305,8 @@ for _, slot in ipairs(pack.phase1.slots) do
     local token = gear.token
     if token then
       local handIn = tierQuests[gear[1]]
-      local drop = source == "Unknown" and "The token's raid drop is not yet confirmed."
-        or ("Loot it from " .. Key(source) .. ".")
-      local summary = source == "Unknown" and "Token drop unconfirmed; redeem in Mount Hyjal." or (source .. "; redeem in Mount Hyjal.")
-      Route("Tier 1 raid token", summary,
-        "You need " .. Item(token[2]) .. ", not a direct drop of the finished piece. " .. drop
+      Route("Tier 1 raid token", source .. "; redeem in Mount Hyjal.",
+        "You need " .. Item(token[2]) .. ", not a direct drop of the finished piece. Loot it from " .. Key(source) .. "."
         .. " Take it to " .. Key("Loren Ravenlock (Mount Hyjal, 68.6, 47.6, beside the tower mailbox)")
         .. " for " .. Quest(handIn[1]) .. ". " .. handIn[2] .. " Return to Loren for the Restoration piece.", gear[1])
     end

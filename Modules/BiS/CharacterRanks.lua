@@ -3,8 +3,9 @@ local _, addonTable = ...
 local Module = addonTable.Addon:GetModule("BiS")
 local BiS = addonTable.BiS
 local Catalog, Widgets = BiS.Catalog, BiS.Widgets
-local LABEL_FONT_SIZE, LABEL_MARGIN = 13, 8
-local LABEL_MAX_WIDTH, STAR_SIZE, STAR_GAP = 25, 24, 1
+local SIDE_OFFSET, STAR_SIZE = 29, 20
+local GOLD, PURPLE = {1, 0.94, 0.42}, {0.80, 0.56, 1}
+local SILVER = {0.78, 0.81, 0.86}
 local TREES = {
   DRUID = {"druid-balance", "druid-feral-dps", "druid-restoration"},
   PALADIN = {"paladin-holy", "paladin-protection", "paladin-retribution"},
@@ -39,9 +40,9 @@ local function ActiveCatalog(module)
   return key and Catalog.GetCatalog(key)
 end
 
-local function SetLabel(name, rank, link, raidBiS)
+local function SetLabel(name, tier, rank)
   local label = labels[name]
-  if not link then
+  if not tier then
     if label then
       label:Hide()
       if label.raidBiSStar then label.raidBiSStar:Hide() end
@@ -52,30 +53,36 @@ local function SetLabel(name, rank, link, raidBiS)
     local button = _G["Character" .. name]
     if not button then return end
     label = button:CreateFontString(nil, "OVERLAY")
-    label:SetFont(STANDARD_TEXT_FONT, LABEL_FONT_SIZE, "OUTLINE")
+    label:SetFont(STANDARD_TEXT_FONT, BOTTOM_SLOTS[name] and 10 or 11, "OUTLINE")
     label.button = button
-    if BOTTOM_SLOTS[name] then label:SetPoint("BOTTOM", button, "TOP", 0, LABEL_MARGIN)
-    elseif LEFT_SLOTS[name] then label:SetPoint("LEFT", button, "RIGHT", LABEL_MARGIN, 0)
-    else label:SetPoint("RIGHT", button, "LEFT", -LABEL_MARGIN, 0) end
+    if BOTTOM_SLOTS[name] then label:SetPoint("BOTTOM", button, "TOP", 0, 5)
+    elseif LEFT_SLOTS[name] then label:SetPoint("CENTER", button, "RIGHT", SIDE_OFFSET, -8)
+    else label:SetPoint("CENTER", button, "LEFT", -SIDE_OFFSET, -8) end
     labels[name] = label
   end
-  local text = rank == 1 and "BiS" or rank == math.huge and "Listed" or rank and ("#" .. rank) or "Unlisted"
+  local text, star = tier
+  if tier == "BiS" then
+    star = GOLD
+  elseif tier == "PRE" and not rank then
+    star = Widgets.COLOR.equipped
+  elseif rank then
+    text = tier .. (BOTTOM_SLOTS[name] and "#" or " #") .. rank
+    if tier == "PRE" then star = SILVER
+    elseif tier ~= "R" then star = PURPLE end
+  end
   label:SetText(text)
-  label:SetTextColor(unpack(Widgets.EquippedRankColor(rank) or Widgets.COLOR.muted))
-  if raidBiS then
+  local color = tier == "BiS" and GOLD or Widgets.EquippedRankColor(rank) or star or Widgets.COLOR.muted
+  label:SetTextColor(unpack(color))
+  if star then
     if not label.raidBiSStar then
       label.raidBiSStar = label.button:CreateTexture(nil, "OVERLAY")
       label.raidBiSStar:SetAtlas("PetJournal-FavoritesIcon")
       label.raidBiSStar:SetSize(STAR_SIZE, STAR_SIZE)
-      if BOTTOM_SLOTS[name] then
-        label.raidBiSStar:SetPoint("BOTTOM", label, "TOP", 0, STAR_GAP)
-      elseif LEFT_SLOTS[name] then
-        label.raidBiSStar:SetPoint("LEFT", label.button, "RIGHT", LABEL_MARGIN + LABEL_MAX_WIDTH + STAR_GAP, 0)
-      else
-        label.raidBiSStar:SetPoint("RIGHT", label.button, "LEFT", -(LABEL_MARGIN + LABEL_MAX_WIDTH + STAR_GAP), 0)
-      end
-      label.raidBiSStar:SetVertexColor(1, 0.94, 0.42)
+      label.raidBiSStar:SetPoint("BOTTOM", label, "TOP", 0, 0)
     end
+    -- Keep the atlas's gold shading for BiS; remove its yellow base before tinting other tiers.
+    label.raidBiSStar:SetDesaturated(star ~= GOLD)
+    label.raidBiSStar:SetVertexColor(unpack(star))
     label.raidBiSStar:Show()
   elseif label.raidBiSStar then
     label.raidBiSStar:Hide()
@@ -117,8 +124,7 @@ function Module:RefreshCharacterRanks()
       local guideSlot = slot
       if slot == "1H Weapons" and BiS.Equipped("2H Weapons", 1) then guideSlot = "2H Weapons" end
       for lane, name in ipairs(names) do
-        local rank, link, raidBiS = self:EquippedSlotRank(catalog, guideSlot, lane)
-        SetLabel(name, rank, link, raidBiS)
+        SetLabel(name, BiS.CharacterRank(catalog, guideSlot, lane))
       end
     end
   end

@@ -94,6 +94,7 @@ end
 function Module:Reset()
   H.Routes.ReviewDiscoveries()
   H.EndRun()
+  if self.log then self.log.dungeonStart = nil end
   H.CloseSession()
   H.SessionRangeChanged()
   H.ResetGoal()
@@ -179,6 +180,7 @@ local function OfferStart(self, entry, price)
     -- An earlier strike on this vein may have happened while prompts were off.
     entry.node = true
     self.pendingHerbs = {}
+    H.DismissDungeonPrompt()
     H.ShowStartPrompt(entry.name)
   end
   entry.at, entry.price = entry.at or time(), price
@@ -266,6 +268,7 @@ local function ApplyDisplaySettings()
   if settings.calm then
     H.DismissStart()
     H.DismissCityPrompt()
+    H.DismissDungeonPrompt()
     H.Routes.DismissOffer()
     if Module.panel then
       Module.panel:SetScript("OnUpdate", nil)
@@ -367,6 +370,12 @@ Module.options = {
       set = function(_, value)
         SettingsForProfile().askToStart = value
         if not value then H.DismissStart() end
+      end},
+    askDungeon = {type = "toggle", name = "Ask to start and stop dungeon sessions", order = 4.27, width = "full",
+      get = function() return SettingsForProfile().askDungeon ~= false end,
+      set = function(_, value)
+        SettingsForProfile().askDungeon = value
+        if not value then H.DismissDungeonPrompt() end
       end},
     startPromptDelayMinutes = {type = "range", name = "Wait after Not now (minutes)", order = 4.26,
       min = 0, max = 60, step = 1, width = "full",

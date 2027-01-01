@@ -123,14 +123,17 @@ local function Position(entry, key, lane)
   return rank and rank[lane]
 end
 
-local function FindWorn(catalog, slot, lane)
-  local link, id = Equipped(slot, lane)
+local function FindPick(catalog, slot, link, id)
   local pick = catalog.items[id]
   while pick do
-    if pick.slot == slot and Catalog.MatchesItemRoll(pick, link) then return pick, link end
+    if pick.slot == slot and Catalog.MatchesItemRoll(pick, link) then return pick end
     pick = pick.nextItemPick
   end
-  return nil, link
+end
+
+local function FindWorn(catalog, slot, lane)
+  local link, id = Equipped(slot, lane)
+  return FindPick(catalog, slot, link, id), link
 end
 
 local function Compare(entry, key, lane, worn)
@@ -195,17 +198,48 @@ local function EquippedRank(entry, lane, view)
   return rank
 end
 
-function Module:EquippedSlotRank(catalog, label, lane, view)
-  local entry, link = FindWorn(catalog, label, lane)
-  local rank = EquippedRank(entry, lane, view)
-  local raidBiS = entry and (WOWHEAD_BIS[entry.wowhead] or entry.order.t1Rank ~= nil) or false
-  return rank, link, raidBiS
+-- The character sheet compares tiers first. The guide window keeps its own view order.
+local function CharacterRank(catalog, slot, lane)
+  local link, id = Equipped(slot, lane)
+  if not link then return end
+  local entry = FindPick(catalog, slot, link, id)
+  local phase = Catalog.GetPhaseCatalog(catalog)
+  local raid = phase and FindPick(phase, slot, link, id) or nil
+  if phase and phase.alternate then
+    local other = FindPick(phase.alternate, slot, link, id)
+    if other and (not raid or not raid.wowhead or (not WOWHEAD_BIS[raid.wowhead] and other.wowhead
+        and (WOWHEAD_BIS[other.wowhead] or other.order.wowhead < raid.order.wowhead))) then raid = other end
+  end
+  local guide = phase and phase.wowhead or catalog.wowhead
+  if not phase and guide and guide.raidTier then raid = entry end
+  if raid and raid.wowhead and raid.wowhead ~= "Pre-BiS" then
+    if WOWHEAD_BIS[raid.wowhead] then return "BiS", 1 end
+    return guide.raidTier, raid.order.wowhead
+  end
+  if not entry then return raid and "Listed" or "Unlisted" end
+  local t1 = Position(entry, "t1Rank", lane)
+  if t1 then
+    if t1 == 1 and entry.t1Rank == "BiS" then return "BiS", 1 end
+    return "T1", t1
+  end
+  if entry.wowhead then
+    if WOWHEAD_BIS[entry.wowhead] or entry.wowhead == "Pre-BiS" then return "PRE" end
+    return "PRE", entry.order.wowhead
+  end
+  local pre = Position(entry, "wowtbcRank", lane)
+  if pre == 1 and entry.wowtbcRank == "BiS" then return "PRE" end
+  if pre then return "PRE", pre end
+  local realistic = Position(entry, "realisticRank", lane)
+  if realistic then return "R", realistic end
+  if entry.wowheadUnranked and entry.wowheadUnranked ~= "Set pick" then return "SIT" end
+  return "Listed"
 end
+BiS.CharacterRank = CharacterRank
 
 function Module:SlotRank(catalog, label, view)
   local rank = 1
   for lane = 1, #slots[label] do
-    local position = self:EquippedSlotRank(catalog, label, lane, view)
+    local position = EquippedRank(FindWorn(catalog, label, lane), lane, view)
     if not position then return end
     rank = math.max(rank, position)
   end

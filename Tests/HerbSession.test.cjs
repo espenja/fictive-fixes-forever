@@ -488,6 +488,7 @@ const luaSource = `
   assert(options.mode.get()=='all' and panel.mode.text=='Show herbs')
   assert(m.started==start and panel.title.text=='All loot' and m.quantity==3)
   assert(m.value==770000 and m.cash==20000 and j.rows[1].left.text=='Cloth  x2')
+  assert(panel.bags.text=='77g 0c' and panel.total.text:find('Cash: 2g 0c'), 'Count gathered items, drops and income together only in All loot')
   openHerb()
   loot(herb..'x2')
   m:Pause()
@@ -533,7 +534,7 @@ const luaSource = `
   loot('|Hitem:97|h[Bound gear]|h')
   loot('|Hitem:98|h[Junk]|h')
   loot('|Hitem:99|h[Unquoted]|h')
-  assert(m.missing and m.value==20403)
+  assert(m.missing and m.value==20403 and panel.bags.text=='2g 4s 3c + ?')
   cached=true
   m:OnItemInfo(nil,99,true)
   assert(not m.missing and m.value==20503 and panel.rows[1].value.text=='1s 0c')
@@ -580,6 +581,43 @@ const luaSource = `
   m:OnMoney(nil,'You loot 3 Copper.')
   assert(m.cash==3 and m.quantity==0 and m.session.value==3)
   m:OnDisable()
+
+  do
+    m:OnEnable()
+    m:Reset()
+    H.SetMode('mining')
+    local function enter() zone,kind='Dire Maul','party'; m:OnWorld() end
+    local function leave() zone,kind='Feralas','none'; m:OnWorld() end
+    enter()
+    local prompt=m.dungeonPrompt
+    assert(prompt.shown and not m.log and m.mode=='mining')
+    prompt.cancel.scripts.OnClick()
+    m:OnWorld()
+    assert(not prompt.shown and not m.log and m.mode=='mining')
+    leave()
+    m:StartSession()
+    local original=m.log
+    enter(); leave()
+    assert(m.log==original and m.mode=='mining' and not prompt.shown)
+    m:Pause(); enter(); leave()
+    assert(m.log==original and m.paused and m.mode=='mining' and not prompt.shown)
+    m:Reset()
+    options.askDungeon.set(nil,false)
+    enter(); assert(not prompt.shown); leave()
+    options.askDungeon.set(nil,true)
+    enter()
+    prompt.accept.scripts.OnClick()
+    assert(m.log and m.allLoot and not prompt.shown and panel.mode.text=='Show mining')
+    loot(cloth)
+    leave()
+    assert(prompt.shown and prompt.accept.text=='Stop session' and m.log.runs[1].done)
+    prompt.accept.scripts.OnClick()
+    assert(not m.log and not prompt.shown and m.recapWindow.shown)
+    m.recapWindow.close.scripts.OnClick()
+    H.SetMode('herbs')
+    H.SetMode('all')
+    m:OnDisable()
+  end
 
   -- Keep report totals independent of the earlier test sessions.
   addon.db.char={}
@@ -632,12 +670,17 @@ const luaSource = `
   zone,kind='Feralas','none'
   m:OnWorld()
   assert(j.rows[1].right.text=='3g 0c/run' and j.rows[1].detail.text:find('00:02:00'))
+  assert(m.dungeonPrompt.shown, 'Remember the dungeon start across reloads')
+  m.dungeonPrompt.cancel.scripts.OnClick()
+  m:OnWorld()
+  assert(m.log and not m.dungeonPrompt.shown)
   now=now+30
   zone,kind='Dire Maul','party'
   m:OnWorld()
   now=now+60
   zone,kind='Feralas','none'
   m:OnWorld()
+  assert(not m.dungeonPrompt.shown, 'Keeping the session makes later visits ordinary runs')
   assert(j.rows[1].right.text=='1g 50s 0c/run' and j.rows[1].detail.text:find('Avg 00:01:30'))
   assert(j.rows[1].detail.text:find('Fast 00:01:00') and j.rows[1].detail.text:find('Slow 00:02:00'))
   assert(j.rows[2].right.text=='0c' and j.rows[2].detail.text:find('Previous: 3g 0c'))

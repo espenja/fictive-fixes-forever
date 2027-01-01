@@ -384,6 +384,34 @@ function H.ShowStartPrompt(name)
   prompt:Show()
 end
 
+function H.DismissDungeonPrompt()
+  if Module.dungeonPrompt then Module.dungeonPrompt:Hide() end
+end
+
+function H.ShowDungeonPrompt(starting)
+  local settings = SettingsForProfile()
+  if settings.calm or settings.askDungeon == false then return end
+  local prompt = Module.dungeonPrompt
+  if not prompt then
+    prompt = H.UI.Dialog(320, 100)
+    prompt.title = Label(prompt, "GameFontNormalLarge", "TOP", 0, -12)
+    H.UI.Window(prompt)
+    prompt.detail = Label(prompt, "GameFontHighlightSmall", "TOP", 0, -39)
+    prompt.accept = H.UI.Button(prompt, "Start", -164, 140, function()
+      prompt:Hide()
+      if prompt.starting then Module:StartSession() else Module:FinishSession() end
+    end, -65, "primary")
+    prompt.cancel = H.UI.Button(prompt, "Not now", -16, 140, H.DismissDungeonPrompt, -65)
+    Module.dungeonPrompt = prompt
+  end
+  prompt.starting = starting
+  prompt.title:SetText(starting and "Start a dungeon session?" or "Stop this dungeon session?")
+  prompt.detail:SetText(starting and "Switch to All loot and track this run." or "You left the dungeon. Save this session in History?")
+  prompt.accept:SetText(starting and "Start" or "Stop session")
+  prompt.cancel:SetText(starting and "Not now" or "Keep session")
+  prompt:Show()
+end
+
 function H.DismissCityPrompt()
   if Module.cityPrompt then Module.cityPrompt:Hide() end
   Module.cityPromptOffered = nil

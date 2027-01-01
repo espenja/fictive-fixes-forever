@@ -4,7 +4,7 @@ local Addon = addonTable.Addon
 local Module = Addon:GetModule("BiS")
 local BiS = addonTable.BiS
 local Catalog = BiS.Catalog
-local MatchClassItem = Catalog.MatchClassItem
+local SetBadgeTier = BiS.Widgets.SetBadgeTier
 local CreateBadge, SetBadgeLabel = BiS.Widgets.CreateBadge, BiS.Widgets.SetBadgeLabel
 local StyleItemBadge, SetBadgeShown = BiS.Widgets.StyleItemBadge, BiS.Widgets.SetBadgeShown
 
@@ -73,7 +73,7 @@ end
 local function MatchReward(module, questID, forAlert, id, kind, index)
   if not id then return nil end
   local link = GetQuestLogItemLink(kind, index, questID)
-  if not forAlert then return MatchClassItem(module.playerClass, id, link) end
+  if not forAlert then return Catalog.GetClassItemSpecs(module.playerClass, id, link) end
   local matches, waiting = module:AlertMatches(link, id)
   if matches then return matches, link end
   if not waiting then return false end
@@ -82,39 +82,43 @@ end
 local function FindGuideQuestReward(module, questID, forAlert)
   if not HaveQuestData(questID) then return nil end
   local itemIndex, pending = 0, false
+  -- A later choice or guaranteed reward can outrank a pre-raid item.
+  local best, bestLink
   for index = 1, GetNumQuestLogChoices(questID, true) do
     if GetQuestLogChoiceInfoLootType(index, questID) == 0 then
       itemIndex = itemIndex + 1
       local id = select(6, GetQuestLogChoiceInfo(index, questID))
       local entry, link = MatchReward(module, questID, forAlert, id, "choice", itemIndex)
-      if entry then return entry, link end
+      if entry and entry.tier == "T1" then return entry, link end
+      if entry and not best then best, bestLink = entry, link end
       pending = pending or entry == nil
     end
   end
   for index = 1, GetNumQuestLogRewards(questID) do
     local id = select(6, GetQuestLogRewardInfo(index, questID))
     local entry, link = MatchReward(module, questID, forAlert, id, "reward", index)
-    if entry then return entry, link end
+    if entry and entry.tier == "T1" then return entry, link end
+    if entry and not best then best, bestLink = entry, link end
     pending = pending or entry == nil
   end
+  if best then return best, bestLink end
   if not pending then return false end
 end
 
-local function HasGuideReward(module, questID)
+local function QuestTier(module, questID)
   local matches = module.questTitleMatches
-  local match = matches[questID]
-  if match == nil then
-    match = FindGuideQuestReward(module, questID)
-    if match ~= nil then matches[questID] = match end
+  if matches[questID] == nil then
+    local match = FindGuideQuestReward(module, questID)
+    matches[questID] = match and match.tier
   end
-  return not not match
+  return matches[questID]
 end
 
 local function RefreshQuestTitleTags(module)
   local tags = module.questTitleTags
   local contents = QuestScrollFrame.Contents
 
-  local function Mark(row, title, marker, inMap)
+  local function Mark(row, title, marker, inMap, tier)
     local tag = tags[row]
     if not tag then
       tag = CreateBadge(row, 22, 12, 10)
@@ -149,26 +153,26 @@ local function RefreshQuestTitleTags(module)
     else
       SetBadgeLabel(tag, 30, 14)
     end
+    SetBadgeTier(tag, tier)
     tag.currentQuestRow = true
     tag:Show()
   end
 
   if module.showBadges then
     for row in QuestScrollFrame.titleFramePool:EnumerateActive() do
-      local hasReward = HasGuideReward(module, row.questID)
-      if hasReward then
+      local tier = QuestTier(module, row.questID)
+      if tier then
         local marker = contents:FindButtonByQuestID(row.questID)
         if marker and not marker:IsShown() then marker = nil end
-        Mark(row, row.Text, marker, true)
+        Mark(row, row.Text, marker, true, tier)
       end
     end
     -- Follow laid-out blocks only; the tracker's pool also contains auto-quest alerts.
     local block = QuestObjectiveTracker.firstBlock
     while block do
-      local hasReward
-      if block.poiQuestID then hasReward = HasGuideReward(module, block.poiQuestID) end
-      if hasReward then
-        Mark(block, block.HeaderText, block.poiButton, false)
+      local tier = block.poiQuestID and QuestTier(module, block.poiQuestID)
+      if tier then
+        Mark(block, block.HeaderText, block.poiButton, false, tier)
       end
       block = block.nextBlock
     end
@@ -181,7 +185,7 @@ local function RefreshQuestTitleTags(module)
   end
 end
 
-local QUESTIE_BIS_PREFIX = "|cffff696d[BIS]|r "
+local QUESTIE_PREFIX = {T1 = "|cffcc8fff[T1]|r ", PRE = "|cff8ee4ac[PRE]|r "}
 
 local function RefreshQuestieTitles(module)
   local refresh = module.refreshQuestieTitles
@@ -199,8 +203,8 @@ local function AttachQuestieTitleBadges(module)
   -- Put the badge in the title before Questie measures and wraps it.
   builder.AddTitle = function(options)
     if module.showBadges and options.clickMode == "quest" then
-      local hasReward = HasGuideReward(module, options.target.Id)
-      if hasReward then options.text = QUESTIE_BIS_PREFIX .. options.text end
+      local prefix = QUESTIE_PREFIX[QuestTier(module, options.target.Id)]
+      if prefix then options.text = prefix .. options.text end
     end
     return addTitle(options)
   end
@@ -213,15 +217,9 @@ local function AttachQuestieTitleBadges(module)
     lines.ForEachQuestTitleLine(function(line)
       if needsRedraw or not line.Quest or not line.Quest.Id then return end
       local text = line.label:GetText() or ""
-      local tagged = text:find("^|cffff696d%[BIS")
-      local ending = tagged and text:find("%]|r ", 1)
-      local currentPrefix = ending and text:sub(1, ending + 3)
-      local expected
-      if module.showBadges then
-        local hasReward = HasGuideReward(module, line.Quest.Id)
-        if hasReward then expected = QUESTIE_BIS_PREFIX end
-      end
-      needsRedraw = currentPrefix ~= expected
+      local current = text:match("^|cff%x%x%x%x%x%x%[(%w+)%]|r ")
+      local expected = module.showBadges and QuestTier(module, line.Quest.Id)
+      needsRedraw = QUESTIE_PREFIX[current] ~= QUESTIE_PREFIX[expected]
     end)
     if not needsRedraw then return end
     if InCombatLockdown() then
@@ -256,7 +254,7 @@ local function NotifyAcceptedQuests(module)
       quests[questID] = nil
       if matches then
         local title = C_QuestLog.GetTitleForQuestID(questID) or ("Quest #" .. questID)
-        module:ShowLootAlert("BIS quest: " .. title .. " — " .. matches[1].entry.item[2], link, matches)
+        module:ShowLootAlert(matches.tier .. " quest: " .. title .. " — " .. matches[1].entry.item[2], link, matches)
       end
     end
   end

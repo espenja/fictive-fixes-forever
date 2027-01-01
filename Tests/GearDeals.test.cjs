@@ -687,12 +687,13 @@ try {
 
     local crown = item(252561, "Living Crown", 4, "INVTYPE_HEAD", 60, 100)
     local waistcord = item(279252, "Elderwild Waistcord", 4, "INVTYPE_WAIST", 60, 100)
-    bus:Fire(source, "complete", {row(crown, 1, 200), row(waistcord, 1, 300)})
+    local staff = item(278664, "Gallowsbough", 4, "INVTYPE_2HWEAPON", 60, 100)
+    bus:Fire(source, "complete", {row(crown, 1, 200), row(waistcord, 1, 300), row(staff, 1, 400)})
     choose("druid-restoration")
-    assert(#Module.results == 1 and Module.results[1].link == crown,
-      "The pre-raid auction filter must not include Phase 1-only gear")
+    assert(#Module.results == 2 and Module.results[1].link == crown and Module.results[2].link == waistcord,
+      "The main list includes WoWTBC T1 alternatives but not gear exclusive to the separate Wowhead Phase 1 view")
     choose("all")
-    assert(#Module.results == 2, "All gear still includes Phase 1 items")
+    assert(#Module.results == 3, "All gear still includes Phase 1 items")
 
     C_TooltipInfo = nil
     C_AuctionHouse.GetItemKeyInfo = function(key)

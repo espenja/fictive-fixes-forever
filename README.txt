@@ -406,8 +406,10 @@ when you gathered nothing for one profession. A two-hour run worth 120g in
 herbs and 85g in minerals shows 60g/hr, 42g 50s/hr and 102g 50s/hr combined.
 History and playback follow your view. Older sessions show only what they
 recorded. Old gathered pickups count as Herbalism, not Mining.
-Gold received shows coins and quest gold alone. Gold per hour adds the estimated
-value of your drops. It ignores spending, trades, mail and vendor payments so
+In All loot, Session value and Gold per hour include the estimated value of
+both gathered items and other drops, plus coins and quest gold. Cash beside
+the item count shows just coins and quest gold. Gathering views count only
+your selected gathers. Harvest ignores spending, trades, mail and vendor payments so
 selling a drop won't count it twice. It uses vendor prices for grey items,
 bind-on-pickup items and quest items. Other items use market prices or a
 vendor price if no quote is available. Items shows the breakdown. Items per
@@ -466,8 +468,8 @@ quantity and estimated value for the session. Turn on Sort summary by total
 value to put the highest totals first. Otherwise, the summary sorts by item
 name. Both options are also in Options > Tracker and appearance.
 Scroll over the tracker to see more items. The summary follows the current
-tracking mode and uses current prices. Coins and quest gold still appear in
-Gold received, not in the item list.
+tracking mode and uses current prices. In All loot, coins and quest gold
+appear in Cash and Session value, not in the item list.
 The bag total includes materials you already owned, bought or looted from
 creatures. It counts shared materials only once. The hourly rate includes all
 matching pickups this session, even if you sold them. The 15m rate uses the last 15 active minutes,
@@ -491,6 +493,15 @@ Compact mode
   Your profile remembers the layout. Tracking continues in all three views.
 
 Dungeon runs
+  When you enter a party dungeon without a session, Harvest offers to start
+  one. Click Start to switch to All loot or Not now to skip this visit.
+  Starting by hand inside a dungeon also switches to All loot. On exit,
+  choose Stop session to see the recap or Keep session to continue tracking.
+  If you already had a running or paused session on entry, Harvest keeps
+  your view and skips both dungeon prompts. Calm mode hides these prompts.
+  You can also turn off "Ask to start and stop dungeon sessions" under
+  Options > Tracker and appearance.
+
   Open History > Runs. To inspect an older session, select it first.
   Entering a party dungeon during a session starts a visit. Leaving or pressing
   Stop ends it. Clicking Start inside a dungeon also starts a visit.
@@ -1333,12 +1344,23 @@ Syndicator's cached data for this character. Visit the bank to refresh it.
 Compare with equipped shows positions in the same guide and slot, not a
 predicted DPS or healing change.
 
-Your character's Equipment tab shows the best guide rank for each equipped
-item in your active talent tree. Tags show BiS, a number, Listed if the guide
-has no rank for that position, or Unlisted. Tags use the same colors as the
-slot checks, with gray for Unlisted. Empty slots have no tag. For
-Feral, track Feral Tank in BiS to use the tank guide; otherwise the tags use
-Feral DPS. Browsing a different guide does not change these tags.
+Your character's Equipment tab shows ranks for your active talent tree.
+Each star sits above its rank. Weapon and relic tags omit the space before
+the number to fit above the slot.
+Raid ranks take priority over pre-raid ranks. Within each tier, Wowhead takes
+priority over WoWTBC.gg. A better Realistic number never replaces a raid rank.
+
+  BiS      Gold star: current raid BiS.
+  T1 #3    Purple star: third in the Tier 1 list.
+  PRE      Green star: pre-raid BiS.
+  PRE #3   Silver star: third in the pre-raid list.
+  R #3     No star: third in the Realistic list only.
+  SIT      No star: situational pick only.
+
+Numbers show guide order, not DPS differences. Listed means the guide has no
+rank for that position. Unlisted means no matching pick. Empty slots have no
+tag. For Feral, track Feral Tank in BiS to use the tank guide; otherwise the
+tags use Feral DPS. Browsing a different guide does not change these tags.
 
 Click Export IDs in the header to get one comma-separated line for the
 class/spec you are browsing, including alternatives from all its guides.
@@ -1353,39 +1375,38 @@ Split weapon lists keep their positions from WoWTBC's combined list. Shared
 picks appear once in All guides. Rows show one primary rank. Click a row to see
 red Wowhead and blue WoWTBC rankings in How to Get It. Wowhead items
 on the same guide row share its number and keep its rank.
-For Balance, choose Wowhead, then use Slot rankings to switch to Active BiS
-for raids or Pre-Raid BiS. WoWTBC.gg keeps separate T1, Pre-Raid, and Realistic
-lists. The guides can recommend different gear for the same slot.
-For Feral DPS, choose Wowhead, then use Slot rankings to switch to Recommended
-BiS, T0.5 BiS, True BiS, or Hybrid BiS. The sets preserve Wowhead's exact picks
-for each slot, including Ring 1/2 and Trinket 1/2. All guides also includes
-items found only in those sets, labeled Set pick rather than given a rank.
-For Restoration, switch from Wowhead's Slot rankings to Best Options or Low
-Effort. Both sets use the December 10 update; the pre-raid slot rankings retain
-the December 1 snapshot because Wowhead now ranks raid and pre-raid gear together.
-Use the Phase 1 button next to Export IDs for the current rankings, or choose
-Phase 1 BiS (Experimental) from Slot rankings for the published 17-piece set.
-Pre-raid switches back. Class badges and alerts include Phase 1 picks.
-Export IDs uses what you are browsing.
-Search also finds Phase 1 picks not already listed for the same spec and slot.
-Wowhead's Restoration trinket ranks keep HP (healing power) and MP5 (mana per
-5 sec) separate.
-For Feral Tank, use Wowhead > Overall BiS for the embedded build or
-Situational Trinkets for enemy and encounter-specific picks. Slot rankings
-preserves distinctions such as Defensive, Offensive, and AoE. The ranked
-Slaghide and Atal'ai cards accept any of the six listed rolls; the overall
-build specifically shows Slaghide Gauntlets of the Champion.
-For Retribution, use Wowhead > 6-set Soulforge or 4-set Soulforge to compare
-the two builds. The Paladin Relics slot contains Libram of Fervor and Libram of
-Law; the latter is the only relic in WoWTBC Realistic.
-For Protection, choose Wowhead, then use Slot rankings to switch between its
-Defensive, Balanced, Offensive, and Budget builds. Shields are under Offhands.
-The rankings distinguish threat and survival picks. The Defender and Sorcerer
-rolls listed by Wowhead only tag items with the required suffix.
-For Holy, choose Wowhead > Overall BiS for the pre-raid build. Weapons keeps
-one- and two-handed maces in the same ranked list; shields and frills are
-under Offhands. Crownroar Chestplate appears at two ranks on Wowhead but
-only once in All guides. How to Get It shows both published entries.
+For Balance, choose Wowhead, then use Slot rankings to switch to Active BiS,
+Pre-Raid BiS, or Situational Items. WoWTBC.gg keeps separate T1, Pre-Raid, and
+Realistic lists. In WoWTBC T1, pick Offhands to see alternatives for a
+one-handed weapon. The main T1 build uses a two-handed staff.
+For Feral DPS, Feral Tank, Restoration and all Paladin specs, use Phase 1
+for Wowhead's raid builds. Pre-raid switches back. Choose WoWTBC T1 from
+the main view for WoWTBC.gg's raid list. Class badges and alerts include
+raid picks. Export IDs uses the current view. Search lists shared picks
+only once per spec and slot.
+
+For Feral DPS, Phase 1 opens True BiS. Click the build name to switch to
+Alternative BiS. Wowhead publishes no separate raid slot rankings for DPS.
+In the pre-raid view, choose Wowhead > Slot rankings > Recommended Pre-BiS.
+The earlier T0.5 BiS, True BiS and Hybrid BiS pre-raid builds are still available.
+For Restoration, Phase 1 > Slot rankings > Phase 1 BiS uses Taldramir, a
+staff, so Offhands is empty. The pre-raid view keeps Best Options, Low Effort
+and the December 1 rankings. HP means healing power; MP5 means mana per 5 sec.
+For Feral Tank, Phase 1 includes Defensive BIS 5pc, Hybrid Offensive BIS 5pc
+and Situational Trinkets. Use Wowhead > Pre-Raid BIS for the pre-raid build.
+The ranked Slaghide and Atal'ai cards accept any of the six listed rolls;
+the pre-raid build specifically shows Slaghide Gauntlets of the Champion.
+For Retribution, Phase 1 opens Unsealed Wrath. Click Shockadin to see its
+separate rankings and build. Click Unsealed Wrath to switch back. Pre-raid
+has two Unsealed Wrath builds (six or four Soulforge pieces) and a Shockadin
+build. Look under Relics for librams.
+For Protection, Phase 1 has four raid builds: Defensive/Balanced, Standard
+Offensive, SoC Offensive and Shockprot Offensive. The pre-raid view has
+Pre-Raid BIS and Budget Pre-Raid. Shields are under Offhands. Defender and
+Sorcerer recommendations only mark items with the required suffix.
+For Holy, choose Overall BiS in the pre-raid view or Phase 1 BiS in the raid
+view. Weapons keeps one- and two-handed weapons in the same list. Shields and
+frills are under Offhands. The Phase 1 build pairs Felbrand with Evergreen Shield.
 WoWTBC numbers show source order, not a DPS rank. For rings and trinkets,
 #2/3 means second for slot 1 and third for slot 2; a dash means not listed.
 Alt means a backup pick for that list. The Realistic list is intended to leave
@@ -1414,25 +1435,30 @@ Shift-click inserts the WoW item link into an open chat input when cached.
 For random-roll gear, the hover and chat link show the base item unless you
 have the recommended roll equipped. The copied URL includes the published
 bonus ID when available (for example, Feral DPS's of the Tiger picks).
-Items in any guide for your current class get a red-bordered BIS badge in
-Blizzard bags, Baganator, and Blizzard's quest windows. On a Druid, this marks
-Balance, Restoration, Feral DPS, and Feral Tank picks, even when you track a
-different spec. It does not mark Paladin gear while you play a Druid.
-The badge marks all picks, including alternatives and Phase 1 items. It stays
-small in bags and is larger on selectable and guaranteed quest rewards.
-Item badges show BIS as a separate label. Druid item icons also show a matching
+Blizzard bags, Baganator (including the bank) and quest reward icons show
+a short label for items recommended for any spec of your current class:
+
+  T1 (purple)   A Tier 1 guide recommends this item, even as an alternative.
+  PRE (green)   Only pre-raid or Realistic lists recommend this item.
+
+T1 takes priority when an item appears in both. The label tells you which
+lists include the item, not where it drops or whether it ranks first.
+Hover for exact ranks. Both labels keep the same vendor protection.
+Druid and Paladin item icons also show a matching
 spec icon: Cat Form (Feral DPS), Bear Form (Feral Tank), Moonfire (Balance), or
-Healing Touch (Restoration). Choose its corner and size (6–14 pixels) under
+Healing Touch (Restoration) for Druids, or a spell icon for each matching
+Paladin spec. Choose its corner and size (6–14 pixels) under
 /fff > Best in Slot. Lower-corner layouts hide the class icon to avoid
-overlap. Choose Center, Upper-left, or Lower-left to move the BIS text label.
+overlap. Choose Center, Upper-left, or Lower-left to move the tier label.
 Hover an item for every matching spec, guide, rank, and warning.
 The map's quest list, Blizzard's objective tracker, and Questie's tracker also
 mark a quest when one of its rewards appears in any guide for your class.
-Quest labels show BIS only; you don't need to open the quest first.
+Quest titles show the highest tier among all choices and guaranteed rewards.
+Each reward shows its own tier. You don't need to open the quest first.
 Prerequisite quests are not marked unless they give a guide reward themselves.
 On the map, the badge sits below the quest marker when there is room. On
 compact rows, a smaller badge sits across the bottom of the marker without
-changing row spacing. Questie shows a red `[BIS]` label at the start of the
+changing row spacing. Questie shows `[T1]` or `[PRE]` at the start of the
 title so it stays visible on narrow trackers.
 
 Loot alerts work with the browser closed. The game must expose the loot slot
@@ -1537,18 +1563,18 @@ Manual validation
 17. Show/hide Baganator's attached bag slots: the bar should leave room for them.
     Collapse/expand and reopen bags: results should remain without recalculation.
 18. On a druid, open Winterfall Activity in the quest log and at the quest NPC.
-    Earth Warder's Gloves should show BIS with a Druid icon in both places.
+    Earth Warder's Gloves should show PRE with a Druid icon in both places.
     Select rewards normally. Then switch to an unrelated quest and check that
     its reward icons aren't tagged.
-19. Before opening the quest details, check that Winterfall Activity has BIS
+19. Before opening the quest details, check that Winterfall Activity has PRE
     below its question mark in the map quest list. Hide quest objectives in
     the log and check that a smaller badge fits on the marker without moving
     the next row. Open quest details and close the map with Esc, including
     during combat. Check that no protected action is blocked. Track
-    the quest in Blizzard's tracker, then in Questie, where `[BIS]` should
+    the quest in Blizzard's tracker, then in Questie, where `[PRE]` should
     appear before the title. Track an unrelated quest; it should not be tagged.
 20. After /reload, accept a quest with a guide reward on a druid. Check that
-    a BIS quest notice names the quest and reward. At turn-in, claim the
+    the quest notice names the tier, quest and reward. At turn-in, claim the
     tagged item and check for a single large notice and loot chime. On a different
     quest, choose a non-guide reward; there should be no claim notice. Check
     that guide items you loot still alert, but a party member's loot doesn't.
@@ -1556,16 +1582,16 @@ Manual validation
     Class / Spec share one row. Open Class / Spec and check that Druid and
     Paladin headings and the highlighted spec are visible. Click outside to
     dismiss it, then reopen it. Choose Feral DPS, open Wowhead > Slot rankings >
-    Recommended BiS, and check that Eye of
+    Recommended Pre-BiS, and check that Eye of
     Rend is the head pick and Cutthroat's Signet and Don Julio's Band are in
     Ring 1 and Ring 2. On a non-druid, check that the guides can be browsed
     without enabling their bag badges, quest notices, or vendor protection.
     For Restoration, compare Wowhead > Low Effort (Bad Hat) with WoWTBC
     Pre-Raid (Living Crown) and Realistic (Devout Crown). Check the HP and MP5
     trinket ranks and the Offhands slot.
-    For Feral Tank, check Wowhead > Overall BiS > Hands for the Champion roll,
+    For Feral Tank, check Wowhead > Pre-Raid BIS > Hands for the Champion roll,
     then switch to Situational Trinkets. Compare WoWTBC Pre-Raid and Realistic
-    on Shoulders: Feralheart Pauldrons vs. Golden Mantle of the Dawn.
+    on Shoulders: Feralheart Pauldrons vs. Premier Dragonhide Spaulders.
     In Feral Tank > 2H Weapons, verify Defensive and Offensive are shown in
     full. Drag the bottom-right corner in both directions at 120% content
     scale; check that the list reflows without changing the text size. Reload
@@ -1580,9 +1606,9 @@ Manual validation
     For Retribution, compare the Soulforge Breastplate in the 6-set build
     with Timbermaw Tunic in the 4-set build. In Relics, compare WoWTBC Pre-Raid
     (Libram of Fervor) with Realistic (Libram of Law for 50 Reals).
-    For Protection, compare The Immovable Object in Wowhead > Defensive with
-    Blackskull Shield in Offensive and Draconian Deflector in Budget. In WoWTBC
-    Realistic, check Sentinel's Libram and its 50-Reals acquisition route.
+    For Protection, compare The Immovable Object in Wowhead > Pre-Raid BIS
+    with Draconian Deflector in Budget Pre-Raid. Switch to Phase 1 and
+    check that Bulwark of Lost Seasons is the first shield.
     For Holy, compare Overall BiS > Shoulders (Horde Lamellar) with Slot
     rankings > Shoulders (Alliance Luminous). Check Weapons, then compare
     the WoWTBC Pre-Raid and Realistic picks for Offhands.
@@ -1642,22 +1668,25 @@ With Node.js, the local Auctionator addon, and an existing Fengari installation:
 To audit the Wowhead snapshot, save the guide's page source (HTML) and run the
 BiS test with `--guide <path-to-html>` after the Fengari path. It checks every
 ranked row, source, ID, name, faction, paired reference, and Reals price.
-The Balance audit also checks the Active BiS and Pre-Raid BiS sets.
+The Balance audit also checks Active BiS, Pre-Raid BiS, and Situational Items.
+Run the test without an audit option to check addon behavior separately.
 For WoWTBC.gg, save the published data from
 https://wowtbc.gg/page-data/warcraftforever/bis-list/balance-druid/page-data.json
 and use `--wowtbc <path-to-json>` instead. It checks Pre-Raid and Realistic
-placements, plus the Balance T1 list, with their alternatives and sources.
+placements, plus T1 where published, with their alternatives and sources.
 For Feral DPS, use --feral-guide with the Wowhead Feral guide HTML and
 --feral-wowtbc with the Feral page-data JSON linked in BiSGuideImport.md.
-For Restoration, use --resto-guide with the December 10 Wowhead snapshot and
+For Restoration, use --resto-guide with the December 30 Wowhead snapshot and
 --resto-wowtbc with its own snapshot. The Wowhead audit includes the Phase 1 slot
 rankings, all three gear sets, token references, the faction pair, and Reals prices.
-For Feral Tank, use --tank-guide with the rendered Wowhead guide HTML and
+For Feral Tank, use --tank-guide with all three Wowhead Gear panes loaded and
 --tank-wowtbc with the page-data JSON. See BiSGuideImport.md for snapshot steps.
-For Retribution, use --ret-guide with both Wowhead Gear panes loaded and
+For Retribution, use --ret-guide with all five Wowhead Gear panes loaded and
 --ret-wowtbc with the page-data JSON linked in BiSGuideImport.md.
-For Protection, use --prot-guide with all four Wowhead Gear panes loaded and
+For Protection, use --prot-guide with all six Wowhead Gear panes loaded and
 --prot-wowtbc with the page-data JSON linked in BiSGuideImport.md.
+For Holy, use --holy-guide with the rendered Wowhead guide and --holy-wowtbc
+with the corresponding page-data JSON.
 
 The package path can be omitted if Node can resolve "fengari" directly.
 Tooltip tests execute Auctionator's actual tooltip functions and money/count

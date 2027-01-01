@@ -13,7 +13,7 @@ end
 -- Acquisition evidence: see BiSGuideImport.md.
 Route("Reals vendor · Booty Bay", "Pix Xizzix in Booty Bay, Stranglethorn Vale.",
   "Find " .. Key("Pix Xizzix in Booty Bay (28.4, 75.8)") .. ". Eligible dungeon bosses award " .. Item("Tarnished Undermine Reals")
-  .. " once per boss per day; Pix also has a weekly quest.", 272407, 272413, 272436)
+  .. " once per boss per day; Pix also has a weekly quest.", 272405, 272406, 272407, 272413, 272436)
 Route("Reals vendor · Booty Bay", "Pix Xizzix; equip only one Undermine trinket.",
   "Buy from " .. Key("Pix Xizzix in Booty Bay (28.4, 75.8)") .. ". Earn " .. Item("Tarnished Undermine Reals")
   .. " from eligible dungeon bosses or Pix's weekly quest. Undermine trinkets share a limit of one equipped.", 272439)
@@ -29,6 +29,8 @@ BlueHonor("9,350", "15 Arathi Basin", true, 272852)
 BlueHonor("7,500", "10 Warsong Gulch", true, 273363)
 BlueHonor("9,000", "15 Warsong Gulch", true, 272853)
 BlueHonor("7,500", "10 Darkspear Islands", true, 273365)
+BlueHonor("9,000", "15 Alterac Valley", false, 274246)
+BlueHonor("9,350", "15 Arathi Basin", false, 274244)
 BlueHonor("6,350", "10 Arathi Basin", false, 274247)
 BlueHonor("7,500", "10 Warsong Gulch", false, 274256)
 local function LuminousUpgrade(rank, ...)
@@ -36,12 +38,12 @@ local function LuminousUpgrade(rank, ...)
     "Buy the blue piece from " .. Key("Captain Dirgehammer in Champions' Hall, Stormwind") .. ". At " .. Key("Rank " .. rank)
     .. ", buy the slot's " .. Item("Premier Emboldened Seal") .. " and use it to upgrade. Check current season availability before spending Honor.", ...)
 end
-Route("PvP vendor · Alliance Rank 8", "Rank 8; check the wrist and belt options before spending Honor.",
-  "Ask " .. Key("Captain Dirgehammer in Champions' Hall, Stormwind") .. " about the level-60 Rank 8 rewards. A matching blue wrist or belt and the exact exchange steps were not verified.", 273327, 273328)
+Route("PvP vendor · Alliance Rank 8", "Rank 8; check the wrist option before spending Honor.",
+  "Ask " .. Key("Captain Dirgehammer in Champions' Hall, Stormwind") .. " about the level-60 Rank 8 rewards. A matching blue wrist and the exact exchange steps were not verified.", 273327)
 LuminousUpgrade(9, 273330)
 LuminousUpgrade(10, 273329)
 LuminousUpgrade(12, 273333, 273334)
-LuminousUpgrade(13, 273331, 273332)
+LuminousUpgrade(13, 273331)
 Route("PvP vendor · Rank 14 (Horde)", "12,000 Honor and 10 Darkspear Islands marks.",
   "Check " .. Key("Sergeant Thunderhorn, Hall of Legends, Orgrimmar") .. " once you reach " .. Key("Rank 14")
   .. ". The mace costs 12,000 Honor and 10 Darkspear Islands Marks of Honor.", 272681)
@@ -63,19 +65,35 @@ Route("PvP vendor · Alterac Valley", "Exalted with Stormpike Guard (Alliance) o
   .. Key("Jekyll Flandring") .. " (Horde) at your Alterac Valley entrance in the Alterac Mountains. It is an off-hand frill, not an equippable shield.", 19312)
 Route("PvP vendor · Darkspear Islands (Alliance)", "Exalted with Theramore Expeditionary Force.",
   "Earn " .. Key("Exalted with Theramore Expeditionary Force") .. " in Darkspear Islands. Buy the exact piece from "
-  .. Key("Bryanna Embreeze at Northwatch, the Barrens") .. ".", 271945, 271957)
-Route("Reputation vendor · Mount Hyjal", "Barkskin Burrow Revered; costs 10 Deadwood Tribal Beads.",
-  "At " .. Key("Revered with Barkskin Burrow") .. ", bring " .. Item("10 Deadwood Tribal Beads") .. " to " .. Key("Dala Fairmaw in Mount Hyjal") .. ".", 274417)
+  .. Key("Bryanna Embreeze at Northwatch, the Barrens") .. ".", 271945, 271957, 272957)
+Route("PvP vendor · Rank 14 (Alliance)", "Grand Marshal: check Captain O'Neal in Stormwind.",
+  "At level 60 and " .. Key("Rank 14") .. ", visit " .. Key("Captain O'Neal in Champions' Hall, Stormwind")
+  .. ". Check the Honor and mark costs for the Barricade before buying; the price is unconfirmed.", 278468)
+Route("PvP vendor · Darkspear Islands (Alliance)", "Honored with Theramore Expeditionary Force.",
+  "Earn " .. Key("Honored with Theramore Expeditionary Force") .. " in Darkspear Islands. Buy the cape from " .. Key("Bryanna Embreeze at Northwatch, the Barrens") .. ".", 271907)
+Route("PvP vendor · Darkspear Islands (Horde)", "Exalted with Darkspear Raiders.",
+  "Earn " .. Key("Exalted with Darkspear Raiders") .. " in Darkspear Islands. Buy the mantle from " .. Key("Creeg Bothunk on the Merchant Coast, the Barrens") .. ".", 272107)
+Route("PvP vendor · Alterac Valley (Horde)", "Honored with Frostwolf Clan.",
+  "At " .. Key("Honored with Frostwolf Clan") .. ", visit " .. Key("Jekyll Flandring at the Horde entrance in the Alterac Mountains") .. ". Choose the Advisor's Pendant.", 19096)
+Route("PvP vendor · Alterac Valley (Alliance)", "Honored with Stormpike Guard.",
+  "At " .. Key("Honored with Stormpike Guard") .. ", visit " .. Key("Thanthaldis Snowgleam at the Alliance entrance in the Alterac Mountains") .. ". Choose the Sage's Pendant.", 19098)
+Route("PvP vendor · Arathi Basin (Alliance)", "Exalted with The League of Arathor.",
+  "Earn " .. Key("Exalted with The League of Arathor") .. " in Arathi Basin. Buy the epaulets from " .. Key("Samuel Hawke at Refuge Pointe, Arathi Highlands") .. ".", 20061)
+Route("PvP vendor · Arathi Basin (Alliance)", "Honored with The League of Arathor.",
+  "Earn " .. Key("Honored with The League of Arathor") .. " in Arathi Basin. Buy the mail girdle from " .. Key("Samuel Hawke at Refuge Pointe, Arathi Highlands") .. ".", 20044)
 
 local tierStart = "At level 58+, take " .. Quest("An Earnest Proposition") .. " from "
   .. Key("Deliana in Ironforge (43.6, 52.6)") .. " or " .. Key("Mokvar in Orgrimmar (35.0, 38.3)") .. ". "
 Route("Tier 0.5 quest · Stage 1", "An Earnest Proposition: exchange Lightforge Bracers for Soulforge Bindings.",
   tierStart .. "Collect 15 Winterspring Blood Samples (Alliance) or 15 Silithus Venom Samples (Horde). Bring the samples, "
   .. Key("20 gold") .. " and " .. Item("Lightforge Bracers (Lord Alexei Barov, Scholomance)") .. ". Choose Soulforge Bindings directly for Holy.", 226977)
-Route("Tier 0.5 quest · Stage 2", "Just Compensation: trade Lightforge Belt and Gauntlets for the Merciful box.",
-  tierStart .. "After the bracer exchange, finish Mux Manascrambler's " .. Quest("A Supernatural Device") .. " chain in Gadgetzan for the Ghost Revealer. Bring "
+local tierTwo = tierStart .. "After the bracer exchange, finish Mux Manascrambler's " .. Quest("A Supernatural Device") .. " chain in Gadgetzan for the Ghost Revealer. Bring "
   .. Item("Lightforge Belt (Stratholme trash) and Lightforge Gauntlets (Timmy the Cruel)") .. " to Deliana or Mokvar for " .. Quest("Just Compensation")
-  .. ". Choose the " .. Item("Merciful Gloves and Belt Set") .. " for Soulforge Fists and Cord.", 226978, 226982)
+  .. ". Choose the "
+Route("Tier 0.5 quest · Stage 2", "Just Compensation: trade Lightforge Belt and Gauntlets for the Merciful box.",
+  tierTwo .. Item("Merciful Gloves and Belt Set") .. " for Soulforge Fists and Cord.", 226978, 226982)
+Route("Tier 0.5 quest · Stage 2", "Just Compensation: choose the Radiant box for Gauntlets.",
+  tierTwo .. Item("Radiant Gloves and Belt Set") .. " for Soulforge Gauntlets, not the Merciful box for Fists.", 226975)
 local tierThree = "Use your Ghost Revealer to find " .. Key("Anthion Harmon outside Stratholme (26.1, 11.3)") .. " after Just Compensation. Finish the timed rescue, Falrin's Dire Maul quests and "
   .. Quest("The Challenge") .. " in Blackrock Depths. Trade " .. Item("Lightforge Boots (Dathrohan/Balnazzar), Legplates (Baron Rivendare), and Spaulders (The Beast, UBRS)")
   .. " to Deliana or Mokvar. Choose and open the "
@@ -100,9 +118,6 @@ Route("Tier 0.5 quest · Dire Maul", "Falrin's Vendetta: 25 Ogre Warbeads; choos
 Route("Quest · Scholomance", "Kirtonos the Herald: take the quest; the rose is not boss loot.",
   "At level 55+, complete Doctor Theolen Krastinov and Krastinov's Bag of Horrors for " .. Key("Eva Sarkhoff, Caer Darrow (70.2, 73.7)")
   .. ". Summon Kirtonos with " .. Item("Blood of Innocents") .. " at the porch brazier, then return to Eva and choose Penelope's Rose rather than Mirah's Song.", 15805)
-Route("Quest · Dire Maul East", "Shards of the Felvine: seal a shard after defeating Alzzin.",
-  "At level 56+, see " .. Key("Rabine Saturna in Nighthaven, Moonglade") .. " for A Reliquary of Purity and " .. Quest("Shards of the Felvine")
-  .. ". After Alzzin, take a shard from the Felvine, seal it with the Reliquary and return to Rabine. Choose Milli's Lexicon instead of the shield.", 18536)
 Route("Quest chain · Alcaz Prison", "Shaw Needs To Know (Alliance) or Thrall Needs to Know (Horde).",
   "Follow the Alcaz Prison chain at level 48+. Alliance: take " .. Quest("Shaw Needs To Know") .. " from Sully McCleary and report to "
   .. Key("Master Mathias Shaw in Stormwind") .. ". Horde: follow The Honor of the Kor'kron and Bad News for Folkar, then report to "
@@ -118,7 +133,7 @@ Route("Quest · Upper Blackrock Spire", "General Drakkisath's Demise (Alliance) 
   .. Quest("Warlord's Command") .. " from Goretooth in Kargath, then bring Rend Blackhand's head to Thrall after Eitrigg's Wisdom. Choose Eye of the Beast at the final turn-in.", 13968)
 Route("Quest · Lower Blackrock Spire", "Maxwell's Mission (Alliance) or Warlord's Command (Horde).",
   "Alliance: start with " .. Quest("Bijou's Belongings") .. " and follow Message to Maxwell to Morgan's Vigil. Horde: speak to "
-  .. Key("Warlord Goretooth in Kargath") .. ". Both quests require Omokk, Voone and Wyrmthalak; Horde also needs the Blackrock Documents. Choose the shackles.", 13958)
+  .. Key("Warlord Goretooth in Kargath") .. ". Both quests require Omokk, Voone and Wyrmthalak; Horde also needs the Blackrock Documents. Choose the listed reward; the shackles and muzzle are separate choices.", 13958, 13961)
 Route("Quest · Blackmaw Hold", "Blackmaw Reclamation: complete Blackmaw Counter-Offensive first.",
   "After " .. Quest("Blackmaw Counter-Offensive") .. ", take " .. Quest("Blackmaw Reclamation") .. " from "
   .. Key("Gatekeeper Rageroar in Ursolan (42.1, 20.2)") .. ". Loot Varrox Bleakhoof's head, return to Rageroar and choose Malefactor's End.", 260218)
@@ -133,36 +148,33 @@ Route("Quest chain · Sunken Temple (Alliance Paladin)", "Forging the Mightstone
   .. Key("Commander Ashlam Valorfist, Chillwind Camp (42.8, 84.0)") .. " and choose Sanctified Orb.", 20512)
 Route("Shaman-only quest · Not a Paladin route", "WoWTBC lists the helm, but the quest is Shaman-only.",
   Quest("The Darkreaver Menace") .. " is a Shaman-only quest. The guide's placement is retained, but a Paladin cannot claim the bind-on-pickup helm this way.", 18807)
-Route("Darkmoon Faire · Deck turn-in disabled", "Do not buy the Beasts Deck for this trinket yet.",
-  "Blizzard says the Darkmoon Deck quest turn-ins are intentionally disabled in WoW Forever. Wait for an announced unlock before buying a deck.", 19288)
-Route("Quest exchange · Darkmoon Faire", "Gelvas Grimegate: trade 1,200 Darkmoon Faire Prize Tickets.",
-  "Trade " .. Item("1,200 Darkmoon Faire Prize Tickets") .. " to " .. Key("Gelvas Grimegate at the active Faire") .. " for the Orb. This is not a deck quest.", 19426)
-Route("Vendor · Darkmoon Faire", "Check Lhara's limited stock when the Faire is open.",
-  "Buy for gold from " .. Key("Lhara in the active Darkmoon Faire camp") .. ". Limited stock can sell out; it isn't a ticket exchange or a deck reward.", 19303)
+Route("Deck quest · Darkmoon Faire", "Turn in the Beasts Deck to Professor Thaddeus Paleo during the Faire.",
+  "Combine the Ace through Eight of Beasts or buy the complete " .. Item("Beasts Deck") .. ". Use it to start " .. Quest("Darkmoon Beast Deck")
+  .. " and bring it to " .. Key("Professor Thaddeus Paleo at the Darkmoon Faire") .. ". Deck turn-ins unlocked with Phase 1.", 19288)
 
 local function Dungeon(wing, boss, ...)
   Route("Dungeon drop · " .. wing, boss .. ".", "Loot " .. Key(boss) .. " in " .. Key(wing) .. ".", ...)
 end
 Dungeon("Upper Blackrock Spire", "Gyth, Rend Blackhand's mount", 12960)
-Dungeon("Upper Blackrock Spire", "Warchief Rend Blackhand", 22247, 18103)
-Dungeon("Upper Blackrock Spire", "General Drakkisath", 13141, 16690)
+Dungeon("Upper Blackrock Spire", "Warchief Rend Blackhand", 22247, 18103, 18102)
+Dungeon("Upper Blackrock Spire", "General Drakkisath", 13141, 16690, 16688, 16706)
 Dungeon("Upper Blackrock Spire", "Jed Runewatcher (rare)", 12930)
 Dungeon("Lower Blackrock Spire", "Spirestone Lord Magus (rare)", 13282)
-Dungeon("Lower Blackrock Spire", "Crystal Fang (rare)", 13184)
+Dungeon("Lower Blackrock Spire", "Crystal Fang (rare)", 13184, 13185)
 Dungeon("Lower Blackrock Spire", "Mother Smolderweb", 13244)
 Dungeon("Lower Blackrock Spire", "Gizrul the Slavener", 13205, 13208, 16718)
 Dungeon("Stratholme Live", "Malor the Zealous", 276399)
 Dungeon("Stratholme Live", "Cannon Master Willey", 22405)
-Dungeon("Stratholme Undead", "Baron Rivendare", 13346, 16694)
+Dungeon("Stratholme Undead", "Baron Rivendare", 13346, 16694, 13345, 22409)
 Dungeon("Dire Maul North", "Captain Kromcrush", 18507)
 Dungeon("Dire Maul West", "Immol'thar", 18389, 18391)
 Dungeon("Dire Maul West", "Tendris Warpwood", 18390)
 Dungeon("Dire Maul West", "Illyanna Ravenoak", 18386)
-Dungeon("Dire Maul West", "Magister Kalendris", 18371)
-Dungeon("Dire Maul East", "Alzzin the Wildshaper", 18327)
+Dungeon("Dire Maul West", "Magister Kalendris", 18371, 18397)
+Dungeon("Dire Maul East", "Alzzin the Wildshaper", 18327, 18318)
 Dungeon("Scholomance", "Vectus", 276072, 276073)
 Dungeon("Scholomance", "Marduk Blackpool", 276069)
-Dungeon("Scholomance", "Ras Frostwhisper", 14522)
+Dungeon("Scholomance", "Ras Frostwhisper", 14522, 16689)
 Dungeon("Scholomance", "Rattlegore", 14528)
 Dungeon("Scholomance", "Jandice Barov", 14545, 14548)
 Dungeon("Blackrock Depths", "Golem Lord Argelmach", 11819, 11823)
@@ -186,9 +198,9 @@ Route("Dungeon drop · Stratholme Undead", "Stonespine is a rare gargoyle, not a
 Route("Dungeon drop · Stratholme Undead", "Black Guard Swordsmith; not a random trash drop.",
   "Look for the smith's blacksmithing plans near the Undead-side ziggurats. Kill the " .. Key("Black Guard Swordsmith") .. " and loot the skullcap.", 276434)
 Route("Dungeon drop · Dire Maul North", "King Gordok himself, not the tribute chest.",
-  "Loot " .. Key("King Gordok") .. " directly. The Forever item records list the king, not Mizzle's separate tribute chest.", 18523, 18525, 18527)
+  "Loot " .. Key("King Gordok") .. " directly. The Forever item records list the king, not Mizzle's separate tribute chest.", 18523, 18525, 18526, 18527)
 Route("Dungeon drop · Dire Maul North", "Kill Cho'Rush instead of leaving him alive for tribute.",
-  "Tell your group before the run that you need " .. Key("Cho'Rush the Observer") .. "'s direct loot. Full tribute runs leave him alive.", 18490)
+  "Tell your group before the run that you need " .. Key("Cho'Rush the Observer") .. "'s direct loot. Full tribute runs leave him alive.", 18490, 18485)
 Route("Dungeon drop · Dire Maul North", "Ask for a tribute run and loot the tribute chest.",
   "Leave the guards alive and kill King Gordok, then speak to " .. Key("Mizzle the Crafty") .. " for the tribute. This robe is not direct loot from the king.", 18532)
 Route("Dungeon drop · Dire Maul North", "Guard Slip'kik or Guard Mol'dar, not ordinary trash.",
@@ -222,7 +234,7 @@ Route("Dungeon trash · Blackmaw Hold", "Blackmaw Hold trash or Auction House.",
   "The Forever loot record lists the necklace on Blackmaw and Legashi trash. It is not a guaranteed quest or boss reward, and it binds on equip.", 287035)
 Route("World BoE · Auction House", "Bind-on-equip world drop; check the Auction House.",
   "Look for the exact item on the " .. Key("Auction House") .. ". Neither guide establishes a guaranteed boss or quest source.",
-  11302, 13001, 1443, 2243, 14553, 14558, 23203)
+  940, 1443, 2243, 14553, 14558, 23203)
 
 Route("Quest · Azshara", "Deadliest Catch: kill a Mammoth Shark and choose Bad Hat.",
   "At level 50+, see " .. Key("Berdun Cliffbrew at Talrendis Point (12.6, 77.4)") .. " on Alliance or "
@@ -249,9 +261,6 @@ Route("Quest · Blackrock Depths (Horde)", "The Rise of the Machines: choose the
 Route("Quest · Western Plaguelands", "Legplates of the Chromatic Defier: choose the plate Legplates, not the mail Legguards.",
   "Start " .. Quest("The Matron Protectorate") .. " from Awbee in UBRS and follow Haleh and Jeziba to the "
   .. Key("Catalogue of the Wayward in Western Plaguelands (39.4, 66.6)") .. ". Bring Jeziba 1 Chromatic Carapace (Gyth), 10 Brilliant Chromatic Scales (UBRS), 10 Blood of Heroes (Plaguelands) and 5 Skin of Shadow (Scholomance).", 12945)
-Route("Quest · Scarlet Monastery (Alliance)", "In the Name of the Light: choose the orb in Southshore.",
-  "Follow Brother Anton and Down the Scarlet Path to " .. Key("Raleigh the Devout in Southshore (51.5, 58.4)")
-  .. ". Kill Whitemane, Mograine, Herod and Loksey, then return to Raleigh and choose the Orb of Lorica.", 11262)
 Route("Dungeon event · Blackrock Depths", "Clear the Seven in the Summoners' Tomb; check the reward chest.",
   "Defeat " .. Key("Doom'rel and the other Dark Iron dwarves in the Summoners' Tomb") .. ". The Forever record associates the hammer with this encounter and its chest, not routine trash.", 11923)
 
@@ -269,42 +278,18 @@ Route("Craft · Blacksmithing 300", "Breastplate of Salvation: plans from Legash
 Route("Craft · Enchanting 265 · BoP", "Dormant Heart: formula from Mother Smolderweb; craft at the Black Forge.",
   "Loot the formula in " .. Key("Lower Blackrock Spire") .. ". Self-craft at the " .. Key("Black Forge near the end of the lower Molten Bridge in Blackrock Depths")
   .. " (not the Black Anvil) with 1 Blood of the Mountain, 1 Essence of Water and 3 Small Brilliant Shards. Buy the Blood on the Auction House or mine Dark Iron Deposits; no raid is required.", 249473)
-local supplyFactions = Key("Azeroth Commerce Authority (Alliance) or Durotar Supply and Logistics (Horde)")
-local function HonoredPattern(cost, vendors)
-  return "At Honored with " .. supplyFactions .. ", buy the recipe for " .. Key(cost .. " Merchant's Favor") .. " from " .. vendors .. ". "
-end
 Route("Craft · Enchanting 300 · BoP", "Libram of Holy Alacrity: Honored supply faction; 240 Merchant's Favor for the formula.",
-  HonoredPattern(240, Key("Alynsia, Three Corners, Redridge") .. " or " .. Key("Beneris, outside the Crossroads' west gate"))
+  "At Honored with " .. Key("Azeroth Commerce Authority (Alliance) or Durotar Supply and Logistics (Horde)") .. ", buy the formula for " .. Key("240 Merchant's Favor")
+  .. " from " .. Key("Alynsia, Three Corners, Redridge") .. " or " .. Key("Beneris, outside the Crossroads' west gate") .. ". "
   .. "Use a camp " .. Key("Arcane Forge") .. " with 4 Large Brilliant Shards, 3 Greater Eternal Essence, 4 Illusion Dust, 8 Viridian Dye, 4 Magenta Dye, 2 Cerulean Dye and 4 Scrolls of Intellect IV. Some databases list the finished libram at Pix Xizzix for 15 Reals, but live stock is unconfirmed.", 228175)
-Route("Craft · Leatherworking 295", "Broodwatcher's Treaders: listed pattern at Cenarion Circle Honored.",
-  "The BoP pattern is listed at " .. Key("Aendel Windspear in Southwind Village, Silithus") .. " at Honored. A live purchase is unconfirmed. The finished boots are BoE. Use a camp Sewing Machine with 6 Heavy Scorpid Scales, 3 Enchanted Leather, 3 Essence of Water and 6 Rune Thread.", 275621)
-local menderPattern = HonoredPattern(90, Key("Daniel Stitchsong, Three Corners, Redridge") .. " or " .. Key("Pawani, outside the Crossroads' west gate"))
-Route("Craft · Leatherworking 225 · BoP", "Mender's Mail Bracers: Honored pattern; use a camp Tanning Rack.",
-  menderPattern .. "Self-craft at a camp " .. Key("Tanning Rack") .. " with 12 Thick Leather, 4 Cured Heavy Hides, 6 Pristine Hides, 2 Heavy Silken Thread, 4 Iridescent Pearls and 3 Pristine Leather.", 252573)
-Route("Craft · Leatherworking 250 · BoP", "Mender's waist: Honored supply pattern; self-craft.",
-  menderPattern .. "Bring 12 Rugged Leather, 4 Cured Thick Hides, 10 Pristine Hides, 2 Heavy Silken Thread, 8 Iridescent Pearls and 5 Pristine Leather. No special station is listed.", 252477, 252591)
-Route("Craft · Leatherworking 250 · BoP", "Mender's Gauntlets: dungeon pattern; self-craft.",
-  "Buy the tradable pattern or look for it from " .. Key("Hukku (Sunken Temple), Lord Roccor (Blackrock Depths) or Archaedas (Uldaman)")
-  .. ". Bring 16 Thick Leather, 2 Cured Thick Hides and 4 Iridescent Pearls. This is not a Tier 0.5 bundle.", 252551, 252587)
-Route("Craft · Blacksmithing 250 · BoP", "Prefect's Gloves: dungeon plans; self-craft at a normal anvil.",
-  "Farm the plan from " .. Key("Hukku, Lord Roccor, Archaedas or Noxxion") .. ". Bring 8 Thorium Bars, 4 Solid Grinding Stones and 4 Golden Pearls. The Prefect's Gauntlet vendor plan is a different item.", 250554)
-Route("Craft · Tailoring 205 · BoP", "Nethergeld Cuffs: 60 Merchant's Favor for the pattern; self-craft.",
-  "Buy the pattern from " .. Key("Mivin Shadowweave, Redridge") .. " or " .. Key("Jim'bek, the Barrens")
-  .. ". Bring 18 Bolts of Mageweave, 3 Heavy Silken Thread, 6 Magenta Dye, 4 Cerulean Dye, 10 Gold Bars and 4 Greater Nether Essence.", 254061)
-Route("Craft · Tailoring 235 · BoP", "Gilded Gloves: dungeon pattern; craft for yourself.",
-  "The pattern drops from dungeon bosses including " .. Key("Hukku in Sunken Temple and Noxxion in Maraudon") .. ". Use a camp Spinning Wheel with 8 Bolts of Runecloth, 4 Heavy Silken Thread, 4 Magenta Dye, 4 Cerulean Dye and 4 Gold Bars.", 254095)
-Route("Craft · Tailoring 260", "Earthenweave Crown: buy or commission; pattern from Searing Ghouls.",
-  "Farm the pattern from " .. Key("Searing Ghouls in Western Plaguelands") .. " or buy the BoE crown. Bring 6 Bolts of Runecloth, 3 Essence of Earth and 1 Rune Thread.", 254137)
 Route("Craft · Tailoring", "Timbermaw armor: Meilosh sells the pattern.",
   "Commission a tailor with the matching pattern from " .. Key("Meilosh in Timbermaw Hold") .. ". The crafter needs Honored for Wisdom or Revered for the Mantle. The finished item is BoE.", 19047, 19050)
 Route("Craft · Tailoring", "Mooncloth armor: buy or commission a tailor.",
-  "Compare the BoE finished piece with a commission. Each slot uses a separate tailoring pattern, so verify the crafter knows the exact recipe.", 14138, 14140, 15802, 18409, 18486)
+  "Compare the BoE finished piece with a commission. Each slot uses a separate tailoring pattern, so verify the crafter knows the exact recipe.", 14138, 15802, 18409, 18486)
 Route("Craft · Tailoring 295", "Belt of the Archmage: buy or commission.",
   "Look for the pattern in " .. Key("Knot Thimblejack's cache in Dire Maul North") .. " or buy the BoE belt. The recipe uses Mooncloth, elemental essences, Large Brilliant Shards and Viridian Dye.", 18405)
-Route("Craft · Tailoring", "Stormcloth Vest: commission a tailor or look for the BoE vest.",
-  "Ask a tailor who knows the exact Stormcloth Vest pattern or check the Auction House. Current pattern availability was not verified.", 10020)
 Route("Craft · Leatherworking", "Ironfeather armor: buy or commission.",
-  "Look for the exact finished piece on the Auction House or commission a crafter who knows the corresponding Ironfeather pattern. The chest and shoulders use different patterns.", 15066, 15067)
+  "Look for the exact finished piece on the Auction House or commission a crafter who knows the corresponding Ironfeather pattern. The shoulders use a different pattern from the chest.", 15067)
 Route("Craft · Tribal Leatherworking 300", "Hide of the Wild: buy or commission; pattern from Knot's cache.",
   "In Dire Maul North, free " .. Key("Knot Thimblejack") .. " with a Gordok Shackle Key and check his cache for the pattern. Use a camp Sewing Machine; the finished cloak is BoE.", 18510)
 Route("Craft · Leatherworking 290", "Girdle of Insight: buy or commission; pattern from Dire Maul North.",
@@ -322,45 +307,73 @@ Route("Craft · Engineering 275", "Major Recombobulator: buy or craft; Engineeri
   "The tradable gadget can be bought. For the schematic, check the " .. Key("Gordok Tribute chest in Dire Maul North")
   .. ". Craft with 2 Thorium Tubes, 1 Truesilver Transformer and 2 Runecloth.", 18637)
 
-Dungeon("Upper Blackrock Spire", "Solakar Flamewreath (Rookery event)", 16695)
+Dungeon("Upper Blackrock Spire", "Solakar Flamewreath (Rookery event)", 16695, 12606)
 Dungeon("Lower Blackrock Spire", "Shadow Hunter Vosh'gajin", 12626)
-Dungeon("Scholomance", "Darkmaster Gandling", 16693, 16720)
+Dungeon("Scholomance", "Darkmaster Gandling", 16693, 16686, 22433)
 Dungeon("Dire Maul East", "Hydrospawn", 18317)
 Dungeon("Dire Maul East", "Pusillin", 18316)
 Dungeon("Dire Maul North", "Guard Fengus", 18459)
 Dungeon("Dire Maul West", "Prince Tortheldrin", 18395)
-Dungeon("Stratholme Live", "Archivist Galford", 16692)
-Dungeon("Stratholme Live", "Hearthsinger Forresten (rare)", 13383)
-Dungeon("Stratholme Undead", "Maleki the Pallid", 16691)
+Dungeon("Stratholme Live", "Hearthsinger Forresten (rare)", 13383, 16682)
 Dungeon("Blackrock Depths", "Lord Roccor", 22234)
 Dungeon("Blackrock Depths", "Princess Moira Bronzebeard", 12554)
 Dungeon("Blackrock Depths", "Magmus", 22400)
 Dungeon("Blackrock Depths", "Emperor Dagran Thaurissan", 11928)
-Dungeon("Blackrock Depths", "Warder Stilgiss", 11783)
-Dungeon("Blackrock Depths", "Fineous Darkvire", 11841)
 Dungeon("Blackrock Depths", "Panzor the Invincible (rare)", 22245)
 Dungeon("Blackrock Depths", "Hurley Blackbreath (Grim Guzzler event)", 22275)
 Dungeon("Razorfen Downs", "Mordresh Fire Eye", 10769)
 Dungeon("The Drowned City", "Var'Taka", 274613)
-Dungeon("Sunken Temple", "Shade of Hakkar", 12462)
 Dungeon("Maraudon", "Tinkerer Gizlock", 17718)
-Dungeon("Zul'Farrak", "Theka the Martyr", 274641)
 Dungeon("Scarlet Monastery Cathedral", "High Inquisitor Whitemane", 7721)
 Route("Dungeon event · Stratholme", "Postmaster Malown: use the mailboxes to summon him.",
-  "Collect mailbox keys and open mailboxes in Stratholme until " .. Key("Postmaster Malown") .. " spawns. Loot him for the headpiece.", 13390)
+  "Collect mailbox keys and open mailboxes in Stratholme until " .. Key("Postmaster Malown") .. " spawns. Loot him for the headpiece or trousers.", 13390, 13389)
 Route("Dungeon trash · Stratholme", "Check Stratholme trash or the Auction House.",
-  "The published list points to Stratholme trash. The item is BoE; compare the Auction House rather than targeting a specific boss.", 18741, 18743, 16697)
+  "The published list points to Stratholme trash. The item is BoE; compare the Auction House rather than targeting a specific boss.", 18741, 18743, 16697, 16714)
 Route("Dungeon trash · Blackrock Spire", "Check Blackrock Spire trash or the Auction House.",
   "The published list points to Blackrock Spire trash. The item is BoE and can be bought.", 16696)
 Route("Dungeon drop · Stratholme Live", "Target Dathrohan / Balnazzar; older sources list summoned spirits.",
   "The Forever item record and WoWTBC.gg point to " .. Key("Grand Crusader Dathrohan / Balnazzar in the Scarlet Bastion")
-  .. ". Wowhead's guide gives only the zone. Older Jarien/Sothos loot tables conflict; don't assume that summon is required.", 22334)
+  .. ". The pre-raid Wowhead guide gives only the zone. Older Jarien/Sothos loot tables conflict; don't assume that summon is required.", 22334)
 Route("Dungeon drop · Stratholme Live", "Crimson Hammersmith in the Scarlet Bastion; one-handed mace.",
   "Look for the blacksmithing plans in the Scarlet Bastion to call out the " .. Key("Crimson Hammersmith")
   .. ". Kill and loot the smith. The mace is a drop, not crafted from the plans. Wowhead suggests pairing it with " .. Item("Lei of the Lifegiver") .. " if you lack the two-handed healing enchant.", 276404)
 Route("Dungeon drop · Stratholme Live", "Dathrohan / Balnazzar; two-handed, so it uses both weapon slots.",
   "Defeat " .. Key("Grand Crusader Dathrohan / Balnazzar in the Scarlet Bastion")
-  .. ". Wowhead favors this mace with Mighty Healing Power. Without that enchant it recommends " .. Item("Masterwork Crimson Hammer and Lei of the Lifegiver") .. ".", 18717)
+  .. ". The pre-raid Wowhead guide favors this mace with Mighty Healing Power. Without that enchant it recommends " .. Item("Masterwork Crimson Hammer and Lei of the Lifegiver") .. ".", 18717)
+
+Dungeon("Maraudon", "Princess Theradras", 17715)
+Dungeon("Upper Blackrock Spire", "Pyroguard Emberseer", 12929)
+Dungeon("Stratholme Undead", "Magistrate Barthilas", 13376)
+Dungeon("Stratholme Live", "Timmy the Cruel (clear the courtyard)", 13403)
+Dungeon("Sunken Temple", "Shade of Eranikus", 10833)
+Dungeon("Blackrock Depths", "Verek beside Warder Stilgiss in the Vault", 276884)
+Route("Dungeon drop · Dire Maul", "Tsu'zee, a rare spawn. Check Dire Maul West first.",
+  "WoWTBC.gg places " .. Key("Tsu'zee") .. " in the West wing. EverlookDB lists North instead; the wing is disputed. The gloves are a boss drop, not a tribute reward.", 18387)
+Route("Dungeon loot · Dire Maul North", "Check the Gordok tribute chest; sources disagree.",
+  "Leave the guards alive, kill " .. Key("King Gordok") .. " and ask Mizzle for the tribute chest. EverlookDB lists the chest for these leggings; WoWTBC.gg lists Gordok Mastiff instead.", 18477)
+Route("Dungeon trash · Blackrock Depths", "Blackrock Depths trash or the Auction House.",
+  "Check the " .. Key("Auction House") .. " for the BoE cuffs or clear Blackrock Depths trash. No single boss is listed.", 12546)
+Route("Dungeon trash · Blackmaw Hold", "Blackmaw Hold trash or the Auction House.",
+  "Clear trash in " .. Key("Blackmaw Hold") .. " or buy these BoE legguards on the Auction House. WoWTBC.gg does not list a specific enemy.", 287029)
+Route("Dungeon loot · Scholomance", "Clear the rooms before Gandling; exact source uncertain.",
+  "WoWTBC.gg lists trash. EverlookDB also lists " .. Key("Lorekeeper Polkelt and Doctor Theolen Krastinov") .. " using older loot estimates. These gauntlets bind on pickup.", 14615)
+Route("Rare spawn · Felwood", "Alshirr Banebreath or the Auction House.",
+  "Hunt " .. Key("Alshirr Banebreath in Felwood") .. " for the vial or buy the BoE off-hand on the Auction House.", 284228)
+Route("Quest · Dire Maul North and West", "Unfinished Gordok Business: return the gauntlet to Captain Kromcrush.",
+  "Spare " .. Key("Captain Kromcrush in Dire Maul North") .. ", defeat King Gordok and take " .. Quest("Unfinished Gordok Business")
+  .. " from Kromcrush. Loot the " .. Item("Gauntlet of Gordok Might") .. " from the Prince's Chest in Dire Maul West. Return to Kromcrush and choose one pair of gloves.", 18367, 18368, 18369)
+Route("Quest · Blackrock Depths", "The Love Potion: choose Manacle Cuffs at the Grim Guzzler.",
+  "Take " .. Quest("The Love Potion") .. " from " .. Key("Mistress Nagmara at the Grim Guzzler") .. ". Fill her vial in Un'Goro Crater (31.7, 50.0). Return with the vial, 4 Gromsblood and 10 Giant Silver Veins.", 11962)
+Route("Quest · Winterspring", "Leggings of Arcana: bring materials and 50 gold to Malyfous Darkhammer.",
+  "Start " .. Quest("Leggings of Arcana") .. " at " .. Key("Malyfous's Catalogue in Everlook") .. ". Bring 1 Pristine Hide of the Beast, 5 Frayed Abomination Stitchings, 5 Arcanite Bars, 5 Frostwhisper's Embalming Fluid and 50 gold to Malyfous Darkhammer.", 12756)
+Route("Quest · The Hinterlands (Horde)", "Job Opening: Guard Captain of Revantusk Village. Choose the Jewel, not the Rune.",
+  "Read " .. Key("Call to Arms! in Revantusk Village (79.1, 79.0)") .. ". Kill 20 each of Vilebranch Berserkers, Shadow Hunters, Blood Drinkers and Soul Eaters. Return to " .. Key("Primal Torntusk") .. " and choose the Jewel.", 270225)
+Route("Quest chain · The Hinterlands (Alliance)", "Saving Sharpbeak: free Sharpbeak and return to Talonaxe.",
+  "Finish " .. Quest("Return to the Hinterlands") .. " at " .. Key("Gryphon Master Talonaxe in Aerie Peak") .. ". Take " .. Quest("Saving Sharpbeak") .. ", kill Vile Priestess Hexx atop Jintha'Alor, unlock the cage and return to Talonaxe for the icon.", 270276)
+Route("Craft · Leatherworking 300", "Commission a leatherworker or buy the BoE Black Dragonscale Helm.",
+  "EverlookDB lists the pattern on " .. Key("Blackhand Assassins in Upper Blackrock Spire") .. ". Bring 20 Rugged Leather, 40 Black Dragonscales, 12 Enchanted Leather, 4 Cured Rugged Hides, 10 Pristine Scales, 2 Rune Thread and 20 Fel Leather.", 252605)
+Route("Craft · Leatherworking 260", "Commission a leatherworker or buy the BoE Blue Dragonscale Breastplate.",
+  "The pattern is listed at " .. Key("Blimo Gadgetspring in Azshara") .. ". Bring 28 Rugged Leather, 30 Blue Dragonscales, 1 Cured Rugged Hide and 1 Rune Thread.", 15048)
 
 addonTable.BiSGuides["paladin-holy"] = {
   class = "PALADIN", className = "Paladin", spec = "Holy", rangedSlot = "Relics", weaponSlot = "Weapons",
@@ -368,7 +381,7 @@ addonTable.BiSGuides["paladin-holy"] = {
     guide = "https://www.wowhead.com/forever/guide/classes/paladin/holy/bis-gear",
     author = "Harreks", updated = "2026-12-02", patch = "1.60.1",
     acquisition = acquisition,
-    reals = {[272407] = 75, [272413] = 75, [272436] = 50, [272439] = 125},
+    reals = {[272405] = 100, [272406] = 75, [272407] = 75, [272413] = 75, [272436] = 50, [272439] = 125},
     slots = {
       {label = "Head", rows = {
         {"BiS", "Living Crown ( Leatherworking)", {{252561, "Living Crown"}}},

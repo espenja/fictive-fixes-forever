@@ -132,7 +132,8 @@ local function UpdateCatalogView(module)
   local data, wowtbc = catalog.wowhead, catalog.wowtbc
   if module.exportPopup then module.exportPopup:Hide() end
   module.renderedCatalog = catalog
-  module.selected, module.guideView, module.wowheadSet = nil, catalog.phase and "wowhead" or "all", nil
+  module.selected, module.guideView = nil, catalog.phase and "wowhead" or "all"
+  module.wowheadSet = data and data.sets and #data.slots == 0 and 1 or nil
   module.title:SetText(catalog.name .. (catalog.phase and (" · " .. catalog.phase) or "") .. " BiS")
   local credits = {"WoW Forever"}
   if data then
@@ -151,8 +152,11 @@ local function UpdateCatalogView(module)
   local hasPhase = catalog.pack.phase1 ~= nil
   module.phaseButton:SetShown(hasPhase)
   module.phaseLabel:SetText(catalog.phase and "Pre-raid" or "Phase 1")
+  local variant = catalog.phase and catalog.preRaid.phaseCatalog.alternate
+  module.variantButton:SetShown(not not variant)
+  if variant then module.variantLabel:SetText((catalog.alternate or catalog.preRaid.phaseCatalog).phase) end
   module.tracking:ClearAllPoints()
-  module.tracking:SetPoint("TOPRIGHT", hasPhase and module.phaseButton or module.exportButton, "TOPLEFT", -10, -4)
+  module.tracking:SetPoint("TOPRIGHT", variant and module.variantButton or hasPhase and module.phaseButton or module.exportButton, "TOPLEFT", -10, -4)
   module.wowheadLink:SetShown(data ~= nil)
   module.wowtbcLink:SetShown(wowtbc ~= nil)
   module.wowheadLink:ClearAllPoints()
@@ -176,9 +180,11 @@ local function SelectGuide(module, key)
   module:ShowSlot(1)
 end
 
-local function TogglePhase(module)
+local function TogglePhase(module, switchVariant)
   local current = module.browseCatalog
-  local catalog = current.preRaid or GetPhaseCatalog(current)
+  local catalog
+  if switchVariant then catalog = current.alternate or current.preRaid.phaseCatalog
+  else catalog = current.preRaid or GetPhaseCatalog(current) end
   local slot = current.slots[module.selected or 1].label
   local selected = 1
   for index, candidate in ipairs(catalog.slots) do
@@ -470,6 +476,8 @@ local function BuildWindow(module)
   module.exportButton = export
   module.phaseButton, module.phaseLabel = Action(header, "Phase 1", 72, 22, 11, function() TogglePhase(module) end)
   module.phaseButton:SetPoint("TOPRIGHT", export, "TOPLEFT", -6, 0)
+  module.variantButton, module.variantLabel = Action(header, "", 108, 22, 11, function() TogglePhase(module, true) end)
+  module.variantButton:SetPoint("RIGHT", module.phaseButton, "LEFT", -6, 0)
   module.credits:SetPoint("TOPRIGHT", module.tracking, "TOPLEFT", -12, 0)
   local close = Action(header, "×", 28, 28, 17, function() window:Hide() end)
   close:SetPoint("TOPRIGHT", -16, -6)

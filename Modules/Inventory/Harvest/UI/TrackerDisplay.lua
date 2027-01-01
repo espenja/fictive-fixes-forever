@@ -46,7 +46,7 @@ end
 
 local shortcuts = {herbs = "Show herbs", mining = "Show mining", both = "Show both"}
 
-local bagLabels = {herbs = "Herbs in bags", mining = "Minerals in bags", both = "Materials in bags", all = "Gold received"}
+local bagLabels = {herbs = "Herbs in bags", mining = "Minerals in bags", both = "Materials in bags", all = "Session value"}
 
 local function ByItemName(a, b)
   if a.name == b.name then return a.id < b.id end
@@ -183,15 +183,19 @@ end
 
 local function UpdateValues(self, panel, unit, grey)
   local all, compact = self.allLoot, panel.isCompact
-  local bags, unknown, free = self.bagValue, self.bagMissing, self.freeSlots
+  local free = self.freeSlots
   local space = free == 0 and "Bags full" or (free .. " free")
   if free <= 3 then
     if grey then space = free > 0 and ("Low: " .. free .. " free") or space
     else space = "|cffff715a" .. space .. "|r" end
   end
   panel.space:SetText(space)
-  panel.total:SetText("Session: " .. self.quantity .. " " .. unit .. "   ·   " .. Money(self.value, self.missing))
-  panel.bags:SetText(compact and Money(self.value, self.missing) or Money(all and self.cash or bags, unknown))
+  local value = Money(self.value, self.missing)
+  if not compact then
+    local detail = all and ("Cash: " .. Money(self.cash)) or value
+    panel.total:SetText("Session: " .. self.quantity .. " " .. unit .. "   ·   " .. detail)
+  end
+  panel.bags:SetText((compact or all) and value or Money(self.bagValue, self.bagMissing))
 end
 
 local function Layout(panel, settings, count, extra)

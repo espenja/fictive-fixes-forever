@@ -82,8 +82,9 @@ local function CheckCatalog(catalog, id, link, best, preview)
       elseif preview or Catalog.MatchesItemRoll(entry, link) then
         local rank, priority = BestRank(entry)
         if not best or priority > best.priority then
-          best = {entry = entry, rank = rank, priority = priority}
+          best = {entry = entry, rank = rank, priority = priority, tier = best and best.tier or entry.tier}
         end
+        if entry.tier == "T1" then best.tier = "T1" end
       end
     end
     entry = entry.nextItemPick
@@ -104,9 +105,14 @@ function Module:AlertMatches(link, id, preview)
       if phase then
         best, waiting = CheckCatalog(phase, id, link, best, preview)
         pending = pending or waiting
+        if phase.alternate then
+          best, waiting = CheckCatalog(phase.alternate, id, link, best, preview)
+          pending = pending or waiting
+        end
       end
       if best then
-        matches = matches or {}
+        matches = matches or {tier = best.tier}
+        if best.tier == "T1" then matches.tier = "T1" end
         local first = matches[1]
         if not first or best.priority > first.priority or (best.priority == first.priority and catalog == self.trackedCatalog) then
           table.insert(matches, 1, best)
@@ -374,15 +380,15 @@ local function Duplicate(module, link, status, source)
   return true
 end
 
-local PREFIX = {Available = "BIS available: ", Received = "BIS loot: ", Awarded = "BIS awarded: ", Linked = "BIS linked: "}
+local PREFIX = {Available = " available: ", Received = " loot: ", Awarded = " awarded: ", Linked = " linked: "}
 function Module:ObserveLoot(link, status, source)
   if (status == "Available" or status == "Linked") and Duplicate(self, link, status, source) then return end
   self:RecordLoot(link, status, source)
   if not self:AlertSetting(status:lower()) then return end
   local matches = self:AlertMatches(link)
   if not matches then return end
-  local prefix = source == "Quest reward" and "BIS quest reward: " or PREFIX[status]
-  self:ShowLootAlert(prefix .. Catalog.LinkName(link), link, matches)
+  local prefix = source == "Quest reward" and " quest reward: " or PREFIX[status]
+  self:ShowLootAlert(matches.tier .. prefix .. Catalog.LinkName(link), link, matches)
 end
 
 local function ItemLink(link)
